@@ -93,7 +93,7 @@ docker compose exec -it crumble sh -c 'PASTE_THE_SIGN_IN_COMMAND_HERE'
 
 ## Soma
 
-Soma lets your bots use models served by your own Soma server (`Soma-Protocol: 1`), exposing every configured upstream on that server as `<upstream>/<model>` (for example, `chatgpt/gpt-6.1-sol` or `claude/claude-sonnet-5-5`).
+Soma lets your bots use models served by your own Soma server (`Soma-Protocol: 2`, the protocol of Soma releases after 0.1.3), exposing every configured upstream on that server as `<upstream>/<model>` (for example, `chatgpt/gpt-6.1-sol` or `claude/claude-sonnet-5-5`).
 
 1. Find **Soma** in **Settings** > **Providers** and click **Connect**.
 2. Enter the Soma server URL (such as `http://127.0.0.1:7662` or your Tailscale address) and bearer token (or a password manager reference).

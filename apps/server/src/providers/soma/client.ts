@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const SOMA_PROTOCOL = "1";
+export const SOMA_PROTOCOL = "2";
 export const SOMA_PROTOCOL_HEADER = "Soma-Protocol";
 export const SOMA_URL_ENV = "SOMA_URL";
 export const SOMA_TOKEN_ENV = "SOMA_TOKEN";
@@ -152,8 +152,11 @@ export function checkSomaProtocol(response: Response): void {
     return;
   }
 
+  const older =
+    Number(version) > Number(SOMA_PROTOCOL) ? "Crumble" : "the Soma server";
+
   throw new Error(
-    `Soma server protocol "${version ?? ""}" is incompatible with protocol ${SOMA_PROTOCOL}`,
+    `The Soma server speaks protocol "${version ?? ""}", but Crumble speaks protocol ${SOMA_PROTOCOL}. Update ${older}.`,
   );
 }
 
