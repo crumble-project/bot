@@ -50,7 +50,6 @@ import { HarnessFiles } from "../shared/harness-files";
 import { isCallOnly } from "../shared/chat-only";
 import type { defineAnchorTask } from "../shared/anchor-task";
 import { ProviderModels } from "../providers/providers";
-import { BotMemory } from "../memory/bot-memory";
 import { memoryExtension } from "../memory/memory-tool";
 import type { MemoryStore } from "../memory/memory-tool";
 import { SettingsRepository } from "../shared/settings-repository";
@@ -548,7 +547,7 @@ export class AgentRuntime {
             return jobKnowledge(
               current.instructions,
               await this.availableSkills(current),
-              await this.callbacks.listMemory(current.id),
+              await this.callbacks.readMemory(current.id),
             );
           },
         },
@@ -713,7 +712,7 @@ export class AgentRuntime {
     if (!conversation) {
       throw new Error("Conversation not found");
     }
-    const memory = await this.callbacks.listMemory(agent.id);
+    const memory = await this.callbacks.readMemory(agent.id);
     const clock = clockInstructions(this.callbacks.ownerTimezone);
 
     await conversation.configure(
@@ -1281,7 +1280,6 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
       Effect.gen(function* () {
         const agents = yield* AgentRepository;
         const settings = yield* SettingsRepository;
-        const memory = yield* BotMemory;
         const extensions = yield* BotExtensions;
         const models = yield* ProviderModels;
         const skillLibrary = yield* BotSkills;
@@ -1316,18 +1314,14 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
                   return Predicate.isString(timezone) ? timezone : undefined;
                 },
                 extensions: (agent) => extensions.forAgent(agent),
-                listMemory: (agentId) =>
-                  Effect.runPromise(memory.list(agentId)),
-                createMemory: (agentId, content, shared, context) =>
+                readMemory: (agentId) =>
                   Effect.runPromise(
-                    memory.create(agentId, content, shared, context),
+                    agents
+                      .get(agentId)
+                      .pipe(Effect.map((agent) => agent?.memory ?? "")),
                   ),
-                updateMemory: (agentId, id, content, context) =>
-                  Effect.runPromise(
-                    memory.update(agentId, id, content, context),
-                  ),
-                deleteMemory: (agentId, id, context) =>
-                  Effect.runPromise(memory.delete(agentId, id, context)),
+                writeMemory: (agentId, content) =>
+                  Effect.runPromise(agents.setMemory(agentId, content)),
               }),
           ),
           (runtime) => Effect.promise(() => runtime.close()),

@@ -2,8 +2,7 @@ import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { z } from "zod";
-import { memorySource } from "../shared/domain";
-import type { ChangeBy, Memory } from "../shared/domain";
+import type { ChangeBy } from "../shared/domain";
 import { SKILL_STATES, skillInput } from "../contract/skills";
 import type { LearnedChange, Skill } from "../contract/skills";
 import { ProductDatabase } from "../shared/product-database";
@@ -13,15 +12,6 @@ import { learnedChanges, reviewResults } from "./schema";
 const changeSourceSchema = z.object({
   executionId: z.exactOptional(z.string().nullable()),
   conversationId: z.exactOptional(z.string().nullable()),
-});
-
-const memorySchema = z.object({
-  id: z.string(),
-  agentId: z.string().nullable(),
-  content: z.string(),
-  source: memorySource.nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
 });
 
 export const skillOriginSchema = z.object({
@@ -47,17 +37,8 @@ const skillSchema = skillInput.extend({
   updatedAt: z.string(),
 });
 
-const snapshotSchema = z.union([skillSchema, memorySchema]);
-
-export const isSkillSnapshot = (
-  snapshot: Skill | Memory | null,
-): snapshot is Skill =>
+export const isSkillSnapshot = (snapshot: Skill | null): snapshot is Skill =>
   snapshot !== null && skillSchema.safeParse(snapshot).success;
-
-export const isMemorySnapshot = (
-  snapshot: Skill | Memory | null,
-): snapshot is Memory =>
-  snapshot !== null && memorySchema.safeParse(snapshot).success;
 
 const reviewChangeIds = z.array(z.string());
 
@@ -69,11 +50,9 @@ const changeOf = (row: typeof learnedChanges.$inferSelect): LearnedChange => ({
   targetId: row.targetId,
   action: row.action,
   before: row.beforeState
-    ? snapshotSchema.parse(JSON.parse(row.beforeState))
+    ? skillSchema.parse(JSON.parse(row.beforeState))
     : null,
-  after: row.afterState
-    ? snapshotSchema.parse(JSON.parse(row.afterState))
-    : null,
+  after: row.afterState ? skillSchema.parse(JSON.parse(row.afterState)) : null,
   source: row.source ? changeSourceSchema.parse(JSON.parse(row.source)) : null,
   revertsId: row.revertsId ?? null,
   createdAt: row.createdAt,
@@ -94,8 +73,8 @@ export class LearnedChangeRepository extends Context.Service<
       target: LearnedChange["target"],
       agentId: string | null,
       targetId: string,
-      before: Skill | Memory | null,
-      after: Skill | Memory | null,
+      before: Skill | null,
+      after: Skill | null,
       revertsId?: string | null,
     ) => Effect.Effect<string | null>;
     readonly list: (
@@ -139,8 +118,8 @@ export class LearnedChangeRepository extends Context.Service<
         target: LearnedChange["target"],
         agentId: string | null,
         targetId: string,
-        before: Skill | Memory | null,
-        after: Skill | Memory | null,
+        before: Skill | null,
+        after: Skill | null,
         revertsId: string | null = null,
       ) {
         if (!by) {

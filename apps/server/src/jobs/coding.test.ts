@@ -229,7 +229,7 @@ function open(
   steps: FauxResponseFactory,
   agent: Agent,
   callbacks: Partial<
-    Pick<RuntimeCallbacks, "listMemory" | "skillLibrary" | "library">
+    Pick<RuntimeCallbacks, "readMemory" | "skillLibrary" | "library">
   > = {},
   plugin = codingPlugin(workspaces, () => 900_000, inertCredentials),
 ) {
@@ -453,10 +453,8 @@ test("a coding job starts with its bot's memory, skills, and latest chat, and no
     steps,
     agent,
     {
-      listMemory: () => [
-        { id: "own", content: "The owner deploys with Fly.io." },
-        { id: "shared", content: "The team uses pnpm.", shared: true },
-      ],
+      readMemory: () =>
+        "- The owner deploys with Fly.io.\n- The team uses pnpm.",
       skillLibrary: learnedSkills(used),
     },
   );
@@ -481,9 +479,7 @@ test("a coding job starts with its bot's memory, skills, and latest chat, and no
   expect(job["bot_knowledge"]).toContain("Write commit messages in English.");
   expect(job["bot_knowledge"]).toContain("- Release: Cut a release of the app");
   expect(job["bot_knowledge"]).toContain("- The owner deploys with Fly.io.");
-  expect(job["bot_knowledge"]).toContain(
-    "Shared memory (other bots see it too):\n- The team uses pnpm.",
-  );
+  expect(job["bot_knowledge"]).toContain("- The team uses pnpm.");
   expect(used).toEqual(["Release"]);
 
   expect(job["instructions"]).toContain(

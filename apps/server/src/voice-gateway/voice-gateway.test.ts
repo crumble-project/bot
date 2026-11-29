@@ -99,7 +99,7 @@ function setup(
       join(dir, "agents"),
       runtimeCallbacks({
         models,
-        listMemory: () => [{ id: "m1", content: "MEMORY-SECRET" }],
+        readMemory: () => "MEMORY-SECRET",
         extensions: async (agent) => [
           ...(await offers.forAgent(agent)),
           reactionExtension(),

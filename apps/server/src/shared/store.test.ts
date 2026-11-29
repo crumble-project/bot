@@ -58,6 +58,7 @@ describe("Store", () => {
       DROP TABLE delegation_receipts;
       DROP TABLE bot_message_requests;
       ALTER TABLE conversations DROP COLUMN chat;
+      ALTER TABLE agents DROP COLUMN memory;
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
@@ -84,10 +85,11 @@ describe("Store", () => {
       title: "Chat",
     });
 
-    first.createMemory({ agentId: agent.id, content: "fact" });
+    first.updateAgent(agent.id, { memory: "- fact" });
     first.close();
     const reopened = new Store(dir);
     expect(reopened.getAgent(agent.id)?.name).toBe("Test");
+    expect(reopened.getAgent(agent.id)?.memory).toBe("- fact");
     expect(reopened.listConversations(agent.id).map(({ id }) => id)).toEqual([
       convo.id,
     ]);
@@ -216,6 +218,7 @@ describe("Store", () => {
       DROP TABLE delegation_receipts;
       DROP TABLE bot_message_requests;
       ALTER TABLE conversations DROP COLUMN chat;
+      ALTER TABLE agents DROP COLUMN memory;
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
@@ -332,32 +335,25 @@ describe("Store", () => {
     );
     store.deleteSkill(skill.id);
 
-    const memory = store.createMemory(
-      { agentId: agent.id, content: "fact", source: { kind: "chat" } },
-      undefined,
-      { actor: "bot" },
-    );
-
     const changes = store.listChanges(agent.id);
     expect(
       changes.map((change) => [change.actor, change.target, change.action]),
     ).toEqual([
-      ["bot", "memory", "create"],
       ["owner", "skill", "delete"],
       ["review", "skill", "update"],
       ["bot", "skill", "create"],
     ]);
-    expect(changes[2]!.source).toEqual({ executionId: "exec-2" });
+    expect(changes[1]!.source).toEqual({ executionId: "exec-2" });
     expect(store.listChanges(agent.id, { limit: 2 })).toHaveLength(2);
     expect(
-      store.listChanges(agent.id, { limit: 2, before: changes[1]!.id }),
-    ).toEqual(changes.slice(2));
+      store.listChanges(agent.id, { limit: 2, before: changes[0]!.id }),
+    ).toEqual(changes.slice(1));
     expect(store.listChanges(null)).toEqual([]);
 
-    const undelete = store.revertChange(changes[1]!.id, { actor: "owner" });
+    const undelete = store.revertChange(changes[0]!.id, { actor: "owner" });
     expect(undelete).toMatchObject({
       action: "revert",
-      revertsId: changes[1]!.id,
+      revertsId: changes[0]!.id,
       actor: "owner",
     });
     expect(store.getSkill(skill.id)).toMatchObject({
@@ -366,19 +362,16 @@ describe("Store", () => {
       sourceExecutionId: "exec-1",
     });
 
-    store.revertChange(changes[2]!.id, { actor: "owner" });
+    store.revertChange(changes[1]!.id, { actor: "owner" });
     expect(store.getSkill(skill.id)?.instructions).toBe("Check sources");
 
-    store.revertChange(changes[3]!.id, { actor: "owner" });
+    store.revertChange(changes[2]!.id, { actor: "owner" });
     expect(store.getSkill(skill.id)).toBeNull();
-
-    store.revertChange(changes[0]!.id, { actor: "owner" });
-    expect(store.getMemory(memory.id)).toBeNull();
 
     expect(store.revertChange("missing", { actor: "owner" })).toBeNull();
     expect(store.listChanges(agent.id)[0]).toMatchObject({
       action: "revert",
-      target: "memory",
+      target: "skill",
     });
 
     const kept = store.createSkill({
@@ -470,32 +463,6 @@ describe("Store", () => {
     );
     expect(reopened.restoreConversation(conversation.id)?.archived).toBe(false);
     expect(reopened.listConversations(agent.id)).toHaveLength(1);
-    reopened.close();
-  });
-});
-
-describe("Store memory sources", () => {
-  test("keeps a memory's source and reports older memories without one", () => {
-    const dir = make();
-    const first = new Store(dir);
-    const agent = first.createAgent(input);
-    const older = first.createMemory({ agentId: agent.id, content: "older" });
-
-    const sourced = first.createMemory({
-      agentId: agent.id,
-      content: "Leaves Friday",
-      source: { kind: "bot", agentId: agent.id, name: "Ada" },
-    });
-
-    first.close();
-
-    const reopened = new Store(dir);
-    expect(reopened.getMemory(older.id)?.source).toBeNull();
-    expect(reopened.getMemory(sourced.id)?.source).toEqual({
-      kind: "bot",
-      agentId: agent.id,
-      name: "Ada",
-    });
     reopened.close();
   });
 });

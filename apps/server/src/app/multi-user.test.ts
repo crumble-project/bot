@@ -119,36 +119,22 @@ test.serial(
         ).status,
       ).toBe(404);
 
-      const memory = await fetch(new URL("/v1/memories", running.server.url), {
-        method: "POST",
-        headers: json(first),
-        body: JSON.stringify({ content: "first secret" }),
-      });
+      const memoryPatch = await fetch(
+        new URL(`/v1/agents/${agent.id}`, running.server.url),
+        {
+          method: "PATCH",
+          headers: json(first),
+          body: JSON.stringify({ memory: "first secret" }),
+        },
+      );
 
-      expect(memory.status).toBe(201);
-
-      const memoryId = ((await memory.json()) as { id: string }).id;
+      expect(memoryPatch.status).toBe(200);
       expect(
         (
-          await fetch(new URL(`/v1/memories/${memoryId}`, running.server.url), {
-            headers: second,
-          })
-        ).status,
-      ).toBe(404);
-      expect(
-        (
-          await fetch(new URL(`/v1/memories/${memoryId}`, running.server.url), {
+          await fetch(new URL(`/v1/agents/${agent.id}`, running.server.url), {
             method: "PATCH",
             headers: json(second),
-            body: JSON.stringify({ content: "hijacked" }),
-          })
-        ).status,
-      ).toBe(404);
-      expect(
-        (
-          await fetch(new URL(`/v1/memories/${memoryId}`, running.server.url), {
-            method: "DELETE",
-            headers: second,
+            body: JSON.stringify({ memory: "hijacked" }),
           })
         ).status,
       ).toBe(404);

@@ -39,6 +39,7 @@ const makeAgent = (): Agent => ({
     .omit({ desktopModel: true, reviewModel: true })
     .parse({ name: "Test" }),
   avatar: defaultAvatarDefinition("test"),
+  memory: "",
   id: crypto.randomUUID(),
   provider: "faux" as never,
   model: "test",
@@ -180,7 +181,7 @@ test("profile edits, skills and memory reach the next request without leaking be
   const requests: string[] = [];
 
   const { runtime, faux } = setup({
-    listMemory: (id) => [{ id: "memory", content: `private:${id}` }],
+    readMemory: (id) => `private:${id}`,
     skillLibrary: fakeLibrary((agent) =>
       agent.skills.map((skill) => ({
         id: skill.name,

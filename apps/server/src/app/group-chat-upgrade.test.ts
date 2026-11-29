@@ -223,14 +223,6 @@ async function fixture() {
     conversationId: "former:3",
     groupId: "deleted-group",
   };
-  const memory = store.createMemory(
-    {
-      agentId: "former",
-      content: "after",
-      source: null,
-    },
-    "retained-memory",
-  );
   const skill = store.createSkill(
     {
       agentId: "former",
@@ -269,36 +261,16 @@ async function fixture() {
   db.run(
     "DELETE FROM __drizzle_migrations WHERE name = '20261122205418_remove_group_chats'; INSERT INTO group_chats (id, name, created_at, updated_at) VALUES ('live-group', 'Legacy', 'now', 'now'); INSERT INTO group_members (group_id, agent_id, joined_at, conversation_id) VALUES ('live-group', 'member', 'now', 'member:3'); INSERT INTO group_turns VALUES ('member-execution-3', 'live-group', 'member', 1, 0, 'settled', 'now')",
   );
-  const legacySource = {
-    kind: "group",
-    groupId: "deleted-group",
-    name: "Old group",
-  };
-  db.query("UPDATE memories SET source = ? WHERE id = ?").run(
-    JSON.stringify(legacySource),
-    memory.id,
-  );
-  const legacyMemory = { ...memory, source: legacySource };
   db.run("UPDATE conversations SET chat = 1 WHERE id LIKE '%:1'");
   db.query(
-    "INSERT INTO learned_changes (id, agent_id, actor, target, target_id, action, before_state, after_state, source, reverts_id, created_at) VALUES (?, 'former', 'bot', 'memory', ?, 'update', ?, ?, ?, NULL, ?)",
-  ).run(
-    "memory-change",
-    memory.id,
-    JSON.stringify({ ...legacyMemory, content: "before" }),
-    JSON.stringify(legacyMemory),
-    JSON.stringify(source),
-    memory.createdAt,
-  );
-  db.query(
-    "INSERT INTO learned_changes (id, agent_id, actor, target, target_id, action, before_state, after_state, source, reverts_id, created_at) VALUES ('older-revert', 'former', 'owner', 'memory', ?, 'revert', NULL, NULL, NULL, 'older-change', ?)",
-  ).run(memory.id, memory.createdAt);
+    "INSERT INTO learned_changes (id, agent_id, actor, target, target_id, action, before_state, after_state, source, reverts_id, created_at) VALUES ('older-revert', 'former', 'owner', 'skill', ?, 'revert', NULL, NULL, NULL, 'older-change', ?)",
+  ).run(skill.id, skill.createdAt);
   for (const agent of agents)
     for (const id of [1, 3, 22, 25])
       db.query("INSERT INTO review_results VALUES (?, ?, '[]', ?)").run(
         `${agent.id}-execution-${id}`,
         agent.id,
-        memory.createdAt,
+        skill.createdAt,
       );
   db.run(
     "INSERT INTO pending_reviews VALUES ('coding-job:former:7:12', 'former', 'former:7', 'now'); INSERT INTO review_results VALUES ('coding-job:former:7:12', 'former', '[]', 'now'); INSERT INTO review_results VALUES ('coding-job:former:3:12', 'former', '[]', 'now')",
@@ -312,7 +284,7 @@ async function fixture() {
   ])
     db.query(
       "INSERT INTO library_files (id, agent_id, group_id, name, mime_type, size, hash, text, created_at) VALUES (?, ?, ?, ?, 'application/pdf', 5, ?, 'extracted', ?)",
-    ).run(id!, agent!, group!, `${id}.pdf`, hash!, memory.createdAt);
+    ).run(id!, agent!, group!, `${id}.pdf`, hash!, skill.createdAt);
   db.run(
     "INSERT INTO deleted_library_files VALUES ('group-tombstone', NULL, 'live-group', 'old.pdf'); INSERT INTO deleted_library_files VALUES ('bot-tombstone', 'former', NULL, 'bot.pdf')",
   );
@@ -367,7 +339,7 @@ async function fixture() {
       .run(id);
   }
   push.close();
-  return { directory, exclusive, shared, memory, skill };
+  return { directory, exclusive, shared, skill };
 }
 
 function rows(path: string, sql: string) {
@@ -833,30 +805,22 @@ test("purges archived former/deleted-group private histories without changing di
   await removeLegacyGroupChats(directory);
 });
 
-test("keeps memories, skill snapshots and revert chains readable and reversible after normalizing provenance", async () => {
+test("keeps skill snapshots and revert chains readable after normalizing provenance", async () => {
   const { directory } = await fixture();
   await removeLegacyGroupChats(directory);
   const store = new Store(directory);
   try {
-    expect(store.getMemory("retained-memory")?.source).toBeNull();
     expect(store.getSkill("retained-skill")?.sourceExecutionId).toBeNull();
-    const change = store.getChange("memory-change")!;
-    expect(change.source).toEqual({});
-    expect(change.actor).toBe("bot");
-    expect(change.before).toMatchObject({ content: "before", source: null });
-    expect(change.after).toMatchObject({ content: "after", source: null });
     expect(store.getChange("older-revert")?.revertsId).toBe("older-change");
     expect(
-      store.listChanges("former").find((row) => row.target === "skill")?.after,
+      store
+        .listChanges("former")
+        .find((row) => row.target === "skill" && row.action === "create")
+        ?.after,
     ).toMatchObject({
       sourceExecutionId: null,
       instructions: "Keep these instructions",
     });
-    expect(
-      store.revertChange("memory-change", { actor: "owner" })?.revertsId,
-    ).toBe("memory-change");
-    expect(store.getMemory("retained-memory")?.content).toBe("before");
-    expect(store.getMemory("retained-memory")?.source).toBeNull();
   } finally {
     store.close();
   }
@@ -921,9 +885,6 @@ test("reuses an inventory after private data is purged and a file deletion inter
       "SELECT id FROM executions WHERE id LIKE '%-3'",
     ),
   ).toEqual([]);
-  expect(
-    rows(join(directory, "store.sqlite"), "SELECT source FROM memories"),
-  ).toEqual([{ source: null }]);
 });
 
 test("rejects unsupported Pi versions and physical shapes before deleting anything", async () => {

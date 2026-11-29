@@ -11,6 +11,7 @@ const bot = (id: string, name = id): Bot => ({
   avatar: defaultAvatarDefinition(id),
   description: "",
   instructions: "",
+  memory: "",
   provider: "openai",
   model: "test",
   enabled: true,

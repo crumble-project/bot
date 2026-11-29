@@ -4,7 +4,6 @@ import type {
   CHANGE_TARGETS,
   ChangeActor,
   ChangeSource,
-  Memory,
 } from "../shared/domain";
 import {
   MAX_INSTRUCTIONS_CHARS,
@@ -81,8 +80,8 @@ export type LearnedChange = {
   target: (typeof CHANGE_TARGETS)[number];
   targetId: string;
   action: (typeof CHANGE_ACTIONS)[number];
-  before: Skill | Memory | null;
-  after: Skill | Memory | null;
+  before: Skill | null;
+  after: Skill | null;
   source: ChangeSource | null;
   revertsId: string | null;
   createdAt: string;

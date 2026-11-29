@@ -22,11 +22,7 @@ import {
 } from "./schedule-preview";
 import { skillInput, skillLifecycleInput } from "./skills";
 import { MAX_ATTACHMENTS } from "../shared/attachment-rules";
-import {
-  MAX_MEMORY_CHARS,
-  MAX_MESSAGE_CHARS,
-  MAX_SECRET_CHARS,
-} from "../shared/limits";
+import { MAX_MESSAGE_CHARS, MAX_SECRET_CHARS } from "../shared/limits";
 import { MAX_MCP_SERVER_NAME_CHARS } from "./limits";
 import {
   activityFeedResponse,
@@ -58,7 +54,6 @@ import {
   loginUseResponse,
   loginsResponse,
   mcpServerResponse,
-  memoryResponse,
   modelResponse,
   oauthStartResponse,
   passwordManagerResponse,
@@ -132,10 +127,6 @@ export type BotInput = z.input<typeof agentInput>;
 export const jobAnswerInput = z.object({
   questionId: z.string().min(1),
   text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
-});
-
-export const memoryInput = z.object({
-  content: z.string().trim().min(1).max(MAX_MEMORY_CHARS),
 });
 
 const filePageInput = z.object({
@@ -302,7 +293,6 @@ export const attachmentIndex = z.coerce
   .max(MAX_ATTACHMENTS - 1);
 
 const id = z.object({ id: z.string() });
-const memoryParams = id.extend({ memoryId: z.string() });
 
 const credentialParams = id.extend({ name: z.string() });
 const skillParams = id.extend({ skillId: z.string() });
@@ -1146,61 +1136,6 @@ export const routes = {
       "Fills of the login's fields in the last 90 days, newest first. Page with `before` set to the last use's ID.",
     request: { params: credentialParams, query: credentialUsesInput },
     responses: { 200: json(z.array(loginUseResponse)) },
-  }),
-  agentMemories: define({
-    method: "get",
-    path: "/v1/agents/{id}/memories",
-    operationId: "listAgentMemories",
-    request: { params: id },
-    responses: { 200: json(z.array(memoryResponse)) },
-  }),
-  createAgentMemory: define({
-    method: "post",
-    path: "/v1/agents/{id}/memories",
-    operationId: "createAgentMemory",
-    request: { params: id, body: body(memoryInput) },
-    responses: { 201: json(memoryResponse) },
-  }),
-  updateAgentMemory: define({
-    method: "patch",
-    path: "/v1/agents/{id}/memories/{memoryId}",
-    operationId: "updateAgentMemory",
-    request: { params: memoryParams, body: body(memoryInput) },
-    responses: { 200: json(z.union([memoryResponse, z.null()])) },
-  }),
-  deleteAgentMemory: define({
-    method: "delete",
-    path: "/v1/agents/{id}/memories/{memoryId}",
-    operationId: "deleteAgentMemory",
-    request: { params: memoryParams },
-    responses: { 204: empty },
-  }),
-  memories: define({
-    method: "get",
-    path: "/v1/memories",
-    operationId: "listSharedMemories",
-    responses: { 200: json(z.array(memoryResponse)) },
-  }),
-  createMemory: define({
-    method: "post",
-    path: "/v1/memories",
-    operationId: "createSharedMemory",
-    request: { body: body(memoryInput) },
-    responses: { 201: json(memoryResponse) },
-  }),
-  updateMemory: define({
-    method: "patch",
-    path: "/v1/memories/{id}",
-    operationId: "updateSharedMemory",
-    request: { params: id, body: body(memoryInput) },
-    responses: { 200: json(z.union([memoryResponse, z.null()])) },
-  }),
-  deleteMemory: define({
-    method: "delete",
-    path: "/v1/memories/{id}",
-    operationId: "deleteSharedMemory",
-    request: { params: id },
-    responses: { 204: empty },
   }),
   agentSkills: define({
     method: "get",

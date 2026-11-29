@@ -1,36 +1,3 @@
-import { z } from "zod";
-
-export const MEMORY_SOURCE_KINDS = ["chat", "owner", "task", "bot"] as const;
-
-const memorySourceKind = z.enum(MEMORY_SOURCE_KINDS);
-
-export const memorySource = z.discriminatedUnion("kind", [
-  z.object({ kind: memorySourceKind.extract(["chat"]) }),
-  z.object({ kind: memorySourceKind.extract(["owner"]) }),
-  z.object({
-    kind: memorySourceKind.extract(["task"]),
-    scheduleId: z.string(),
-    name: z.string(),
-  }),
-  z.object({
-    kind: memorySourceKind.extract(["bot"]),
-    agentId: z.string(),
-    name: z.string(),
-  }),
-]);
-
-export type MemorySource = z.infer<typeof memorySource>;
-
-export type Memory = {
-  id: string;
-  agentId: string | null;
-  content: string;
-
-  source: MemorySource | null;
-  createdAt: string;
-  updatedAt: string;
-};
-
 export const SCRIPT_RUN_STATUSES = [
   "running",
   "succeeded",
@@ -90,7 +57,7 @@ export type ChangeBy = { actor: ChangeActor; source?: ChangeSource | null };
 
 export const CHANGE_ACTIONS = ["create", "update", "delete", "revert"] as const;
 
-export const CHANGE_TARGETS = ["skill", "memory"] as const;
+export const CHANGE_TARGETS = ["skill"] as const;
 
 export const WAITING_FOR = ["approval", "credential", "login"] as const;
 

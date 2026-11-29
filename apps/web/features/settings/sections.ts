@@ -1,6 +1,5 @@
 import {
   IconAdjustmentsHorizontal,
-  IconBrain,
   IconCode,
   IconKey,
   IconLock,
@@ -21,7 +20,6 @@ const SETTINGS_SECTIONS = [
     label: "General",
     icon: IconAdjustmentsHorizontal,
   },
-  { to: "/settings/memory", label: "Memory", icon: IconBrain },
   { to: "/settings/providers", label: "Providers", icon: IconKey },
   {
     to: "/settings/password-managers",

@@ -8,6 +8,7 @@ export function agentFixture(
     avatar: defaultAvatarDefinition(overrides.id),
     description: "",
     instructions: "",
+    memory: "",
     provider: "test",
     model: "test",
     enabled: true,

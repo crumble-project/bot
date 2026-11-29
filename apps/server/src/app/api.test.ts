@@ -27,7 +27,6 @@ import { mcpServersOver } from "../integrations/integrations-test-support";
 import { McpServers } from "../integrations/mcp-servers";
 import { mcpTokenKey } from "../integrations/mcp-oauth";
 import { registerPluginSettingRoutes } from "../plugins/plugin-settings-api";
-import { memoryResponse } from "../contract/api-responses";
 import { Context, Effect, Exit, Layer, Scope } from "effect";
 import {
   connectFakePasswordManager,
@@ -1014,12 +1013,12 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     store.close();
   });
 
-  test("isolates memories and never returns provider secrets", async () => {
+  test("isolates bot memory and never returns provider secrets", async () => {
     const { app, store } = setup();
 
     const a = await req(app, "/v1/agents", {
       method: "POST",
-      body: JSON.stringify(agentInput("A")),
+      body: JSON.stringify({ ...agentInput("A"), memory: "private" }),
     }).then((r: Response) => r.json());
 
     const b = await req(app, "/v1/agents", {
@@ -1027,19 +1026,8 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       body: JSON.stringify(agentInput("B")),
     }).then((r: Response) => r.json());
 
-    const memory = await req(app, `/v1/agents/${a.id}/memories`, {
-      method: "POST",
-      body: JSON.stringify({ content: "private" }),
-    }).then((r: Response) => r.json());
-
-    expect(
-      (
-        await req(app, `/v1/agents/${b.id}/memories/${memory.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ content: "leak" }),
-        })
-      ).status,
-    ).toBe(404);
+    expect(a.memory).toBe("private");
+    expect(b.memory).toBe("");
     await req(app, "/v1/providers/openai", {
       method: "PUT",
       body: JSON.stringify({ value: "secret" }),
@@ -1364,9 +1352,9 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       method: "PATCH",
       body: JSON.stringify({ instructions: "Shorter" }),
     });
-    await req(app, "/v1/memories", {
+    await req(app, "/v1/skills", {
       method: "POST",
-      body: JSON.stringify({ content: "shared fact" }),
+      body: JSON.stringify({ name: "Shared", instructions: "Shared rule" }),
     });
 
     const changes = await req(app, `/v1/changes?agentId=${agent.id}`).then(
@@ -1394,7 +1382,7 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
           r.json(),
         )
       ).map((change: { target: string }) => change.target),
-    ).toEqual(["memory"]);
+    ).toEqual(["skill"]);
     expect(
       (await req(app, "/v1/changes").then((r: Response) => r.json())).length,
     ).toBe(3);
@@ -1425,44 +1413,6 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
         r.json(),
       ),
     ).toEqual([]);
-    store.close();
-  });
-
-  test("reports each memory's source", async () => {
-    const { app, store } = setup();
-
-    const agent = await req(app, "/v1/agents", {
-      method: "POST",
-      body: JSON.stringify(agentInput("A")),
-    }).then((r: Response) => r.json());
-
-    await req(app, `/v1/agents/${agent.id}/memories`, {
-      method: "POST",
-      body: JSON.stringify({ content: "from the owner" }),
-    });
-    store.createMemory({ agentId: agent.id, content: "older" });
-    store.createMemory({
-      agentId: agent.id,
-      content: "from a bot",
-      source: { kind: "bot", agentId: agent.id, name: "Ada" },
-    });
-
-    const memories = memoryResponse
-      .array()
-      .parse(
-        await req(app, `/v1/agents/${agent.id}/memories`).then((r: Response) =>
-          r.json(),
-        ),
-      );
-
-    expect(memories).toHaveLength(3);
-    expect(memories.map((memory) => memory.source)).toEqual(
-      expect.arrayContaining([
-        { kind: "owner" },
-        null,
-        { kind: "bot", agentId: agent.id, name: "Ada" },
-      ]),
-    );
     store.close();
   });
 });

@@ -8,6 +8,7 @@ import {
   MAX_BOT_SKILLS,
   MAX_BOT_TOOLS,
   MAX_INSTRUCTIONS_CHARS,
+  MAX_MEMORY_CHARS,
   MAX_MODEL_ID_CHARS,
   MAX_PROVIDER_ID_CHARS,
   MAX_SKILL_NAME_CHARS,
@@ -49,6 +50,7 @@ export const agentInput = z.object({
     .string()
     .max(MAX_INSTRUCTIONS_CHARS)
     .default(DEFAULT_BOT_INSTRUCTIONS),
+  memory: z.string().max(MAX_MEMORY_CHARS).optional(),
   provider: providerId.default("openai"),
   model: modelId.default("gpt-4.1"),
   webSearchProvider: z.enum(WEB_SEARCH_PROVIDER_IDS).nullable().optional(),
@@ -67,7 +69,6 @@ export const agentInput = z.object({
     .max(MAX_BOT_SKILLS)
     .default([]),
   sharedSkills: z.array(z.uuid()).max(MAX_BOT_SKILLS).optional(),
-  sharedMemory: z.boolean().optional(),
   mcpServers: z.array(z.uuid()).max(MAX_BOT_MCP_SERVERS).default([]),
   delegates: z.array(z.uuid()).max(30).default([]),
   inference: z
@@ -103,9 +104,10 @@ export type AgentInput = z.infer<typeof agentInput>;
 
 export type Agent = Omit<
   AgentInput,
-  "avatar" | "desktopModel" | "reviewModel"
+  "avatar" | "desktopModel" | "reviewModel" | "memory"
 > & {
   avatar: z.infer<typeof avatarDefinitionSchema>;
+  memory: string;
   desktopModel?: NonNullable<AgentInput["desktopModel"]>;
   reviewModel?: NonNullable<AgentInput["reviewModel"]>;
   id: string;

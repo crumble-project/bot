@@ -11,7 +11,6 @@ import {
   CHANGE_TARGETS,
   CONTROL_HOLDERS,
   EXECUTION_STATUSES,
-  MEMORY_SOURCE_KINDS,
   SCRIPT_RUN_STATUSES,
   SIGN_IN_METHODS,
 } from "../shared/domain";
@@ -100,6 +99,7 @@ export const agentResponse = z
     }),
     description: z.string(),
     instructions: z.string(),
+    memory: z.string(),
     provider: z.string(),
     model: z.string(),
     webSearchProvider: z.enum(WEB_SEARCH_PROVIDER_IDS).nullable().optional(),
@@ -110,10 +110,6 @@ export const agentResponse = z
     }),
     skills: z.array(z.object({ name: z.string(), instructions: z.string() })),
     sharedSkills: strings.optional(),
-    sharedMemory: z.boolean().optional().openapi({
-      description:
-        "True whenever `tools` includes `memory`; the server ignores it in input.",
-    }),
     mcpServers: strings,
     delegates: strings.openapi({
       description:
@@ -524,20 +520,6 @@ export const scheduleRunResponse = z
   })
   .openapi("ScheduleRun");
 
-const memorySourceResponse = z
-  .object({
-    kind: z.enum(MEMORY_SOURCE_KINDS),
-    name: z.string().optional().openapi({
-      description: "The task or bot, as named when the memory was saved.",
-    }),
-    scheduleId: z.string().optional().openapi({ description: "For `task`." }),
-    agentId: z.string().optional().openapi({ description: "For `bot`." }),
-  })
-  .openapi("MemorySource", {
-    description:
-      "Where the memory was saved: the owner's bot chat, the owner directly, a scheduled task, or another bot's request.",
-  });
-
 export const credentialResponse = z
   .object({
     name: z.string(),
@@ -661,17 +643,6 @@ export const botRequestResponse = z
   })
   .openapi("BotRequest");
 
-export const memoryResponse = z
-  .object({
-    id: z.string(),
-    agentId: z.string().nullable(),
-    content: z.string(),
-    source: z.union([memorySourceResponse, z.null()]),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-  })
-  .openapi("Memory");
-
 export const skillDocumentResponse = z
   .object({ path: z.string(), content: z.string() })
   .openapi("SkillDocument");
@@ -770,8 +741,8 @@ export const learnedChangeResponse = z
     target: z.enum(CHANGE_TARGETS),
     targetId: z.string(),
     action: z.enum(CHANGE_ACTIONS),
-    before: z.union([skillPackageResponse, memoryResponse, z.null()]),
-    after: z.union([skillPackageResponse, memoryResponse, z.null()]),
+    before: z.union([skillPackageResponse, z.null()]),
+    after: z.union([skillPackageResponse, z.null()]),
     source: z.union([changeSourceResponse, z.null()]),
     revertsId: z.string().nullable(),
     createdAt: z.string(),

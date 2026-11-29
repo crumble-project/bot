@@ -43,10 +43,8 @@ export const runtimeCallbacks = (
   models: hostModels(undefined, []),
   currentAgent: (agent) => agent,
   ownerTimezone: () => {},
-  listMemory: () => [],
-  createMemory: noMemoryStore,
-  updateMemory: noMemoryStore,
-  deleteMemory: noMemoryStore,
+  readMemory: () => "",
+  writeMemory: noMemoryStore,
   skillLibrary: noSkills,
   library: noLibrary,
   validateFiles: (_agentId, ids) =>

@@ -19,7 +19,6 @@ import { registerBotRequestRoutes } from "../bot-requests/bot-requests-api";
 import type { BotRequests } from "../bot-requests/bot-requests";
 import { registerMcpServerRoutes } from "../integrations/mcp-servers-api";
 import type { McpServers } from "../integrations/mcp-servers";
-import { registerMemoryRoutes } from "../memory/memory-api";
 import { registerPasswordManagerRoutes } from "../secrets/password-managers-api";
 import { registerPluginSettingRoutes } from "../plugins/plugin-settings-api";
 import {
@@ -161,7 +160,6 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerLoginRoutes,
   registerBotRequestRoutes,
   registerCallRequestRoutes,
-  registerMemoryRoutes,
   registerBotSkillRoutes,
   registerLearningRoutes,
   registerSkillRoutes,

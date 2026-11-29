@@ -12,7 +12,7 @@ import {
   avatarDefinitionSchema,
   defaultAvatarDefinition,
 } from "../contract/avatar";
-import { BOT_TOOL, STANDARD_TOOLS } from "../contract/tools";
+import { STANDARD_TOOLS } from "../contract/tools";
 
 export type AgentPatch = Partial<
   Omit<AgentInput, "id" | "createdAt" | "updatedAt">
@@ -22,6 +22,7 @@ const columns = (input: AgentPatch & AgentInput) => ({
   name: input.name,
   description: input.description,
   instructions: input.instructions,
+  memory: input.memory ?? "",
   provider: input.provider,
   model: input.model,
   webSearchProvider: input.webSearchProvider ?? null,
@@ -48,6 +49,10 @@ export class AgentRepository extends Context.Service<
       agentId: string,
       patch: AgentPatch,
     ) => Effect.Effect<Agent | null>;
+    readonly setMemory: (
+      agentId: string,
+      memory: string,
+    ) => Effect.Effect<void>;
     readonly delete: (agentId: string) => Effect.Effect<boolean>;
   }
 >()("crumble/bot-store/AgentRepository") {
@@ -83,6 +88,7 @@ export class AgentRepository extends Context.Service<
           avatar: avatarDefinitionSchema.parse(JSON.parse(row.avatar)),
           description: row.description,
           instructions: row.instructions,
+          memory: row.memory,
           provider: row.provider,
           model: row.model,
           webSearchProvider: row.webSearchProvider,
@@ -90,7 +96,6 @@ export class AgentRepository extends Context.Service<
           tools,
           skills,
           sharedSkills: stringList.parse(JSON.parse(row.sharedSkills)),
-          sharedMemory: tools.includes(BOT_TOOL.memory),
           mcpServers: stringList.parse(JSON.parse(row.mcpServers)),
           delegates: others.map((other) => other.id),
           inference: agentInput.shape.inference.parse(
@@ -183,6 +188,16 @@ export class AgentRepository extends Context.Service<
         return yield* get(agentId);
       }, Effect.orDie);
 
+      const setMemory = Effect.fn("AgentRepository.setMemory")(function* (
+        agentId: string,
+        memory: string,
+      ) {
+        yield* db
+          .update(agents)
+          .set({ memory, updatedAt: yield* nowIso })
+          .where(eq(agents.id, agentId));
+      }, Effect.orDie);
+
       const remove = Effect.fn("AgentRepository.delete")(function* (
         agentId: string,
       ) {
@@ -199,6 +214,7 @@ export class AgentRepository extends Context.Service<
         get,
         create,
         update,
+        setMemory,
         delete: remove,
       });
     }),

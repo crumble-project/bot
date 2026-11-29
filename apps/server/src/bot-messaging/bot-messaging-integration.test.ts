@@ -114,10 +114,7 @@ test("a real faux turn asks another bot and only exposes its answer", async () =
       dir,
       runtimeCallbacks({
         models,
-        listMemory: (id) =>
-          id === sourceId
-            ? [{ id: "m", content: "private source memory" }]
-            : [],
+        readMemory: (id) => (id === sourceId ? "private source memory" : ""),
         extensions: (agent) => [
           coordinationExtension(agent, standaloneMessaging(service)),
         ],

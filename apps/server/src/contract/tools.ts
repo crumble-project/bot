@@ -22,7 +22,6 @@ export const HISTORY_SEARCH_TOOL_NAME = "history_search";
 export const HISTORY_READ_TOOL_NAME = "history_read";
 export const MEMORY_TOOL_NAME = "memory";
 
-export const MEMORY_WRITE_ACTIONS = ["create", "update", "delete"] as const;
 export const SKILL_TOOL_NAME = "skill";
 export const SKILL_MANAGE_TOOL_NAME = "skill_manage";
 export const SCHEDULE_TOOL_NAME = "schedule";

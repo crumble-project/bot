@@ -1,6 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
 import { openReviewConversation } from "./review-kind";
-import type { Effect } from "effect";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,7 +16,7 @@ import { AgentRuntime } from "../bots/runtime";
 import { standaloneBots } from "../bots/bots-test-support";
 import { type LearnedActivity } from "../bots/bots";
 import { standaloneSkills } from "../skills/skills-test-support";
-import { BotMemory } from "../memory/bot-memory";
+import { AgentRepository } from "../bot-store/agent-repository";
 import { Store } from "../../test/support/store";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 import { until } from "../../test/support/until";
@@ -49,23 +48,17 @@ function open(responses: FauxResponseStep[]) {
   models.setProvider(faux.provider);
   const store = new Store(dir);
 
-  const memory = <A>(
-    use: (memory: BotMemory["Service"]) => Effect.Effect<A, unknown>,
-  ) => store.runtime.runPromise(BotMemory.use(use));
-
   const runtime = new AgentRuntime(
     dir,
     runtimeCallbacks({
       models,
       currentAgent: (agent) => store.getAgent(agent.id),
       skillLibrary: standaloneSkills(store),
-      listMemory: (agentId) => memory((m) => m.list(agentId)),
-      createMemory: (agentId, content, shared, context) =>
-        memory((m) => m.create(agentId, content, shared, context)),
-      updateMemory: (agentId, id, content, context) =>
-        memory((m) => m.update(agentId, id, content, context)),
-      deleteMemory: (agentId, id, context) =>
-        memory((m) => m.delete(agentId, id, context)),
+      readMemory: (agentId) => store.getAgent(agentId)?.memory ?? "",
+      writeMemory: (agentId, content) =>
+        store.runtime.runPromise(
+          AgentRepository.use((repo) => repo.setMemory(agentId, content)),
+        ),
     }),
   );
 
@@ -342,44 +335,34 @@ test("turns below the threshold are not reviewed, scheduled runs count like chat
   expect(store.listPendingReviews()).toEqual([]);
 });
 
-test("a review of a chat turn can change shared memory", async () => {
-  const turn = (answer: string, shared: string): FauxResponseStep[] => [
-    fauxAssistantMessage([fauxToolCall("memory", { action: "list" })], {
+test("a review of a chat turn can update the bot's memory note", async () => {
+  const turn = (answer: string, note: string): FauxResponseStep[] => [
+    fauxAssistantMessage([fauxToolCall("skill", { name: "missing" })], {
       stopReason: "toolUse",
     }),
     fauxAssistantMessage(answer),
     fauxAssistantMessage(
-      [
-        fauxToolCall("memory", {
-          action: "create",
-          content: shared,
-          shared: true,
-        }),
-      ],
+      [fauxToolCall("memory", { action: "write", content: note })],
       { stopReason: "toolUse" },
     ),
     fauxAssistantMessage("Done."),
   ];
 
   const { store, service, faux } = open([
-    ...turn("For the owner.", "from the chat"),
+    ...turn("For the owner.", "- Owner prefers concise replies."),
   ]);
 
   const agent = store.createAgent({
     ...agentInput,
     tools: ["memory"],
-    sharedMemory: true,
     review: { enabled: true, skillThreshold: 10, memoryThreshold: 1 },
   });
-
-  const shared = async () =>
-    (
-      await store.runtime.runPromise(BotMemory.use((m) => m.list(agent.id)))
-    ).flatMap((memory) => (memory.shared ? [memory.content] : []));
 
   const chatTurn = await service.sendChat(agent.id, "hello", uuid(1));
   expect(await settle(service, chatTurn.id)).toBe("done");
   await until(() => faux.getPendingResponseCount() === 0);
   await until(() => store.listPendingReviews().length === 0);
-  expect(await shared()).toEqual(["from the chat"]);
+  expect(store.getAgent(agent.id)?.memory).toBe(
+    "- Owner prefers concise replies.",
+  );
 });

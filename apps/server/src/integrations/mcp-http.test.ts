@@ -15,6 +15,7 @@ const agent = (id: string, mcpServers: string[]): Agent => ({
   avatar: defaultAvatarDefinition(id),
   description: "",
   instructions: "",
+  memory: "",
   provider: "openai",
   model: "test",
   enabled: true,

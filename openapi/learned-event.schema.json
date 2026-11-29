@@ -26,8 +26,7 @@
           "target": {
             "type": "string",
             "enum": [
-              "skill",
-              "memory"
+              "skill"
             ]
           },
           "action": {

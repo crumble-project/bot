@@ -38,7 +38,6 @@ import {
   IntegrationsPage,
   OAuthCallback,
 } from "@/features/integrations/integrations";
-import { MemoryPage } from "@/features/memory/memory";
 import { ProvidersSettings } from "@/features/providers/providers";
 import { GeneralSettings, SettingsLayout } from "@/features/settings/settings";
 import { WebSearchPage } from "@/features/web-search/web-search-settings";
@@ -152,14 +151,6 @@ const botLibraryRoute = createRoute({
   },
 });
 
-const memoryRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/memory",
-  beforeLoad: () => {
-    redirect({ to: "/settings/memory", replace: true, throw: true });
-  },
-});
-
 const automationsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/automations",
@@ -232,12 +223,6 @@ const generalRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/general",
   component: GeneralSettings,
-});
-
-const settingsMemoryRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/memory",
-  component: MemoryPage,
 });
 
 const providersRoute = createRoute({
@@ -336,7 +321,6 @@ export const router = createRouter({
       editBotRoute,
       desktopRoute,
       botLibraryRoute,
-      memoryRoute,
       automationsRoute,
       activityRoute,
       soundsRoute,
@@ -348,7 +332,6 @@ export const router = createRouter({
       settingsRoute.addChildren([
         settingsIndexRoute,
         generalRoute,
-        settingsMemoryRoute,
         providersRoute,
         passwordManagersRoute,
         webSearchRoute,

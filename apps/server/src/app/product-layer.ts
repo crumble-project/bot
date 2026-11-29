@@ -11,7 +11,6 @@ import { ExecutionRepository } from "../bot-store/execution-repository";
 import { AgentCredentialRepository } from "../credentials/agent-credential-repository";
 import { SecretRepository } from "../secrets/secret-repository";
 import { McpServerRepository } from "../integrations/mcp-server-repository";
-import { MemoryRepository } from "../memory/memory-repository";
 import { PasswordManagerRepository } from "../password-managers/password-manager-repository";
 import { ProviderCredentialRepository } from "../providers/provider-credential-repository";
 import {
@@ -77,7 +76,6 @@ export const productLayer = (dataDir: string) => {
     LoginRepository.layer,
     DesktopFillRepository.layer,
     SkillRepository.layer,
-    MemoryRepository.layer,
   ).pipe(Layer.provideMerge(independent));
 
   const repositories = Layer.mergeAll(

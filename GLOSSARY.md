@@ -87,7 +87,7 @@ A new message linked to an earlier transcript message, recalling that message an
 _Avoid_: Fork, branch, session
 
 **Shared**:
-Available to every bot that opts in, as opposed to belonging to one bot. Memory, skills, and MCP servers are either shared or a bot's own.
+Available to every bot that opts in, as opposed to belonging to one bot. Skills and MCP servers are either shared or a bot's own.
 _Avoid_: Global, public
 
 **Skill**:

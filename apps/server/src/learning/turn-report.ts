@@ -13,11 +13,7 @@ import {
   turnEntries,
 } from "../transcript/transcript";
 import type { ModelMessage } from "../transcript/transcript";
-import {
-  MEMORY_TOOL_NAME,
-  MEMORY_WRITE_ACTIONS,
-  SKILL_MANAGE_TOOL_NAME,
-} from "../contract/tools";
+import { MEMORY_TOOL_NAME, SKILL_MANAGE_TOOL_NAME } from "../contract/tools";
 
 export type TurnReport = {
   rounds: number;
@@ -28,7 +24,7 @@ export type TurnReport = {
 
 const CONTEXT_ENTRIES = 40;
 
-const memoryWriteCall = z.object({ action: z.enum(MEMORY_WRITE_ACTIONS) });
+const memoryWriteCall = z.object({ action: z.enum(["write", "append"]) });
 
 type ToolCall = Extract<
   Extract<ModelContent, Array<unknown>>[number],
@@ -51,9 +47,10 @@ function recordToolRound(calls: Array<ToolCall>, counters: TurnReport): void {
       counters.roundsSinceSkillWrite = 0;
     }
 
-    const memoryWrite = memoryWriteCall.safeParse(call.arguments);
-
-    if (call.name === MEMORY_TOOL_NAME && memoryWrite.success) {
+    if (
+      call.name === MEMORY_TOOL_NAME &&
+      memoryWriteCall.safeParse(call.arguments).success
+    ) {
       counters.roundsSinceMemoryWrite = 0;
     }
   }

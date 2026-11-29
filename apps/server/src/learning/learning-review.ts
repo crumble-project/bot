@@ -29,11 +29,7 @@ const DEFAULTS = {
 const nameOf = (change: LearnedChange) => {
   const state = change.after ?? change.before;
 
-  if (!state) {
-    return change.targetId;
-  }
-
-  return "name" in state ? state.name : state.content.slice(0, 80);
+  return state ? state.name : change.targetId;
 };
 
 const reviewScope = (

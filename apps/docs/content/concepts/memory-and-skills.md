@@ -10,17 +10,14 @@ you use the bot, and you can see and undo every change to either.
 
 ## Memory
 
-Memory holds facts that matter across conversations, like your preferences or
-a project's details. A bot needs the **Memory** capability to save them.
+Each bot has a markdown memory note that holds facts that matter across
+conversations, like your preferences or a project's details. A bot needs the
+**Memory** capability to update its note itself.
 
-A memory is either the bot's own, or **shared** with every one of your bots
-that has memory turned on. Every memory records where it came from: a bot
-chat, you, a scheduled task, or another bot.
+View and edit a bot's memory note on the bot's profile page.
 
-Review and edit memories in **Settings** > **Memory**.
-
-The bot's [jobs](/concepts/workspaces#jobs) see its memories too, but only
-read them.
+The bot's [jobs](/concepts/workspaces#jobs) see its memory note too, but only
+read it.
 
 Facts about a bot's workspace machine, such as where it cloned a
 repository, aren't memories: the bot and its jobs keep them in
