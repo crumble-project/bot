@@ -111,7 +111,6 @@ field and paste a reference:
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1Password        | A reference to the field, such as `op://Private/GitHub/password`.                                                                                                                                                        |
 | 1Password item   | Select **1Password item** at the top of the editor and give the item, such as `op://Private/GitHub`. It fills the username, the password, and the one-time code if the item has one. 1Password computes the code itself. |
-| Bitwarden        | One secret ID per field. A one-time code's secret holds the setup key or `otpauth://totp/` link.                                                                                                                         |
 
 Over the API, send
 `{"reference": {"passwordManager": "1password", "reference": "op://..."}}` for a

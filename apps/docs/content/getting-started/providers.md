@@ -27,8 +27,8 @@ remove the key later, open the provider's **More** menu.
 
 ### Keys in a Password Manager
 
-Instead of storing the key in Crumble, you can read it from 1Password or
-Bitwarden Secrets Manager. [Connect the password manager](/concepts/password-managers)
+Instead of storing the key in Crumble, you can read it from 1Password.
+[Connect the password manager](/concepts/password-managers)
 first. Then click **Add key**, or **Replace key** in the provider's **More**
 menu, select the password manager, and paste the reference.
 

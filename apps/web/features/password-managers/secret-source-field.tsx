@@ -20,7 +20,6 @@ const EMPTY_SOURCE: SecretSourceDraft = { kind: "value", value: "" };
 
 const REFERENCE_PLACEHOLDERS = {
   "1password": "op://vault/item/field",
-  bitwarden: "Secret ID",
 } as const satisfies Record<PasswordManagerId, string>;
 
 const referenceOf = (draft: SecretSourceDraft) =>

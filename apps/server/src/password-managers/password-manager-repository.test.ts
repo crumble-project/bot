@@ -60,7 +60,6 @@ describe("PasswordManagerRepository", () => {
           raw,
           list: yield* repository.list,
           token: yield* repository.token("1password"),
-          missing: yield* repository.token("bitwarden"),
         };
       }),
     );
@@ -68,7 +67,6 @@ describe("PasswordManagerRepository", () => {
     expect(JSON.stringify(result.raw)).not.toContain("ops_token");
     expect(result.list).toEqual([{ id: "1password", connectedAt: "t1" }]);
     expect(result.token && Redacted.value(result.token)).toBe("ops_token");
-    expect(result.missing).toBeUndefined();
   });
 
   test("the database allows exactly one source per secret", async () => {

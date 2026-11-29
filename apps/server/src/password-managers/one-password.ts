@@ -8,11 +8,12 @@ import {
 import type { ResolveReferenceError } from "@1password/sdk";
 import { Effect, Redacted, Result, Schema } from "effect";
 import {
+  PasswordManagerProvider,
   PasswordManagerTokenRejected,
   PasswordManagerUnreachable,
   SecretUnreadable,
 } from "./password-manager";
-import type { PasswordManagerVendor, SecretRead } from "./password-manager";
+import type { PasswordManagerClient, SecretRead } from "./password-manager";
 
 const NAME = "1Password";
 
@@ -45,20 +46,32 @@ const reasons: Partial<Record<ResolveReferenceError["type"], string>> = {
 
 const COMPUTED_CODE = "?attribute=totp";
 
-export const onePassword: PasswordManagerVendor = {
-  id: "1password",
-  name: NAME,
-  reference: Schema.String.check(
+export class OnePasswordProvider extends PasswordManagerProvider {
+  readonly id = "1password" as const;
+  readonly name = NAME;
+  readonly reference = Schema.String.check(
     Schema.isPattern(new RegExp(`^${ONE_PASSWORD_ITEM}/.+$`)),
-  ),
-  itemFields: (item) => ({
-    username: `${item}/username`,
-    password: `${item}/password`,
-    one_time_code: `${item}/one-time password${COMPUTED_CODE}`,
-  }),
-  isVolatile: (reference) => reference.endsWith(COMPUTED_CODE),
-  signIn: (token) =>
-    Effect.tryPromise({
+  );
+
+  override itemFields(item: string) {
+    return {
+      username: `${item}/username`,
+      password: `${item}/password`,
+      one_time_code: `${item}/one-time password${COMPUTED_CODE}`,
+    };
+  }
+
+  override isVolatile(reference: string) {
+    return reference.endsWith(COMPUTED_CODE);
+  }
+
+  signIn(
+    token: Redacted.Redacted,
+  ): Effect.Effect<
+    PasswordManagerClient,
+    PasswordManagerTokenRejected | PasswordManagerUnreachable
+  > {
+    return Effect.tryPromise({
       try: () =>
         createClient({
           auth: Redacted.value(token),
@@ -106,5 +119,8 @@ export const onePassword: PasswordManagerVendor = {
             ),
           ),
       })),
-    ),
-};
+    );
+  }
+}
+
+export const onePassword = new OnePasswordProvider();

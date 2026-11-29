@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { IconKey, IconPlugConnectedX } from "@tabler/icons-react";
-import { si1password, siBitwarden } from "simple-icons";
+import { si1password } from "simple-icons";
 import type { SimpleIcon } from "simple-icons";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -34,12 +34,10 @@ import { send } from "@/lib/api";
 
 const LOGOS = {
   "1password": si1password,
-  bitwarden: siBitwarden,
 } as const satisfies Record<PasswordManager["id"], SimpleIcon>;
 
 const TOKEN_LABELS = {
   "1password": "Service account token",
-  bitwarden: "Access token",
 } as const satisfies Record<PasswordManager["id"], string>;
 
 function TokenSheet({

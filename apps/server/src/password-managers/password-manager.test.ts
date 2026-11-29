@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Exit, Fiber, Option, Redacted, Result, Scope } from "effect";
 import { TestClock } from "effect/testing";
-import { bitwarden } from "./bitwarden";
 import { onePassword } from "./one-password";
 import {
   FAKE_TOKEN,
@@ -145,10 +144,6 @@ describe("PasswordManagers", () => {
 
     expect(await check(onePassword, "op://Vault/Item/password")).toBe(true);
     expect(await check(onePassword, "op://Vault/password")).toBe(false);
-    expect(await check(bitwarden, "6f1d2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f")).toBe(
-      true,
-    );
-    expect(await check(bitwarden, "op://Vault/Item/password")).toBe(false);
   });
 
   test("1Password rejects a malformed token without a request", async () => {

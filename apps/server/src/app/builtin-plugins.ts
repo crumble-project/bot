@@ -5,7 +5,6 @@ import { desktopPlugin } from "../bot-desktop/desktop-jobs";
 import type { DesktopLogins } from "../bot-desktop/desktop-jobs";
 import type { DesktopControlAccess } from "../bot-desktop/desktop-control";
 import type { CrumblePlugin, PluginVendors } from "../plugins/plugins";
-import { bitwarden } from "../password-managers/bitwarden";
 import { onePassword } from "../password-managers/one-password";
 import { microsandboxWorkspacesFromEnv } from "../workspaces/microsandbox-workspaces";
 import { railwayWorkspacesFromEnv } from "../workspaces/railway/railway-workspaces";
@@ -21,7 +20,6 @@ import type { SecretUnavailable } from "../secrets/secret-values";
 
 export const builtinVendors: Array<PluginVendors> = [
   { id: "1password", passwordManagers: [onePassword] },
-  { id: "bitwarden", passwordManagers: [bitwarden] },
 
   { id: "railway", workspaceBackends: [railwayWorkspacesFromEnv] },
   { id: "microsandbox", workspaceBackends: [microsandboxWorkspacesFromEnv] },

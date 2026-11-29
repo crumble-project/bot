@@ -201,7 +201,7 @@ Avoid: Account, saved password (in product language).
 
 ### Password manager
 
-1Password or Bitwarden Secrets Manager, connected to an account so any secret the owner enters can be read from it instead of stored in Crumble.
+A secret store such as 1Password, connected to an account so any secret the owner enters can be read from it instead of stored in Crumble.
 
 Avoid: Vault provider, secret store.
 

@@ -835,7 +835,6 @@
             ],
             "enum": [
               "1password",
-              "bitwarden",
               null
             ],
             "description": "The password manager the value is read from; null for a value stored in Crumble or no value."
@@ -4506,8 +4505,7 @@
           "id": {
             "type": "string",
             "enum": [
-              "1password",
-              "bitwarden"
+              "1password"
             ]
           },
           "name": {
@@ -10403,8 +10401,7 @@
                       "passwordManager": {
                         "type": "string",
                         "enum": [
-                          "1password",
-                          "bitwarden"
+                          "1password"
                         ]
                       },
                       "reference": {
@@ -10663,8 +10660,7 @@
                       "passwordManager": {
                         "type": "string",
                         "enum": [
-                          "1password",
-                          "bitwarden"
+                          "1password"
                         ]
                       },
                       "reference": {
@@ -10818,8 +10814,7 @@
                       "passwordManager": {
                         "type": "string",
                         "enum": [
-                          "1password",
-                          "bitwarden"
+                          "1password"
                         ]
                       },
                       "reference": {
@@ -17366,8 +17361,7 @@
                           "passwordManager": {
                             "type": "string",
                             "enum": [
-                              "1password",
-                              "bitwarden"
+                              "1password"
                             ]
                           },
                           "reference": {
@@ -18061,8 +18055,7 @@
                               "passwordManager": {
                                 "type": "string",
                                 "enum": [
-                                  "1password",
-                                  "bitwarden"
+                                  "1password"
                                 ]
                               },
                               "reference": {
@@ -18093,8 +18086,7 @@
                               "passwordManager": {
                                 "type": "string",
                                 "enum": [
-                                  "1password",
-                                  "bitwarden"
+                                  "1password"
                                 ]
                               },
                               "reference": {
@@ -18128,8 +18120,7 @@
                               "passwordManager": {
                                 "type": "string",
                                 "enum": [
-                                  "1password",
-                                  "bitwarden"
+                                  "1password"
                                 ]
                               },
                               "reference": {
@@ -23850,8 +23841,7 @@
                       "passwordManager": {
                         "type": "string",
                         "enum": [
-                          "1password",
-                          "bitwarden"
+                          "1password"
                         ]
                       },
                       "reference": {
@@ -24734,8 +24724,7 @@
             "schema": {
               "type": "string",
               "enum": [
-                "1password",
-                "bitwarden"
+                "1password"
               ]
             },
             "required": true,
@@ -24872,8 +24861,7 @@
             "schema": {
               "type": "string",
               "enum": [
-                "1password",
-                "bitwarden"
+                "1password"
               ]
             },
             "required": true,
@@ -25126,8 +25114,7 @@
                       "passwordManager": {
                         "type": "string",
                         "enum": [
-                          "1password",
-                          "bitwarden"
+                          "1password"
                         ]
                       },
                       "reference": {
@@ -25521,8 +25508,7 @@
                           "passwordManager": {
                             "type": "string",
                             "enum": [
-                              "1password",
-                              "bitwarden"
+                              "1password"
                             ]
                           },
                           "reference": {
@@ -25564,8 +25550,7 @@
                           "passwordManager": {
                             "type": "string",
                             "enum": [
-                              "1password",
-                              "bitwarden"
+                              "1password"
                             ]
                           },
                           "reference": {
@@ -26144,8 +26129,7 @@
                           "passwordManager": {
                             "type": "string",
                             "enum": [
-                              "1password",
-                              "bitwarden"
+                              "1password"
                             ]
                           },
                           "reference": {
@@ -26187,8 +26171,7 @@
                           "passwordManager": {
                             "type": "string",
                             "enum": [
-                              "1password",
-                              "bitwarden"
+                              "1password"
                             ]
                           },
                           "reference": {
