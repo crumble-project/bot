@@ -4,13 +4,13 @@
 
 ## Problem
 
-Model credentials, OAuth logins (ChatGPT / Codex, Claude Code), and provider-specific quirks currently have to be configured and maintained inside Crumble separately from Axon and Glia. Soma already centralizes model access, token refresh, server-side pricing, usage logging, and multi-provider routing behind one authenticated HTTP server (`Soma-Protocol: 1`).
+Model credentials, OAuth logins (ChatGPT / Codex, Claude Code), and provider-specific quirks currently have to be configured and maintained inside Crumble separately from Axon and Glia. Soma already centralizes model access, token refresh, server-side pricing, usage logging, and multi-provider routing behind one authenticated HTTP server (`Soma-Protocol: 2`; Soma raised the protocol from 1 when `ModelInfo` gained `input`).
 
 Crumble should be able to use a Soma server as a model backend provider with full feature parity — streaming text, thinking, tool calls, images, vision-model routing, server-computed costs, and graceful cancellation — without losing any existing built-in providers.
 
 ## Solution
 
-Add a built-in `soma` provider plugin to Crumble that speaks Soma's HTTP protocol directly, alongside two small backwards-compatible additions to Soma so Crumble can discover upstreams and image capabilities automatically.
+Add a built-in `soma` provider plugin to Crumble that speaks Soma's HTTP protocol directly, alongside two small additions to Soma so Crumble can discover upstreams and image capabilities automatically.
 
 1. **Soma (`~/Developer/soma`):**
    - Add `GET /v1/upstreams` so clients can discover all configured upstreams on a Soma server without hardcoding upstream names.
@@ -66,13 +66,13 @@ Add a built-in `soma` provider plugin to Crumble that speaks Soma's HTTP protoco
 ## Decisions
 
 - **Single `soma` provider with `<upstream>/<model>` IDs:** Crumble's `ProviderModels` registers a static set of providers per account. Using one `soma` provider avoids dynamic provider-registration churn while still letting one Soma server expose multiple upstreams (`chatgpt`, `claude`, `melious`, etc.) cleanly.
-- **Add `GET /v1/upstreams` to Soma rather than requiring manual upstream lists in Crumble:** Keeps setup to just URL + token, stays backwards-compatible with `Soma-Protocol: 1`, and benefits any future Soma client.
+- **Add `GET /v1/upstreams` to Soma rather than requiring manual upstream lists in Crumble:** Keeps setup to just URL + token, and benefits any future Soma client.
 - **Reuse `ApiKeyCredential.env` + `Secrets` instead of a new DB table:** `ProviderCredentialRepository` and `ProviderCredentials` already persist `key` in `Secrets` (giving 1Password / Bitwarden support for free) and `env` encrypted in `provider_credentials`. Adding optional `baseUrl` support to `PUT /v1/providers/{provider}` and `Provider` response is minimal and requires no database migration.
 - **No automatic migration from built-in providers:** Existing bots keep their configured provider/model. Users opt in to Soma models per bot, judge model, or vision model.
 
 ## Interfaces and data
 
-### Soma HTTP additions (`Soma-Protocol: 1`, backwards-compatible)
+### Soma HTTP additions (`Soma-Protocol: 2`)
 
 - `GET /v1/upstreams` → `200 OK`:
   ```json
