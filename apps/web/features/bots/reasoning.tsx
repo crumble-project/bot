@@ -64,12 +64,16 @@ export function useReasoningPreview(
     return () => clearTimeout(timer);
   }, [model]);
 
+  const trimmedModel = model.trim();
+  const readyToQuery =
+    provider !== "" && debouncedModel !== "" && debouncedModel === trimmedModel;
+
   const preview = useQuery({
     ...reasoningQuery(provider, debouncedModel, thinkingLevel),
-    enabled: debouncedModel === model.trim(),
+    enabled: readyToQuery,
   });
 
-  const current = debouncedModel === model.trim() ? preview.data : undefined;
+  const current = readyToQuery ? preview.data : undefined;
 
   return {
     options: current?.options ?? [],
@@ -77,7 +81,7 @@ export function useReasoningPreview(
       ? thinkingLevel
       : (current?.effectiveLevel ?? thinkingLevel),
     previewReady: Boolean(current) && !preview.isPlaceholderData,
-    previewError: debouncedModel === model.trim() && preview.isError,
+    previewError: readyToQuery && preview.isError,
     retryPreview: () => {
       void preview.refetch();
     },
