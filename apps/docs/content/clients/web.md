@@ -33,7 +33,7 @@ When the web app loses its connection to the server, the sidebar shows
 
 Theme and sign-out live in **Settings**:
 
-- **Settings** > **General** > **Appearance** sets the theme to System, Light,
+- **Settings** > **Account** > **Appearance** sets the theme to System, Light,
   or Dark. The choice is saved to your account, so your other devices use it
   too.
 

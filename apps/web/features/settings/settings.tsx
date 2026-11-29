@@ -9,7 +9,6 @@ import {
   IconLogout,
   IconPencil,
   IconPlus,
-  IconServer,
   IconTrash,
 } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
@@ -29,7 +28,6 @@ import {
 } from "@/lib/auth-client";
 import { unlock } from "cuelume";
 import { notifications } from "@/lib/notifications";
-import { CopyButton } from "@/components/form-fields";
 import {
   MobileSidebarTrigger,
   RowMenu,
@@ -41,7 +39,7 @@ import {
   Page,
 } from "@/components/page";
 import { Appearance } from "./appearance";
-import { settingsSections } from "./sections";
+import { settingsGroups } from "./sections";
 
 export function SettingsLayout() {
   const matchRoute = useMatchRoute();
@@ -51,27 +49,35 @@ export function SettingsLayout() {
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       <nav
         aria-label="Settings"
-        className="flex shrink-0 gap-1 overflow-x-auto border-b p-2 md:w-52 md:flex-col md:border-r md:border-b-0 md:p-3"
+        className="flex shrink-0 gap-3 overflow-x-auto border-b p-2 md:w-56 md:flex-col md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
       >
         <MobileSidebarTrigger className="ml-0" />
-        <h2 className="hidden px-2 pt-1 pb-2 font-heading font-semibold md:block">
-          Settings
-        </h2>
-        {settingsSections(admin).map((section) => (
-          <Button
-            key={section.to}
-            variant={
-              matchRoute({ to: section.to, fuzzy: true })
-                ? "secondary"
-                : "ghost"
-            }
-            className="justify-start"
-            render={<Link to={section.to} />}
-            nativeButton={false}
+        {settingsGroups(admin).map((group) => (
+          <div
+            key={group.heading}
+            className="flex shrink-0 items-center gap-1 md:flex-col md:items-stretch"
           >
-            <section.icon data-icon="inline-start" />
-            {section.label}
-          </Button>
+            <h3 className="hidden px-2 pb-0.5 text-[11px] font-medium tracking-wider text-muted-foreground/70 uppercase md:block">
+              {group.heading}
+            </h3>
+            {group.items.map((item) => (
+              <Button
+                key={item.to}
+                size="sm"
+                variant={
+                  matchRoute({ to: item.to, fuzzy: true })
+                    ? "secondary"
+                    : "ghost"
+                }
+                className="justify-start"
+                render={<Link to={item.to} />}
+                nativeButton={false}
+              >
+                <item.icon data-icon="inline-start" />
+                {item.label}
+              </Button>
+            ))}
+          </div>
         ))}
       </nav>
       <div
@@ -428,32 +434,13 @@ function Account() {
   );
 }
 
-function Server() {
-  return (
-    <Section title="Server">
-      <SettingRow
-        tile={
-          <RowTile>
-            <IconServer />
-          </RowTile>
-        }
-        title="Address"
-        description={<span className="font-mono">{location.origin}</span>}
-      >
-        <CopyButton text={location.origin} />
-      </SettingRow>
-    </Section>
-  );
-}
-
 export function GeneralSettings() {
   return (
-    <Page title="General">
+    <Page title="Account">
       <Appearance />
       <Account />
       <Notifications />
       <Passkeys />
-      <Server />
     </Page>
   );
 }
