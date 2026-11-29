@@ -1,9 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import {
-  inertControl,
-  inertIntent,
-  inertLogins,
-} from "../../test/support/job-wiring";
+import { inertControl, inertLogins } from "../../test/support/job-wiring";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -24,8 +20,6 @@ import {
   WORKSPACE_NOTES_FILE,
   WORKSPACE_NOTES_SECTION,
 } from "../jobs/workspace-notes";
-import type { DesktopIntent } from "./desktop-intent";
-import type { IntentRequest } from "./intent-check";
 import type { InputOrigin } from "../transcript/origins";
 import type { Agent } from "../contract/agents";
 import type { Login } from "../logins/login-repository";
@@ -205,7 +199,6 @@ function script(
 }
 
 type OpenOptions = {
-  intent?: DesktopIntent;
   start?: JsonObject;
   origin?: InputOrigin;
   notes?: string;
@@ -260,12 +253,8 @@ async function open(
     await Bun.write(join(dir, WORKSPACE_NOTES_FILE), options.notes);
 
   const kinds =
-    desktopPlugin(
-      workspaces,
-      inertControl,
-      logins ?? inertLogins,
-      options.intent ?? inertIntent,
-    ).jobKinds ?? [];
+    desktopPlugin(workspaces, inertControl, logins ?? inertLogins).jobKinds ??
+    [];
 
   options.kinds?.(kinds);
 
@@ -374,12 +363,8 @@ test("rebuilding a bot's extensions keeps the same computer_use tool", () => {
   const agent = { id: "00000000-0000-4000-8000-000000000501" } as Agent;
 
   const [kind] =
-    desktopPlugin(
-      new GuestWorkspaces("/tmp"),
-      inertControl,
-      inertLogins,
-      inertIntent,
-    ).jobKinds ?? [];
+    desktopPlugin(new GuestWorkspaces("/tmp"), inertControl, inertLogins)
+      .jobKinds ?? [];
 
   const toolOf = () => kind?.extensions(agent).job[0]?.tools?.[0];
 
@@ -505,58 +490,8 @@ test("without workspace notes, a desktop job's prompt has no notes section", asy
   expect(sections.get("job")?.[WORKSPACE_NOTES_SECTION]).toBeUndefined();
 });
 
-function recordingIntent(seen: IntentRequest[]): DesktopIntent {
-  return {
-    judgeFor: async () => ({
-      name: "Recording judge",
-      judge: async (request) => {
-        seen.push(request);
-
-        return { irreversible: 0, inIntent: 1, inIntentBar: 0.9 };
-      },
-    }),
-    held: {
-      list: () => [],
-      decide: () => Promise.reject(new Error("nothing is held")),
-      hold: () => Promise.reject(new Error("nothing is held")),
-      cardPosted: () => Promise.reject(new Error("nothing is held")),
-      expire: () => Promise.reject(new Error("nothing is held")),
-      until: () => Promise.reject(new Error("nothing is held")),
-    },
-  };
-}
-
-test("a desktop job's intent check reads the owner's message verbatim and the job's task", async () => {
-  const seen: IntentRequest[] = [];
-
-  await open(undefined, undefined, {
-    intent: recordingIntent(seen),
-    origin: { kind: "owner" },
-  });
-
-  expect(seen).toHaveLength(1);
-  expect(seen[0]).toMatchObject({
-    ownerMessages: [
-      { requestId: "req-1", text: "Fill in the form", from: "owner" },
-    ],
-    tasks: ["Fill the form with Ada."],
-    action: {
-      steps: [
-        {
-          action: "set_value",
-          target: { role: "entry", name: "Name" },
-          value: "Ada",
-        },
-      ],
-    },
-  });
-});
-
 test("a start citing a message that isn't the owner's is rejected and starts no job", async () => {
-  const seen: IntentRequest[] = [];
-
   const { runtime, agent, chat } = await open(undefined, undefined, {
-    intent: recordingIntent(seen),
     origin: { kind: "owner" },
     start: { owner_messages: ["req-1", "made-up"] },
     done: "The job did not start.",
@@ -570,5 +505,4 @@ test("a start citing a message that isn't the owner's is rejected and starts no 
     "Not owner messages of this chat: made-up. Cite the request IDs shown as [message ID].",
   );
   expect(await runtime.jobs(agent, "desktop")).toEqual([]);
-  expect(seen).toEqual([]);
 });

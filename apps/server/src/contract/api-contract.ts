@@ -6,7 +6,7 @@ import {
   CONTROL_HOLDERS,
   SIGN_IN_METHODS,
 } from "../shared/domain";
-import { agentInput, judgeModelInput, visionModelInput } from "./agents";
+import { agentInput } from "./agents";
 import {
   credentialSaveInput,
   loginSaveInput,
@@ -48,10 +48,8 @@ import {
   eventSchemas,
   executionResponse,
   healthResponse,
-  heldActionResponse,
   historyResponse,
   jobHistoryResponse,
-  judgeModelResponse,
   learnedChangeResponse,
   libraryFileResponse,
   listedSkillResponse,
@@ -77,7 +75,6 @@ import {
   skillResponse,
   uploadFileResponse,
   usageResponse,
-  visionModelResponse,
 } from "./api-responses";
 import { body, define, defineVoiceGateway, empty, error, json } from "./route";
 import { isZodSchema } from "../shared/zod-guards";
@@ -189,10 +186,6 @@ const voiceLineEventsInput = chatEventsInput.extend({
     description:
       "The call the turn belongs to. For the line's active outside call, the stream sends that call's conversation; for another outside call's ID it answers 409: hang up. Without it, the stream follows the line's active call.",
   }),
-});
-
-export const heldActionDeclineInput = z.object({
-  reason: z.string().trim().max(2000).optional(),
 });
 
 export const desktopControlInput = z.object({
@@ -312,7 +305,6 @@ const id = z.object({ id: z.string() });
 const memoryParams = id.extend({ memoryId: z.string() });
 
 const credentialParams = id.extend({ name: z.string() });
-const heldActionParams = id.extend({ actionId: z.string() });
 const skillParams = id.extend({ skillId: z.string() });
 
 const isDefaultField = (
@@ -718,38 +710,6 @@ export const routes = {
         }),
       ),
     },
-  }),
-  getJudgeModel: define({
-    method: "get",
-    path: "/v1/judge-model",
-    operationId: "getJudgeModel",
-    description:
-      "The account's judge model for desktop jobs' intent checks, and the models the account's provider keys reach.",
-    responses: { 200: json(judgeModelResponse) },
-  }),
-  updateJudgeModel: define({
-    method: "put",
-    path: "/v1/judge-model",
-    operationId: "updateJudgeModel",
-    request: { body: body(judgeModelInput) },
-    responses: { 200: json(judgeModelResponse) },
-  }),
-  getVisionModel: define({
-    method: "get",
-    path: "/v1/vision-model",
-    operationId: "getVisionModel",
-    description:
-      "The account's vision model, which describes images for bots whose model can't read them, and the models that read images the account's provider keys reach.",
-    responses: { 200: json(visionModelResponse) },
-  }),
-  updateVisionModel: define({
-    method: "put",
-    path: "/v1/vision-model",
-    operationId: "updateVisionModel",
-    description:
-      "Choose the account's vision model, or turn it off with null. It must be one of the choices `getVisionModel` lists.",
-    request: { body: body(visionModelInput) },
-    responses: { 200: json(visionModelResponse) },
   }),
   listAgents: define({
     method: "get",
@@ -1186,33 +1146,6 @@ export const routes = {
       "Fills of the login's fields in the last 90 days, newest first. Page with `before` set to the last use's ID.",
     request: { params: credentialParams, query: credentialUsesInput },
     responses: { 200: json(z.array(loginUseResponse)) },
-  }),
-  agentHeldActions: define({
-    method: "get",
-    path: "/v1/agents/{id}/held-actions",
-    operationId: "listAgentHeldActions",
-    description:
-      "Desktop job actions an intent check held for the owner, newest first, pending and decided.",
-    request: { params: id },
-    responses: { 200: json(z.array(heldActionResponse)) },
-  }),
-  approveAgentHeldAction: define({
-    method: "post",
-    path: "/v1/agents/{id}/held-actions/{actionId}/approve",
-    operationId: "approveAgentHeldAction",
-    description:
-      "Runs the held action; the job continues where it stopped. Fails with 409 once the action was decided.",
-    request: { params: heldActionParams },
-    responses: { 200: json(heldActionResponse) },
-  }),
-  declineAgentHeldAction: define({
-    method: "post",
-    path: "/v1/agents/{id}/held-actions/{actionId}/decline",
-    operationId: "declineAgentHeldAction",
-    description:
-      "Refuses the held action with an optional reason; the job reports back. Fails with 409 once the action was decided.",
-    request: { params: heldActionParams, body: body(heldActionDeclineInput) },
-    responses: { 200: json(heldActionResponse) },
   }),
   agentMemories: define({
     method: "get",

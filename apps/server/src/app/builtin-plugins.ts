@@ -3,7 +3,6 @@ import { codingPlugin } from "../jobs/coding";
 import type { CredentialsAccess } from "../credentials/credentials";
 import { desktopPlugin } from "../bot-desktop/desktop-jobs";
 import type { DesktopLogins } from "../bot-desktop/desktop-jobs";
-import type { DesktopIntent } from "../bot-desktop/desktop-intent";
 import type { DesktopControlAccess } from "../bot-desktop/desktop-control";
 import type { CrumblePlugin, PluginVendors } from "../plugins/plugins";
 import { bitwarden } from "../password-managers/bitwarden";
@@ -36,7 +35,6 @@ export type PluginHost = {
   desktopControl: DesktopControlAccess;
   credentials: CredentialsAccess;
   logins: DesktopLogins;
-  intent: DesktopIntent;
   questionGraceMs: () => number;
 };
 
@@ -45,7 +43,7 @@ export const builtinPlugins = (host: PluginHost): Array<CrumblePlugin> => [
   somaPlugin(host.env),
   claudeCodePlugin(host.dataDir, host.env),
   codingPlugin(host.workspaces, host.questionGraceMs, host.credentials),
-  desktopPlugin(host.workspaces, host.desktopControl, host.logins, host.intent),
+  desktopPlugin(host.workspaces, host.desktopControl, host.logins),
   webSearchPlugin(),
   exaPlugin(host.secret),
   discordPlugin(),

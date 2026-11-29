@@ -116,7 +116,7 @@ function UsageSections({
       {usage.tools.length > 0 && (
         <Section
           title="Tools"
-          description="Tools that call a model of their own, such as vision questions and intent checks."
+          description="Tools that call a model of their own."
           action={<Amount totals={total(usage.tools)} />}
         >
           {usage.tools.map((row) => (

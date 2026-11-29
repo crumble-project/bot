@@ -7,15 +7,11 @@ import {
   fauxAssistantMessage,
   fauxProvider,
   fauxToolCall,
-  type FauxResponseFactory,
   type FauxResponseStep,
 } from "@earendil-works/pi-ai/providers/faux";
 import { AgentRuntime, type RuntimeCallbacks } from "./runtime";
 import { reactionExtension } from "./reaction";
 import { REACTION_TOOL_NAME } from "../contract/tools";
-import { getCurrentTools } from "@earendil-works/pi-ai/utils/transcript";
-import { ASK_ABOUT_IMAGE_TOOL_NAME } from "../contract/tools";
-import { imageHash } from "../vision/vision";
 import { standaloneBots } from "./bots-test-support";
 import { type Activity } from "./bots";
 import { Store } from "../../test/support/store";
@@ -49,13 +45,10 @@ afterEach(() => {
 const uuid = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-type Vision = { responses: FauxResponseStep[] };
-
 function open(
   dir: string,
   responses: FauxResponseStep[],
   input: ("text" | "image")[] = ["text", "image"],
-  vision?: Vision,
   extensions?: RuntimeCallbacks["extensions"],
 ) {
   const faux = fauxProvider({
@@ -66,22 +59,6 @@ function open(
   faux.setResponses(responses);
   const models = createModels();
   models.setProvider(faux.provider);
-
-  if (vision) {
-    const eye = fauxProvider({
-      provider: "eye",
-      models: [
-        {
-          id: "vision",
-          input: ["text", "image"],
-          cost: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0 },
-        },
-      ],
-    });
-
-    eye.setResponses(vision.responses);
-    models.setProvider(eye.provider);
-  }
 
   const store = new Store(dir);
   const core = store.runtime.runSync(Effect.context());
@@ -117,9 +94,6 @@ function open(
           library
             .entries({ kind: "bot", agentId }, ids)
             .pipe(Effect.map((entries) => new Set(entries.keys()))),
-        ...(vision && {
-          visionModel: () => ({ provider: "eye", model: "vision" }),
-        }),
         ...(extensions && { extensions }),
       }),
     ),
@@ -133,12 +107,11 @@ function open(
 function setup(
   responses: FauxResponseStep[],
   input?: ("text" | "image")[],
-  vision?: Vision,
   extensions?: RuntimeCallbacks["extensions"],
 ) {
   const dir = mkdtempSync(join(tmpdir(), "bot-chat-"));
   dirs.push(dir);
-  const opened = open(dir, responses, input, vision, extensions);
+  const opened = open(dir, responses, input, extensions);
 
   const agent = opened.store.createAgent({
     name: "Chat",
@@ -561,7 +534,6 @@ describe("activity", () => {
         ),
         fauxAssistantMessage("Inbox is empty."),
       ],
-      undefined,
       undefined,
       () => [reactionExtension()],
     );
@@ -1175,270 +1147,6 @@ describe("library files", () => {
     await expect(
       service.sendChat(agent.id, "again", uuid(2), undefined, [text.file.id]),
     ).rejects.toThrow("notes.txt was deleted from the library");
-    await service.close();
-  });
-});
-
-describe("vision model", () => {
-  const id = imageHash(png).slice(0, 8);
-
-  const described = (text: string) =>
-    `<image id="${id}" described-by="vision model">\n${text}\n</image>`;
-
-  type Usage = {
-    input: number;
-    output: number;
-    cost: { total: number };
-  };
-
-  type UsageDoc = {
-    models: Record<string, Usage>;
-    tools: Record<string, Usage>;
-  };
-
-  const botSees =
-    (seen: unknown[]): FauxResponseFactory =>
-    (context) => {
-      seen.push(
-        context.messages.findLast((message) => message.role === "user")
-          ?.content,
-      );
-
-      return fauxAssistantMessage("ok");
-    };
-
-  const visionSees = (
-    asked: { images: string[]; prompt: string }[],
-    answer: { text: string } | { error: string },
-  ): FauxResponseStep => {
-    return (context) => {
-      const content = context.messages.at(-1)?.content;
-      const blocks = Array.isArray(content) ? content : [];
-
-      asked.push({
-        images: blocks.flatMap((block) =>
-          block.type === "image" ? [block.data] : [],
-        ),
-        prompt: blocks
-          .flatMap((block) => (block.type === "text" ? [block.text] : []))
-          .join(""),
-      });
-
-      return "text" in answer
-        ? fauxAssistantMessage(answer.text)
-        : fauxAssistantMessage([], {
-            stopReason: "error",
-            errorMessage: answer.error,
-          });
-    };
-  };
-
-  const sendImage = async (
-    service: ReturnType<typeof setup>["service"],
-    agentId: string,
-    n: number,
-  ) => {
-    const library = testLibraries.get(service.runtime)!;
-
-    const uploaded = await Effect.runPromise(
-      library.upload(
-        { kind: "bot", agentId },
-        {
-          name: "dot.png",
-          mimeType: "image/png",
-          body: new Blob([Buffer.from(png, "base64")]).stream(),
-        },
-      ),
-    );
-
-    return settle(
-      service,
-      (
-        await service.sendChat(agentId, "what is this?", uuid(n), undefined, [
-          uploaded.file.id,
-        ])
-      ).id,
-    );
-  };
-
-  test("describes an image for a model that can't read it, and the transcript keeps the image", async () => {
-    const seen: unknown[] = [];
-    const asked: { images: string[]; prompt: string }[] = [];
-
-    const { service, agent } = setup([botSees(seen)], ["text"], {
-      responses: [visionSees(asked, { text: "A red dot. Text: HELLO" })],
-    });
-
-    expect(await sendImage(service, agent.id, 1)).toBe("done");
-    expect(asked).toEqual([{ images: [png], prompt: "Describe this image." }]);
-    expect(seen[0]).toEqual([
-      { type: "text", text: `[message ${uuid(1)}]\nwhat is this?` },
-      {
-        type: "text",
-        text: expect.stringContaining(`File "dot.png" (id: `),
-      },
-      { type: "text", text: described("A red dot. Text: HELLO") },
-    ]);
-
-    const snapshot = await service.chatSnapshot(agent.id);
-    const shown = snapshot.messages.find((message) => message.role === "user")!;
-
-    expect(shown.files?.[0]).toMatchObject({
-      name: "dot.png",
-      mimeType: "image/png",
-      size: 70,
-    });
-    await expect(
-      service.runtime.attachment(agent, shown.entryId, 0),
-    ).rejects.toThrow("Attachment not found");
-
-    const usage = (snapshot.usage as UsageDoc).models["eye/vision"]!;
-    expect(usage.input).toBeGreaterThan(0);
-    expect(usage.cost.total).toBeGreaterThan(0);
-    await service.close();
-  });
-
-  test("a description is committed from the hook, asked for once, and reused by later turns, also after a restart", async () => {
-    const seen: unknown[] = [];
-    const asked: { images: string[]; prompt: string }[] = [];
-
-    const { service, agent, dir } = setup(
-      [botSees(seen), botSees(seen)],
-      ["text"],
-      { responses: [visionSees(asked, { text: "A red dot." })] },
-    );
-
-    await sendImage(service, agent.id, 1);
-    await settle(
-      service,
-      (await service.sendChat(agent.id, "and now?", uuid(2))).id,
-    );
-    await service.close();
-
-    const history: unknown[] = [];
-
-    const reopened = open(
-      dir,
-      [
-        (context) => {
-          history.push(JSON.stringify(context.messages));
-
-          return fauxAssistantMessage("still a dot");
-        },
-      ],
-      ["text"],
-      { responses: [visionSees(asked, { text: "never" })] },
-    );
-
-    await settle(
-      reopened.service,
-      (await reopened.service.sendChat(agent.id, "again?", uuid(3))).id,
-    );
-    expect(asked).toHaveLength(1);
-    expect(seen[1]).toBe(`[message ${uuid(2)}]\nand now?`);
-    expect(history[0]).toContain(JSON.stringify(described("A red dot.")));
-    expect(history[0]).not.toContain(png);
-    await reopened.service.close();
-  });
-
-  test("a failed description leaves a note, the turn goes on, and the next turn tries again", async () => {
-    const seen: unknown[] = [];
-    const asked: { images: string[]; prompt: string }[] = [];
-
-    const { service, agent } = setup([botSees(seen), botSees(seen)], ["text"], {
-      responses: [
-        visionSees(asked, { error: "vision is down" }),
-        visionSees(asked, { text: "A red dot." }),
-      ],
-    });
-
-    expect(await sendImage(service, agent.id, 1)).toBe("done");
-    expect(seen[0]).toEqual([
-      { type: "text", text: `[message ${uuid(1)}]\nwhat is this?` },
-      {
-        type: "text",
-        text: expect.stringContaining(`File "dot.png" (id: `),
-      },
-      { type: "text", text: "[An image could not be read: vision is down]" },
-    ]);
-
-    await settle(
-      service,
-      (await service.sendChat(agent.id, "try again", uuid(2))).id,
-    );
-    expect(asked).toHaveLength(2);
-    await service.close();
-  });
-
-  test("the bot asks the vision model a follow-up question about an image", async () => {
-    const seen: unknown[] = [];
-    const asked: { images: string[]; prompt: string }[] = [];
-    let tools: string[] = [];
-
-    const ask: FauxResponseStep = (context) => {
-      tools = getCurrentTools(context.messages).map((tool) => tool.name);
-
-      return fauxAssistantMessage(
-        fauxToolCall(ASK_ABOUT_IMAGE_TOOL_NAME, {
-          image: id,
-          question: "What is the total?",
-        }),
-        { stopReason: "toolUse" },
-      );
-    };
-
-    const answer: FauxResponseStep = (context) => {
-      const result = context.messages.at(-1);
-      seen.push(result?.role === "toolResult" ? result.content : undefined);
-
-      return fauxAssistantMessage("The total is $12.");
-    };
-
-    const { service, agent } = setup([ask, answer], ["text"], {
-      responses: [
-        visionSees(asked, { text: "A receipt." }),
-        visionSees(asked, { text: "$12.00" }),
-      ],
-    });
-
-    expect(await sendImage(service, agent.id, 1)).toBe("done");
-    expect(tools).toContain(ASK_ABOUT_IMAGE_TOOL_NAME);
-    expect(asked).toEqual([
-      { images: [png], prompt: "Describe this image." },
-      { images: [png], prompt: "What is the total?" },
-    ]);
-    expect(seen[0]).toEqual([{ type: "text", text: "$12.00" }]);
-
-    const usage = (await service.chatSnapshot(agent.id)).usage as UsageDoc;
-    expect(usage.tools[ASK_ABOUT_IMAGE_TOOL_NAME]?.cost.total).toBeGreaterThan(
-      0,
-    );
-    await service.close();
-  });
-
-  test("a model that reads images gets the image, and no follow-up tool", async () => {
-    const seen: unknown[] = [];
-    const asked: { images: string[]; prompt: string }[] = [];
-    let tools: string[] = [];
-
-    const record: FauxResponseStep = (context, options, state, model) => {
-      tools = getCurrentTools(context.messages).map((tool) => tool.name);
-
-      return botSees(seen)(context, options, state, model);
-    };
-
-    const { service, agent } = setup([record], ["text", "image"], {
-      responses: [visionSees(asked, { text: "never" })],
-    });
-
-    await sendImage(service, agent.id, 1);
-    expect(asked).toEqual([]);
-    expect(seen[0]).toContainEqual({
-      type: "image",
-      data: png,
-      mimeType: "image/png",
-    });
-    expect(tools).not.toContain(ASK_ABOUT_IMAGE_TOOL_NAME);
     await service.close();
   });
 });

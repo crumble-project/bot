@@ -223,24 +223,6 @@ The owner operating the bot desktop directly, which pauses desktop work until th
 
 Avoid: Takeover, remote control, screen sharing.
 
-### Intent check
-
-A check, before a desktop job's acting call runs, of whether the action is irreversible and whether it follows from the owner's request. Run by the judge model, never by the job itself. An action that fails it is held until the owner approves or declines it.
-
-Avoid: Guardrail, safety check, approval gate.
-
-### Judge model
-
-The model the owner chooses for the account that runs every intent check.
-
-Avoid: Classifier, checker model, supervisor.
-
-### Vision model
-
-The model the owner chooses for the account that reads images for bots whose model can't. It describes each image, including any visible text, and the description takes the image's place in the bot's working context; the transcript keeps the image. Off unless the owner chooses one.
-
-Avoid: Image model, OCR model, captioner.
-
 ### Admin
 
 A user who manages the server: its users, invite links, sign-up, and the settings every workspace shares, such as size and coding image. The first account is an admin; admins can make others admins.

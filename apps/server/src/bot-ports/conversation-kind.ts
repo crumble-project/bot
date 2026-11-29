@@ -15,11 +15,9 @@ export type ConversationParts = {
   skill: Array<BotTool>;
   skillManage: BotTool;
   library: BotTool;
-  vision: Array<BotTool>;
   memoryExtension: Extension;
   skillExtension: Extension;
   libraryExtension: Extension;
-  visionExtension: Extension;
   offered: Array<Extension>;
 };
 
@@ -58,7 +56,6 @@ export const chatTools = (
   parts.library,
   ...extensions.flatMap((extension) => extension.tools ?? []),
   ...own,
-  ...parts.vision,
 ];
 
 export const CHAT_STYLE: ConversationStyle = {

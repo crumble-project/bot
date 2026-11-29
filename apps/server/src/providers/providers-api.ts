@@ -15,7 +15,7 @@ import {
   NotFound,
   Unavailable,
 } from "../shared/errors";
-import { readsImages } from "../vision/vision";
+import { readsImages } from "../shared/attachment-rules";
 import { loginMethods } from "./provider-auth";
 import type { ProviderSignInsAccess } from "./provider-auth";
 import { normalizeSomaUrl } from "./soma/client";

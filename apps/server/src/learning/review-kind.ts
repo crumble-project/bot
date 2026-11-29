@@ -82,7 +82,6 @@ export function reviewConversations(): ConversationKind {
         extensions: (parts) => [
           parts.memoryExtension,
           parts.skillExtension,
-          parts.visionExtension,
           extension,
         ],
         prompt: {

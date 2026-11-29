@@ -1,6 +1,5 @@
 import type { Context } from "@earendil-works/chord";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { z } from "zod";
 import {
   codeOf,
   compactTree,
@@ -12,7 +11,6 @@ import {
   windowLine,
 } from "./computer-use-driver";
 import type { DriverReply, Window } from "./computer-use-driver";
-import type { IntentTarget } from "./intent-check";
 import { passwordMayShow } from "./computer-use-login";
 import { scrubText } from "./computer-use-state";
 import type { ComputerUseState } from "./computer-use-state";
@@ -81,73 +79,6 @@ export const elementToken = (
   return `${snapshot}:${element}`;
 };
 
-const ELEMENT_LINE =
-  /^\s*([-+~])?\s*\[(\d+)\]\s+([^"[\n]*)(?:"((?:[^"\\]|\\.)*)")?/;
-
-const unquote = (name: string) => {
-  try {
-    return z
-      .string()
-      .catch(name)
-      .parse(JSON.parse(`"${name}"`));
-  } catch {
-    return name;
-  }
-};
-
-type ElementLine = { index: number; removed: boolean; target: IntentTarget };
-
-function elementLine(
-  state: ComputerUseState,
-  line: string,
-  diff: boolean,
-): ElementLine | undefined {
-  const match = ELEMENT_LINE.exec(line);
-
-  if (!match) {
-    return undefined;
-  }
-
-  const [, mark, index, role = "", name] = match;
-  const target: IntentTarget = {};
-
-  if (role.trim()) {
-    target.role = scrubText(state, role.trim());
-  }
-
-  if (name !== undefined) {
-    target.name = scrubText(state, unquote(name));
-  }
-
-  return { index: Number(index), removed: diff && mark === "-", target };
-}
-
-function recordElements(
-  state: ComputerUseState,
-  windowId: number,
-  snapshot: string,
-  reply: DriverReply,
-) {
-  const diff = reply.tree_diff !== undefined;
-  const previous = state.snapshots.get(windowId);
-  const known = new Map(diff ? state.elements.get(previous ?? "") : undefined);
-
-  for (const line of replyTree(reply).split("\n")) {
-    const element = elementLine(state, line, diff);
-
-    if (element?.removed) {
-      known.delete(element.index);
-    } else if (element) {
-      known.set(element.index, element.target);
-    }
-  }
-
-  if (previous) {
-    state.elements.delete(previous);
-  }
-  state.elements.set(snapshot, known);
-}
-
 export function windowText(
   state: ComputerUseState,
   target: Window,
@@ -157,7 +88,6 @@ export function windowText(
   others: Array<string>,
 ) {
   if (reply.snapshot_id) {
-    recordElements(state, target.window_id, reply.snapshot_id, reply);
     state.snapshots.set(target.window_id, reply.snapshot_id);
 
     if (query) {

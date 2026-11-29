@@ -37,9 +37,6 @@ import type { ClientDocument } from "../integrations/mcp-oauth";
 import { coordinationTools } from "../bot-messaging/coordination";
 import { displayTools } from "../display/display";
 import { desktopControlAccess } from "../bot-desktop/desktop-control";
-import { heldActionsAccess } from "../bot-desktop/held-actions";
-import { chosenJudge } from "../bot-desktop/judge-settings";
-import { accountJudge } from "../bot-desktop/desktop-intent";
 import { ViewerTickets } from "../bot-desktop/desktop-viewer";
 import type { Workspaces } from "../workspaces/workspace";
 import { acquireWorkspaces } from "../workspaces/machine-workspaces";
@@ -57,7 +54,6 @@ import { coreLayer } from "./core-layer";
 import type { CoreServices } from "./core-layer";
 import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
-import { heldActionNotices } from "../bot-desktop/held-action-notices";
 import { jobAnswers, jobNeeds, jobQuestions, jobTools } from "./job-wiring";
 import {
   conversationEnv,
@@ -194,10 +190,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
           access: loginsAccess(run),
           fills: (agentId) => desktopFillsAccess(run, agentId),
         },
-        intent: {
-          judgeFor: accountJudge(() => run.runPromise(chosenJudge)),
-          held: heldActionsAccess(run),
-        },
       });
 
       assertVendorIds(
@@ -297,7 +289,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     jobAnswers,
     jobNeeds,
     jobQuestions,
-    heldActionNotices,
     jobTools,
     coordinationTools,
     scheduleTools,

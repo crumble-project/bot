@@ -67,8 +67,7 @@ every event, say so in the prompt.
 
 The event is marked as untrusted data from outside Crumble. Text in a webhook
 can come from anyone, such as the author of a GitHub issue, so the bot must not
-follow instructions in it. [Intent checks](/concepts/workspaces#what-counts-as-your-request) count only the
-automation's prompt as your request, never the event.
+follow instructions in it.
 
 Bodies longer than 32 KiB are cut, and bodies that aren't UTF-8 text are left
 out. In both cases the bot reads the rest with its `event_payload` tool, a page

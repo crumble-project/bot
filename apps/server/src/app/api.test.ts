@@ -2,7 +2,6 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   inertControl,
   inertCredentials,
-  inertIntent,
   inertLogins,
 } from "../../test/support/job-wiring";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -13,12 +12,10 @@ import { desktopPlugin } from "../bot-desktop/desktop-jobs";
 import { desktopControlAccess } from "../bot-desktop/desktop-control";
 import { pathRegister } from "./api-requests";
 import { handleApiError } from "./api-errors";
-import { HeldActions, heldActionsAccess } from "../bot-desktop/held-actions";
 import { ViewerTickets } from "../bot-desktop/desktop-viewer";
 import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { testAPI, type TestServices } from "../../test/support/api";
-import { heldActionNotices } from "../bot-desktop/held-action-notices";
 import { contractApp } from "../contract/api-contract";
 import type { secretInput } from "../contract/secrets";
 import type { z } from "zod";
@@ -205,7 +202,6 @@ describe("HTTP API for bots, chats, and activity", () => {
           workspacesWith({ desktop: true }),
           inertControl,
           inertLogins,
-          inertIntent,
         ),
       ],
     });
@@ -2035,73 +2031,6 @@ describe("job answer notifications", () => {
   });
 });
 
-describe("held action notifications", () => {
-  test("an action held for the owner's approval becomes a reply event naming the job", async () => {
-    const { store, runtime } = setup();
-    const service = standaloneBots(store, runtime);
-    const heard: unknown[] = [];
-    const scope = Scope.makeUnsafe();
-
-    const agent = store.createAgent({
-      name: "Desk",
-      description: "",
-      instructions: "",
-      provider: "openai",
-      model: "gpt-4.1",
-      enabled: true,
-      tools: ["desktop"],
-      skills: [],
-      mcpServers: [],
-      delegates: [],
-    });
-
-    service.onActivity((event) => heard.push(event));
-
-    await service.effects.runPromise(
-      Layer.buildWithScope(heldActionNotices, scope).pipe(
-        Effect.provideService(
-          HeldActions,
-          store.runtime.runSync(HeldActions.use(Effect.succeed)),
-        ),
-      ),
-    );
-
-    const heldAccess = heldActionsAccess(store.runtime);
-    const held = await heldAccess.hold({
-      agentId: agent.id,
-      job: "github",
-      action: "click Delete repository",
-      page: null,
-      ownerMessages: [],
-      reason: "Irreversible",
-    });
-    await heldAccess.cardPosted(held, {
-      entryId: `${agent.id}:1`,
-      messageId: `${agent.id}:1:0`,
-    });
-
-    while (!heard.length)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-
-    expect(heard).toEqual([
-      {
-        type: "reply",
-        executionId: held.id,
-        agentId: agent.id,
-        agentName: "Desk",
-        entryId: null,
-        origin: "desktop",
-        jobName: "github",
-        waitingFor: "approval",
-        preview: "Waiting for your approval: click Delete repository",
-        createdAt: held.heldAt,
-      },
-    ]);
-
-    await Effect.runPromise(Scope.close(scope, Exit.void));
-  });
-});
-
 describe("provider API keys from a password manager", () => {
   const REFERENCE = "op://Vault/OpenAI/key";
 
@@ -2495,33 +2424,5 @@ describe("MCP server tokens from a password manager", () => {
     ).toBe(400);
     expect(await api.list()).toEqual([]);
     api.close();
-  });
-});
-
-describe("vision model", () => {
-  test("is off by default, refuses a model no key reaches, and turns off with null", async () => {
-    const { app, store } = setup();
-
-    const get = await req(app, "/v1/vision-model");
-    expect(get.status).toBe(200);
-    expect((await get.json()).visionModel).toBeNull();
-
-    const unknown = await req(app, "/v1/vision-model", {
-      method: "PUT",
-      body: JSON.stringify({
-        visionModel: { provider: "nowhere", model: "eyes" },
-      }),
-    });
-
-    expect(unknown.status).toBe(400);
-
-    const off = await req(app, "/v1/vision-model", {
-      method: "PUT",
-      body: JSON.stringify({ visionModel: null }),
-    });
-
-    expect(off.status).toBe(200);
-    expect((await off.json()).visionModel).toBeNull();
-    store.close();
   });
 });

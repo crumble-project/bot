@@ -18,7 +18,6 @@ export const PASS_TOOL_NAME = "pass";
 export const DISPLAY_TOOL_NAME = "show";
 export const WEB_SEARCH_TOOL_NAME = "web_search";
 export const WEB_EXTRACT_TOOL_NAME = "web_extract";
-export const ASK_ABOUT_IMAGE_TOOL_NAME = "ask_about_image";
 export const HISTORY_SEARCH_TOOL_NAME = "history_search";
 export const HISTORY_READ_TOOL_NAME = "history_read";
 export const MEMORY_TOOL_NAME = "memory";
@@ -33,8 +32,6 @@ export const mcpToolPrefix = (serverId: string) =>
   `mcp_${serverId.replaceAll("-", "").slice(0, 8)}_`;
 
 export const isMcpTool = (name: string) => /^(mcp(?:[_:/-]|$))/i.test(name);
-
-export const DEFAULT_JUDGE_MODEL_NAME = "GPT-6 Luna";
 
 export const JOB_FAILURE_EVENT = "job-failure";
 

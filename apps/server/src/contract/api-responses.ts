@@ -11,9 +11,7 @@ import {
   CHANGE_TARGETS,
   CONTROL_HOLDERS,
   EXECUTION_STATUSES,
-  HELD_ACTION_STATUSES,
   MEMORY_SOURCE_KINDS,
-  OWNER_MESSAGE_SOURCES,
   SCRIPT_RUN_STATUSES,
   SIGN_IN_METHODS,
 } from "../shared/domain";
@@ -277,13 +275,6 @@ const message = z
       .openapi({
         description:
           "On a `job-question` event: the job that asked the owner the question in `content`. Whether it still waits is the job's `question` in its listing.",
-      }),
-    heldAction: z
-      .object({ id: z.string(), job: z.string() })
-      .optional()
-      .openapi({
-        description:
-          "On a `held-action` event: the desktop job action waiting for the owner. Its state is under `/v1/agents/{id}/held-actions`.",
       }),
     call: z
       .object({
@@ -637,83 +628,6 @@ export const loginRequestResponse = z
   })
   .openapi("LoginRequest");
 
-export const heldActionResponse = z
-  .object({
-    id: z.string(),
-    job: z.string().openapi({ description: "The desktop job's name." }),
-    action: z.string().openapi({ description: "The action in plain words." }),
-    page: z.string().nullable().openapi({
-      description: "The URL of the page the job read last.",
-    }),
-    ownerMessages: z
-      .array(
-        z.object({
-          requestId: z.string(),
-          text: z.string(),
-          from: z.enum(OWNER_MESSAGE_SOURCES),
-        }),
-      )
-      .openapi({
-        description: "The owner messages the action was checked against.",
-      }),
-    reason: z
-      .string()
-      .openapi({ description: "Why the intent check held it." }),
-    status: z.enum(HELD_ACTION_STATUSES),
-    declineReason: z.string().nullable(),
-    heldAt: z.string(),
-    decidedAt: z.string().nullable(),
-  })
-  .openapi("HeldAction");
-
-const judgeChoice = z
-  .object({
-    provider: z.string(),
-    model: z.string(),
-    name: z.string(),
-    kind: z.enum(["classifier", "chat"]),
-  })
-  .openapi("JudgeChoice");
-
-export const judgeModelResponse = z
-  .object({
-    judgeModel: z
-      .object({ provider: z.string(), model: z.string() })
-      .nullable()
-      .openapi({
-        description:
-          "The owner's classifier; null uses the default, GPT-6 Luna through OpenAI Decisions.",
-      }),
-    effective: judgeChoice.nullable().openapi({
-      description:
-        "The model that judges now: a classifier, or a small chat model when no key reaches one. Null when no model is available; then only commit points are held.",
-    }),
-    choices: z.array(judgeChoice).openapi({
-      description: "The classifier models the account's provider keys reach.",
-    }),
-  })
-  .openapi("JudgeModel");
-
-const visionChoice = z
-  .object({ provider: z.string(), model: z.string(), name: z.string() })
-  .openapi("VisionChoice");
-
-export const visionModelResponse = z
-  .object({
-    visionModel: z
-      .object({ provider: z.string(), model: z.string() })
-      .nullable()
-      .openapi({
-        description:
-          "The model that describes images for bots whose model can't read them. Null when off: such bots refuse images in their chat.",
-      }),
-    choices: z.array(visionChoice).openapi({
-      description:
-        "The chat models that read images and that the account's provider keys reach.",
-    }),
-  })
-  .openapi("VisionModel");
-
 export const loginsResponse = z
   .object({
     logins: z.array(loginResponse),
@@ -980,8 +894,7 @@ export const usageResponse = z
       z.object({ provider: z.string(), model: z.string(), ...usageTotals }),
     ),
     tools: z.array(z.object({ name: z.string(), ...usageTotals })).openapi({
-      description:
-        "Tools that call a model of their own, such as vision questions and intent checks.",
+      description: "Tools that call a model of their own.",
     }),
   })
   .openapi("Usage");

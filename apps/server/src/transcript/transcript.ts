@@ -29,8 +29,6 @@ import {
   CALL_ENTRY,
   callEventData,
   contentText,
-  HELD_ACTION_ENTRY,
-  heldActionData,
   inputMetadata,
   JOB_QUESTION_ENTRY,
   jobQuestionData,
@@ -100,7 +98,6 @@ export type TranscriptMessage = {
     options?: Array<string>;
     multiple?: boolean;
   };
-  heldAction?: { id: string; job: string };
   call?: {
     callId: string;
     direction: CallEventData["direction"];
@@ -440,29 +437,6 @@ function normalizeJobQuestion(
   ];
 }
 
-function normalizeHeldAction(
-  entryId: string,
-  entry: EntryRecord,
-): Array<TranscriptMessage> {
-  const parsed = heldActionData.safeParse(entry.data);
-
-  if (!parsed.success) {
-    return [];
-  }
-
-  return [
-    {
-      id: formatMessageId(entryId, 0),
-      entryId,
-      role: "event",
-      kind: "held-action",
-      content: parsed.data.action,
-      timestamp: parsed.data.timestamp,
-      heldAction: { id: parsed.data.id, job: parsed.data.job },
-    },
-  ];
-}
-
 function normalizeCallEvent(
   entryId: string,
   entry: EntryRecord,
@@ -658,10 +632,6 @@ function normalize(
 
   if (entry.kind === BOT_MESSAGE_ENTRY) {
     return normalizeBotMessage(entryId, entry);
-  }
-
-  if (entry.kind === HELD_ACTION_ENTRY) {
-    return normalizeHeldAction(entryId, entry);
   }
 
   if (entry.kind === JOB_QUESTION_ENTRY) {

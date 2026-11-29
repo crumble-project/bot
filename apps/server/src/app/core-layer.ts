@@ -2,7 +2,6 @@ import { Layer } from "effect";
 import { ChatAttention } from "../push/chat-attention";
 import { PushDatabase } from "../push/push-database";
 import { DesktopControl } from "../bot-desktop/desktop-control";
-import { HeldActions } from "../bot-desktop/held-actions";
 import { BotDeletion } from "../bot-ports/bot-deletion";
 import { BotNeeds } from "../bot-ports/bot-needs";
 import { BotNotices } from "../bot-ports/bot-notices";
@@ -37,7 +36,6 @@ export const coreLayer = (dataDir: string) =>
   Layer.mergeAll(
     ChatAttention.layer,
     DesktopControl.layer,
-    HeldActions.layer,
     Credentials.layer,
     Logins.layer,
     CredentialAuthorities.layer,

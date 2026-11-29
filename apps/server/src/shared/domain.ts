@@ -98,13 +98,6 @@ export const CONTROL_HOLDERS = ["bot", "owner"] as const;
 
 export const OWNER_MESSAGE_SOURCES = ["owner", "automation"] as const;
 
-export const HELD_ACTION_STATUSES = [
-  "pending",
-  "approved",
-  "declined",
-  "expired",
-] as const;
-
 export const SIGN_IN_METHODS = ["api_key", "oauth"] as const;
 
 export const ACTIVITY_KINDS = [

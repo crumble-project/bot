@@ -58,3 +58,7 @@ export function attachmentKind(
 
   return null;
 }
+
+export const readsImages = (
+  model: { input?: ReadonlyArray<string> } | undefined,
+) => !model?.input || model.input.includes("image");

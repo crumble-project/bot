@@ -42,8 +42,6 @@ import { MemoryPage } from "@/features/memory/memory";
 import { ProvidersSettings } from "@/features/providers/providers";
 import { GeneralSettings, SettingsLayout } from "@/features/settings/settings";
 import { WebSearchPage } from "@/features/web-search/web-search-settings";
-import { JudgeModelPage } from "@/features/providers/judge-model-settings";
-import { VisionModelPage } from "@/features/providers/vision-model-settings";
 import {
   MessageGatewayPage,
   MessageGatewaysPage,
@@ -266,18 +264,6 @@ const usersRoute = createRoute({
   component: UsersPage,
 });
 
-const judgeModelRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/judge-model",
-  component: JudgeModelPage,
-});
-
-const visionModelRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/vision-model",
-  component: VisionModelPage,
-});
-
 const settingsCredentialsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/credentials",
@@ -366,8 +352,6 @@ export const router = createRouter({
         providersRoute,
         passwordManagersRoute,
         webSearchRoute,
-        judgeModelRoute,
-        visionModelRoute,
         settingsCredentialsRoute,
         settingsLoginsRoute,
         settingsIntegrationsRoute,

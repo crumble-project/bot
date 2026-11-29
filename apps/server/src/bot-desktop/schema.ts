@@ -24,23 +24,3 @@ export const desktopFills = sqliteTable(
   },
   (table) => [index("desktop_fills_agent").on(table.agentId)],
 );
-
-export const heldActions = sqliteTable(
-  "held_actions",
-  {
-    id: text("id").primaryKey(),
-    agentId: text("agent_id")
-      .notNull()
-      .references(() => agents.id, { onDelete: "cascade" }),
-    job: text("job").notNull(),
-    action: text("action").notNull(),
-    page: text("page"),
-    ownerMessages: text("owner_messages").notNull(),
-    reason: text("reason").notNull(),
-    status: text("status").notNull(),
-    declineReason: text("decline_reason"),
-    heldAt: text("held_at").notNull(),
-    decidedAt: text("decided_at"),
-  },
-  (table) => [index("held_actions_agent").on(table.agentId)],
-);

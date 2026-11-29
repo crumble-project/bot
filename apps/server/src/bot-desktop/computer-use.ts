@@ -1,7 +1,6 @@
 import type { Context } from "@earendil-works/chord";
 import type { ImageContent, TextContent, Usage } from "@earendil-works/pi-ai";
 import { defineTool } from "@earendil-works/pi-durable";
-import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { ControlState } from "./desktop-control";
 import type { LoginFill } from "../logins/login-fill";
@@ -11,7 +10,6 @@ import type { ComputerUseOptions } from "./computer-use-state";
 import { computerUseParameters } from "./computer-use-args";
 import type { ComputerUseArgs } from "./computer-use-args";
 import { runAction } from "./computer-use-run";
-import type { IntentGate } from "./computer-use-intent";
 import { COMPUTER_USE_TOOL_NAME } from "../contract/tools";
 
 export type DesktopShell = Pick<
@@ -36,8 +34,8 @@ export function createComputerUse(
   const state = computerUseState(shell, options);
 
   return {
-    run: (raw: ComputerUseArgs, context: Context, intent?: IntentGate) =>
-      runAction(state, raw, context, intent),
+    run: (raw: ComputerUseArgs, context: Context) =>
+      runAction(state, raw, context),
   };
 }
 
@@ -56,12 +54,10 @@ export function computerUseTool({
   gateFor,
   logins,
   fills,
-  intentFor,
 }: {
   gateFor?: ((conversationId: string) => ControlGate) | undefined;
   logins?: LoginFill | undefined;
   fills?: DesktopFills | undefined;
-  intentFor?: ((api: ToolExecutionApi) => IntentGate) | undefined;
 } = {}) {
   const instances = new Map<string, ReturnType<typeof createComputerUse>>();
 
@@ -98,7 +94,7 @@ export function computerUseTool({
         instances.set(key, computer);
       }
 
-      const result = await computer.run(args, callContext, intentFor?.(api));
+      const result = await computer.run(args, callContext);
 
       return {
         output: result.content,

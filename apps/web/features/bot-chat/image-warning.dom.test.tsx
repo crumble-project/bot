@@ -26,10 +26,7 @@ const largeImage: Upload = { ...image, size: 6 * 1024 * 1024 };
 
 const text: Upload = { ...image, name: "notes.txt", mimeType: "text/plain" };
 
-async function render(
-  uploads: Array<Upload>,
-  { images = false, vision = false } = {},
-) {
+async function render(uploads: Array<Upload>, { images = false } = {}) {
   const window = new Window({ url: "http://localhost" });
   const globals = Object.getOwnPropertyDescriptors(globalThis);
   Object.defineProperties(globalThis, {
@@ -58,10 +55,7 @@ async function render(
           ]);
         }
 
-        return Response.json({
-          visionModel: vision ? { provider: "p", model: "eyes" } : null,
-          choices: [],
-        });
+        return new Response(null, { status: 404 });
       },
       { preconnect: globalThis.fetch.preconnect },
     ),
@@ -113,7 +107,7 @@ test("warns about an attached image the bot's model can't read, naming the bot",
       [...container.querySelectorAll("a")].map((link) =>
         link.getAttribute("href"),
       ),
-    ).toEqual(["/bots/b1/edit", "/settings/vision-model"]);
+    ).toEqual(["/bots/b1/edit"]);
   } finally {
     await cleanup();
   }
@@ -121,7 +115,6 @@ test("warns about an attached image the bot's model can't read, naming the bot",
 
 for (const [name, uploads, options] of [
   ["the model reads images", [image], { images: true }],
-  ["a vision model describes images", [image], { vision: true }],
   ["no image is attached", [text], {}],
   ["the image is sent as a file reference", [largeImage], {}],
 ] as const) {

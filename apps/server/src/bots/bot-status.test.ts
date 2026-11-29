@@ -27,7 +27,6 @@ import { Store } from "../../test/support/store";
 import type { Runner } from "../shared/runner";
 import { until } from "../../test/support/until";
 import { ScheduleRepository } from "../automations/schedule-repository";
-import { HeldActions } from "../bot-desktop/held-actions";
 import { BotRequests } from "../bot-requests/bot-requests";
 import { BotSecretRequests } from "../bot-secrets/bot-secret-requests";
 import { agentInput } from "../contract/agents";
@@ -353,7 +352,7 @@ describe("bot status over HTTP", () => {
     expect(noRepeats(events.of(agent.id))).toBe(true);
   });
 
-  test("a credential request and a held action block the bot, each ending when answered", async () => {
+  test("a credential request blocks the bot until answered", async () => {
     const { app, bot, statusOf, core } = setup([
       fauxAssistantMessage("Thanks, noted."),
     ]);
@@ -363,23 +362,8 @@ describe("bot status over HTTP", () => {
     const secrets = core.runSync(
       Effect.flatMap(BotSecretRequests, Effect.succeed),
     );
-    const held = core.runSync(Effect.flatMap(HeldActions, Effect.succeed));
     const events = await watch(app);
     await until(() => events.of(agent.id).length > 0);
-
-    const action = await core.runPromise(
-      held.hold({
-        agentId: agent.id,
-        job: "desk",
-        action: "Click buy",
-        page: null,
-        ownerMessages: [],
-        reason: "Spends money",
-      }),
-    );
-
-    await until(() => events.of(agent.id).includes("blocked"));
-    expect(await statusOf(agent.id)).toBe("blocked");
 
     await core.runPromise(
       secrets.ask(agent.id, "credential", {
@@ -388,9 +372,8 @@ describe("bot status over HTTP", () => {
         reason: "Needs the API",
       }),
     );
-    await core.runPromise(
-      held.decide(agent.id, action.id, { status: "approved" }),
-    );
+
+    await until(() => events.of(agent.id).includes("blocked"));
     expect(await statusOf(agent.id)).toBe("blocked");
 
     await core.runPromise(secrets.decline(agent.id, "credential", "api"));
@@ -683,7 +666,9 @@ describe("bot status ordering", () => {
     ]);
 
     const agent = bot("Slow");
-    const held = core.runSync(Effect.flatMap(HeldActions, Effect.succeed));
+    const secrets = core.runSync(
+      Effect.flatMap(BotSecretRequests, Effect.succeed),
+    );
     const events = await watch(app);
     await until(() => events.of(agent.id).length > 0);
 
@@ -691,19 +676,16 @@ describe("bot status ordering", () => {
     await until(async () => (await statusOf(agent.id)) === "idle");
     await until(() => events.of(agent.id).at(-1) === "idle");
 
-    const hold = () =>
+    const ask = (name: string) =>
       core.runPromise(
-        held.hold({
-          agentId: agent.id,
-          job: "desk",
-          action: "Click",
-          page: null,
-          ownerMessages: [],
-          reason: "Spends money",
+        secrets.ask(agent.id, "credential", {
+          name,
+          hosts: ["example.com"],
+          reason: "Needs the API",
         }),
       );
 
-    const first = await hold();
+    await ask("first");
     await until(() => events.of(agent.id).at(-1) === "blocked");
 
     const real = service.runtime.snapshot.bind(service.runtime);
@@ -720,11 +702,9 @@ describe("bot status ordering", () => {
       return read;
     };
 
-    await core.runPromise(
-      held.decide(agent.id, first.id, { status: "approved" }),
-    );
+    await core.runPromise(secrets.decline(agent.id, "credential", "first"));
     await until(() => !slow);
-    await hold();
+    await ask("second");
 
     await Bun.sleep(1200);
     expect(await statusOf(agent.id)).toBe("blocked");

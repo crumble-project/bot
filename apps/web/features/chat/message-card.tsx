@@ -35,10 +35,8 @@ export const messageCard =
               ...chat,
               replyReferences: message.replyReferences.filter(
                 ({ surface }) =>
-                  (surface.kind === "tool-card" &&
-                    surface.toolCallId === message.toolCallId) ||
-                  (surface.kind === "held-action" &&
-                    surface.actionId === message.heldAction?.id),
+                  surface.kind === "tool-card" &&
+                  surface.toolCallId === message.toolCallId,
               ),
             }}
           />

@@ -6,7 +6,6 @@
         "files": [
           "features/settings/settings.tsx",
           "features/providers/providers.tsx",
-          "features/providers/model-choice.tsx",
           "features/chat/conversation.tsx",
           "features/bot-desktop/desktop.tsx",
           "features/github-apps/github-apps.tsx",

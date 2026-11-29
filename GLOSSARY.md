@@ -23,7 +23,7 @@ A bot's reply that it marked as a question it needs the owner to answer before i
 _Avoid_: Job question, prompt, notification
 
 **Bot status**:
-What a bot is doing (idle, thinking, or working) or that its latest turn failed, unless it needs the owner: it has a question (a job question or a chat question), or it is blocked by a request or held action that waits for the owner's decision. A retry is working, not blocked.
+What a bot is doing (idle, thinking, or working) or that its latest turn failed, unless it needs the owner: it has a question (a job question or a chat question), or it is blocked by a request that waits for the owner's decision. A retry is working, not blocked.
 _Avoid_: Presence, online status
 
 **Bot chat delivery**:
@@ -181,18 +181,6 @@ _Avoid_: Den job, computer use session, browser agent
 **Taking control**:
 The owner operating the bot desktop directly, which pauses desktop work until the owner hands control back.
 _Avoid_: Takeover, remote control, screen sharing
-
-**Intent check**:
-A check, before a desktop job's acting call runs, of whether the action is irreversible and whether it follows from the owner's request. Run by the judge model, never by the job itself. An action that fails it is held until the owner approves or declines it.
-_Avoid_: Guardrail, safety check, approval gate
-
-**Judge model**:
-The model the owner chooses for the account that runs every intent check.
-_Avoid_: Classifier, checker model, supervisor
-
-**Vision model**:
-The model the owner chooses for the account that reads images for bots whose model can't. It describes each image, including any visible text, and the description takes the image's place in the bot's working context; the transcript keeps the image. Off unless the owner chooses one.
-_Avoid_: Image model, OCR model, captioner
 
 **Admin**:
 A user who manages the server: its users, invite links, sign-up, and the settings every workspace shares, such as size and coding image. The first account is an admin; admins can make others admins.

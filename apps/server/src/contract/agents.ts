@@ -38,10 +38,6 @@ export const modelRef = z.object({ provider: providerId, model: modelId });
 
 const modelChoice = modelRef.nullable().optional();
 
-export const judgeModelInput = z.object({ judgeModel: modelRef.nullable() });
-
-export const visionModelInput = z.object({ visionModel: modelRef.nullable() });
-
 export const DEFAULT_BOT_INSTRUCTIONS =
   "You are a thoughtful, capable personal assistant.";
 

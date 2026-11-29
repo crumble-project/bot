@@ -27,9 +27,8 @@ import {
   readPage,
 } from "./computer-use-page";
 import type { RefCallBuilder } from "./computer-use-page";
-import { pageHost, textResult } from "./computer-use-state";
+import { textResult } from "./computer-use-state";
 import type { ComputerUseState } from "./computer-use-state";
-import type { Place } from "./intent-check";
 import { runSteps } from "./computer-use-steps";
 import { isTerminal, readTerminal } from "./computer-use-terminal";
 
@@ -378,7 +377,6 @@ type ActionEntry = {
   input?: WindowInput;
   targeted?: boolean;
   refCall?: RefCallBuilder;
-  place?: (args: ComputerUseArgs) => Place;
 };
 
 export const ACTIONS = new Map<string, ActionEntry>([
@@ -442,16 +440,9 @@ export const ACTIONS = new Map<string, ActionEntry>([
   ["wait", { effect: "observe", run: pause }],
   ["list_windows", { effect: "observe", run: listing }],
   ["focus_window", { effect: "unchecked", input: focusWindow }],
-  ["launch", { effect: "act", run: launchApp, place: () => ({}) }],
+  ["launch", { effect: "act", run: launchApp }],
   ["list_apps", { effect: "observe", run: (s, _a, c) => listApps(s, c) }],
-  [
-    "open",
-    {
-      effect: "act",
-      run: inChromium(openPage),
-      place: ({ url }) => ({ page: url, host: pageHost(url) }),
-    },
-  ],
+  ["open", { effect: "act", run: inChromium(openPage) }],
   ["read", { effect: "observe", run: read }],
   ["steps", { effect: "act", run: inWindow(runSteps) }],
   ["fill_login", { effect: "act", run: fillLogin, targeted: true }],

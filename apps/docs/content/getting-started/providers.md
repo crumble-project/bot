@@ -97,32 +97,16 @@ Soma lets your bots use models served by your own Soma server (`Soma-Protocol: 2
 
 1. Find **Soma** in **Settings** > **Providers** and click **Connect**.
 2. Enter the Soma server URL (such as `http://127.0.0.1:7662` or your Tailscale address) and bearer token (or a password manager reference).
-3. Save and pick any discovered Soma model for your bots, judge model, or vision model.
+3. Save and pick any discovered Soma model for your bots.
 
 When no per-account Soma connection is saved, Crumble falls back to `SOMA_URL` and `SOMA_TOKEN` from the server environment if both are set.
-
-## Vision Model
-
-Some models can't read images. The vision model reads images for bots that use
-one, so you can pick a cheaper or text-only model for a bot and still send it
-images. It's off until you choose one in **Settings** > **Vision model**, or
-with `PUT /v1/vision-model`. The choices are the models your providers reach
-that read images.
-
-| Vision model | A bot whose model can't read images                                                                                                                               |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Off**      | Refuses images in its bot chat.                                                                                                                                   |
-| **Set**      | Gets the vision model's description of each image, including any visible text, and can ask it follow-up questions about an image. The transcript keeps the image. |
-
-The vision model describes each image once per conversation, and its tokens and
-cost count toward [usage](#usage). Bots whose model reads images never use it.
 
 ## Usage
 
 To see what your bots have spent, open **Settings** > **Providers** and select
 **Usage**. It lists tokens and cost for each model, grouped by provider, with a
 total for each provider and for your account. **Tools** lists tools that call a
-model of their own, such as questions to the vision model and intent checks.
+model of their own.
 
 Usage covers every bot's chat and jobs since each started. Deleting a bot
 removes its usage. Providers that bill by subscription, such as Claude Code,
