@@ -69,7 +69,7 @@ const SOURCE_LABELS: Record<
   bot: (name) => `From a request by ${name ?? "a bot"}`,
 };
 
-export function sourceLabel(memory: Memory) {
+function sourceLabel(memory: Memory) {
   const source = memory.source;
 
   return source ? SOURCE_LABELS[source.kind](source.name) : null;

@@ -10,7 +10,7 @@ export const STATUS_AVATAR: Record<BotStatus, BotState> = {
   blocked: "blocked",
 };
 
-export const STATUS_REASON: Record<BotStatus, string | null> = {
+const STATUS_REASON: Record<BotStatus, string | null> = {
   idle: null,
   thinking: "thinking",
   working: "working",

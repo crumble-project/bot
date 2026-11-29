@@ -751,17 +751,3 @@ export function BotMessage({
     </MessageRow>
   );
 }
-
-export function TypingDots() {
-  return (
-    <div className="flex gap-1 px-3 py-2" aria-label="Working">
-      {[0, 1, 2].map((index) => (
-        <span
-          key={index}
-          className="size-1.5 animate-bounce rounded-full bg-bot-strong"
-          style={{ animationDelay: `${index * 150}ms` }}
-        />
-      ))}
-    </div>
-  );
-}

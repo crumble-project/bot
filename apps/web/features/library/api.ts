@@ -58,11 +58,7 @@ export function useFileDownload() {
   });
 }
 
-export async function downloadFile(
-  path: string,
-  name: string,
-  mimeType: string,
-) {
+async function downloadFile(path: string, name: string, mimeType: string) {
   const response = await apiRaw(path);
   const blob = safeBlob(await response.blob(), mimeType);
   const url = URL.createObjectURL(blob);

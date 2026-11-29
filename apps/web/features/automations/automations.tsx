@@ -280,7 +280,7 @@ export function AutomationsPage() {
   );
 }
 
-export function runAutomationOptions(
+function runAutomationOptions(
   schedule: Pick<Schedule, "id">,
   navigate: () => void,
 ) {

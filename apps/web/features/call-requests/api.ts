@@ -44,10 +44,7 @@ export const callTranscriptQuery = (
     refetchInterval: live ? LIVE_CALL_POLL_MS : false,
   });
 
-export const CALL_OUTCOMES: Record<
-  NonNullable<CallRequest["outcome"]>,
-  string
-> = {
+const CALL_OUTCOMES: Record<NonNullable<CallRequest["outcome"]>, string> = {
   answered: "Answered",
   unanswered: "Not answered",
   busy: "Busy",
