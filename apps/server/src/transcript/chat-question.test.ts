@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MARK_QUESTION_TOOL_NAME } from "../contract/tools";
-import { ASSISTANT_ENTRY, MESSAGE_ENTRY } from "./entries";
-import { chatQuestionOpen } from "./chat-question";
+import { ASSISTANT_ENTRY, JOB_QUESTION_ENTRY, MESSAGE_ENTRY } from "./entries";
+import { chatQuestionOpen, jobQuestionOpen } from "./chat-question";
 import type { TranscriptMessage } from "./transcript";
 
 let sequence = 0;
@@ -136,5 +136,28 @@ describe("chatQuestionOpen", () => {
 
   test("is closed in an empty chat", () => {
     expect(open([])).toBe(false);
+  });
+});
+
+const jobQuestion = () =>
+  message({
+    kind: JOB_QUESTION_ENTRY,
+    role: "assistant",
+    jobQuestion: { id: "q1", kind: "coding", job: "build" },
+  });
+
+describe("jobQuestionOpen", () => {
+  test("stays open after a job question until the owner writes a message", () => {
+    const asked = [owner(), jobQuestion()];
+
+    expect(jobQuestionOpen(asked, false)).toBe(true);
+    expect(
+      jobQuestionOpen([...asked, automation(), reply("Done.")], false),
+    ).toBe(true);
+    expect(jobQuestionOpen([...asked, owner()], false)).toBe(false);
+    expect(jobQuestionOpen([...asked, owner(), reply("Okay.")], false)).toBe(
+      false,
+    );
+    expect(jobQuestionOpen(asked, true)).toBe(false);
   });
 });

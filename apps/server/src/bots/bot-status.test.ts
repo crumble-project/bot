@@ -405,6 +405,34 @@ describe("bot status over HTTP", () => {
     expect(events.of(agent.id)).toContain("failed");
     expect(noRepeats(events.of(agent.id))).toBe(true);
   });
+
+  test("a newer non-chat conversation never shadows the main chat status", async () => {
+    const { bot, say, statusOf, store } = setup([
+      fauxAssistantMessage("All good."),
+    ]);
+
+    const agent = bot("Main");
+    await say(agent.id, "Hi");
+    await until(async () => (await statusOf(agent.id)) === "idle");
+
+    await Bun.sleep(10);
+    const side = store.createConversation({
+      agentId: agent.id,
+      title: "Voice call",
+    });
+    store.createExecution({
+      agentId: agent.id,
+      conversationId: side.id,
+      scheduleId: null,
+      submissionId: null,
+      requestId: "call:failed",
+      prompt: "",
+      status: "failed",
+      error: "call dropped",
+    });
+
+    expect(await statusOf(agent.id)).toBe("idle");
+  });
 });
 
 const messageText = (message: Message) =>
@@ -567,7 +595,7 @@ describe("bot status from jobs, calls and polling", () => {
     await Bun.sleep(500);
 
     expect(await askedQuestion(request, agent.id)).toEqual(question);
-    expect(await statusOf(agent.id)).toBe("question");
+    expect(await statusOf(agent.id)).toBe("idle");
 
     expect((await answer(request, agent.id, question!.id)).status).toBe(204);
     await until(async () => (await statusOf(agent.id)) === "idle");

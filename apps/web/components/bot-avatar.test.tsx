@@ -42,13 +42,16 @@ test("static and live avatars update geometry, moods and colors, and honor reduc
 
   const bot = { id: "test", avatar: look };
 
+  let now = performance.now();
+
   const tick = async () =>
     act(async () => {
+      now += 100;
       const pending = [...frames.values()];
       frames.clear();
 
       for (const fn of pending) {
-        fn(performance.now());
+        fn(now);
       }
     });
 
@@ -60,6 +63,15 @@ test("static and live avatars update geometry, moods and colors, and honor reduc
     expect(frames.size).toBe(0);
     await act(async () => root.render(<BotAvatar bot={bot} state="working" />));
     expect(container.querySelector("img")!.src).not.toBe(idle);
+    await act(async () => root.render(<BotAvatar bot={bot} state="blocked" />));
+    const blocked = decodeURIComponent(container.querySelector("img")!.src);
+    await act(async () =>
+      root.render(<BotAvatar bot={bot} state="question" />),
+    );
+    const question = decodeURIComponent(container.querySelector("img")!.src);
+    expect(question).not.toBe(blocked);
+    expect(question).not.toBe(idle);
+    expect(question).toMatch(/d="M[^"]+C[^"]+"/);
     await act(async () => root.render(<BotAvatar bot={bot} live />));
     await tick();
     expect(container.querySelector("[data-avatar-scene]")).not.toBeNull();

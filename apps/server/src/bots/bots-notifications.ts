@@ -126,7 +126,9 @@ export const botsNotifications = (context: BotsContext, status: BotsStatus) => {
       preview: answer.preview,
       createdAt: yield* nowIso,
     });
-    const [chat] = yield* context.conversations.list(owner.id, true);
+    const chat =
+      (yield* context.conversations.chatOf(owner.id)) ??
+      (yield* context.conversations.list(owner.id, true))[0];
 
     if (chat) {
       yield* changed(chat.id);
