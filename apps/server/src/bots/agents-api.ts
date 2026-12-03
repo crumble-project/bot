@@ -50,12 +50,7 @@ const registerAgentDefinitionRoutes = (options: AgentRoutesOptions) => {
   register(routes.updateAgent, function* (c) {
     const old = service.agent(c.req.param("id"));
     const body = c.req.valid("json");
-
-    const { skills, ...input } = agentInput.parse({
-      ...old,
-      ...body,
-      skills: body["skills"] ?? [],
-    });
+    const input = agentInput.parse({ ...old, ...body });
 
     yield* checkBotChoices(provider, input, old.id);
 
@@ -64,11 +59,7 @@ const registerAgentDefinitionRoutes = (options: AgentRoutesOptions) => {
     }
 
     const agents = yield* AgentRepository;
-
-    const updated = yield* agents.update(
-      old.id,
-      body["skills"] ? { ...input, skills } : input,
-    );
+    const updated = yield* agents.update(old.id, input);
 
     if (options.workspaces && usesDesktop(old) !== usesDesktop(input)) {
       yield* options.workspaces.restart(old.id);

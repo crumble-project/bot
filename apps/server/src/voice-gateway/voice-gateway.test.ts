@@ -178,7 +178,6 @@ function setup(
       model: "chat",
       enabled,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     }).id;

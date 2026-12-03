@@ -76,7 +76,6 @@ const createBot = (store: Store, agentId: string) =>
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     },
@@ -509,7 +508,6 @@ describe("push registration and durable delivery", () => {
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -628,7 +626,6 @@ test("respects grace retry and deletion boundaries", async () => {
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -790,7 +787,6 @@ test("suppresses matching chats across views and destination devices", async () 
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -896,7 +892,6 @@ test("keeps chat attention ownership atomic and account-scoped", async () => {
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -988,7 +983,6 @@ test("keeps chat attention ownership atomic and account-scoped", async () => {
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -1100,7 +1094,6 @@ test("acknowledges exact reply surfaces before enqueue and after restart", async
     model: "chat",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });

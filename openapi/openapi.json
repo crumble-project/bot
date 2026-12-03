@@ -1065,24 +1065,6 @@
             },
             "description": "The bot's tools; always includes `schedule` and `codemode`."
           },
-          "skills": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "instructions": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "name",
-                "instructions"
-              ]
-            }
-          },
           "sharedSkills": {
             "type": "array",
             "items": {
@@ -1198,7 +1180,6 @@
           "model",
           "enabled",
           "tools",
-          "skills",
           "mcpServers",
           "delegates",
           "createdAt",
@@ -2447,29 +2428,6 @@
                 "default": [
                   "memory"
                 ]
-              },
-              "skills": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "name": {
-                      "type": "string",
-                      "minLength": 1,
-                      "maxLength": 100
-                    },
-                    "instructions": {
-                      "type": "string",
-                      "maxLength": 32000
-                    }
-                  },
-                  "required": [
-                    "name",
-                    "instructions"
-                  ]
-                },
-                "maxItems": 100,
-                "default": []
               },
               "sharedSkills": {
                 "type": "array",
@@ -12035,29 +11993,6 @@
                       "memory"
                     ]
                   },
-                  "skills": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "name": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100
-                        },
-                        "instructions": {
-                          "type": "string",
-                          "maxLength": 32000
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "instructions"
-                      ]
-                    },
-                    "maxItems": 100,
-                    "default": []
-                  },
                   "sharedSkills": {
                     "type": "array",
                     "items": {
@@ -12567,28 +12502,6 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
-                    },
-                    "maxItems": 100
-                  },
-                  "skills": {
-                    "type": "array",
-                    "items": {
-                      "type": "object",
-                      "properties": {
-                        "name": {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 100
-                        },
-                        "instructions": {
-                          "type": "string",
-                          "maxLength": 32000
-                        }
-                      },
-                      "required": [
-                        "name",
-                        "instructions"
-                      ]
                     },
                     "maxItems": 100
                   },
@@ -16325,29 +16238,6 @@
                         "default": [
                           "memory"
                         ]
-                      },
-                      "skills": {
-                        "type": "array",
-                        "items": {
-                          "type": "object",
-                          "properties": {
-                            "name": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 100
-                            },
-                            "instructions": {
-                              "type": "string",
-                              "maxLength": 32000
-                            }
-                          },
-                          "required": [
-                            "name",
-                            "instructions"
-                          ]
-                        },
-                        "maxItems": 100,
-                        "default": []
                       },
                       "sharedSkills": {
                         "type": "array",

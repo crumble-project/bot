@@ -213,7 +213,6 @@ function setup(dir: string, tools: string[] = ["coding"], instructions = "") {
       model: "chat",
       enabled: true,
       tools,
-      skills: [],
       mcpServers: [],
       delegates: [],
     },

@@ -108,7 +108,6 @@ async function setup(transport: Omit<PushTransport, "canSend">) {
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     },

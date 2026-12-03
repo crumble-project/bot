@@ -179,11 +179,15 @@ test("each chat turn receives a fresh server clock and timezone", async () => {
 
 test("profile edits, skills and memory reach the next request without leaking between agents", async () => {
   const requests: string[] = [];
+  const skillsByAgent = new Map<
+    string,
+    Array<{ name: string; instructions: string }>
+  >();
 
   const { runtime, faux } = setup({
     readMemory: (id) => `private:${id}`,
     skillLibrary: fakeLibrary((agent) =>
-      agent.skills.map((skill) => ({
+      (skillsByAgent.get(agent.id) ?? []).map((skill) => ({
         id: skill.name,
         name: skill.name,
         description: "",
@@ -209,12 +213,14 @@ test("profile edits, skills and memory reach the next request without leaking be
     cb = await runtime.openChat(b);
 
   await runtime.wait(await runtime.submit(a, ca, "first", "one"), a);
+  skillsByAgent.set(a.id, [
+    { name: "Research", instructions: "Check primary sources" },
+  ]);
   await runtime.wait(
     await runtime.submit(
       {
         ...a,
         instructions: "New personality",
-        skills: [{ name: "Research", instructions: "Check primary sources" }],
       },
       ca,
       "second",
@@ -338,9 +344,13 @@ test("a bot writes its own skills atomically, after reading them, and every chan
   directories.push(directory);
   const store = new Store(directory);
 
-  const stored = store.createAgent({
-    ...agentInput.parse({ name: "Learner" }),
-    skills: [{ name: "Research", instructions: "Check sources" }],
+  const stored = store.createAgent(agentInput.parse({ name: "Learner" }));
+  store.createSkill({
+    agentId: stored.id,
+    name: "Research",
+    description: "",
+    instructions: "Check sources",
+    documents: [],
   });
 
   const { runtime, faux } = setup({

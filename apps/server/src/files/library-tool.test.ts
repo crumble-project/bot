@@ -35,7 +35,6 @@ function setup() {
       model: "chat",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });

@@ -22,7 +22,7 @@ import { ScriptRunRepository } from "../automations/script-run-repository";
 import { ChangeReverter } from "../learning/change-reverter";
 import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
 import { ReviewRepository } from "../learning/review-repository";
-import { agentSkillsLayer, SkillRepository } from "../skills/skill-repository";
+import { SkillRepository } from "../skills/skill-repository";
 import { GitHubSkillReader } from "../skills/github-skills";
 import { SkillInstaller } from "../skills/skill-installer";
 import { credentialAuthorities } from "../credentials/schema";
@@ -82,7 +82,7 @@ export const productLayer = (dataDir: string) => {
     ProviderCredentialRepository.layer,
     ChangeReverter.layer,
     SkillInstaller.layer.pipe(Layer.provide(GitHubSkillReader.layer)),
-    AgentRepository.layer.pipe(Layer.provide(agentSkillsLayer)),
+    AgentRepository.layer,
   ).pipe(Layer.provideMerge(onChanges));
 
   return Library.layer({ maxFileBytes: MAX_FILE_BYTES }).pipe(

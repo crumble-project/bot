@@ -17,7 +17,6 @@ import {
   LearnedChangeRepository,
   skillOriginSchema,
 } from "../learned-changes/learned-change-repository";
-import { AgentSkills } from "../bot-store/agent-skills";
 import { skillDocuments, skills } from "./schema";
 
 export type SkillDocument = z.infer<typeof skillDocumentInput>;
@@ -82,10 +81,6 @@ export class SkillRepository extends Context.Service<
     readonly discard: (skillId: string) => Effect.Effect<void>;
     readonly recordUse: (skillId: string) => Effect.Effect<void>;
     readonly listBotCreated: Effect.Effect<Array<Skill>>;
-    readonly replaceAgentSkills: (
-      agentId: string,
-      inline: ReadonlyArray<{ name: string; instructions: string }>,
-    ) => Effect.Effect<void>;
   }
 >()("crumble/skills/SkillRepository") {
   static readonly layer = Layer.effect(
@@ -303,51 +298,6 @@ export class SkillRepository extends Context.Service<
         return yield* Effect.forEach(rows, skillOf);
       }).pipe(Effect.orDie, Effect.withSpan("SkillRepository.listBotCreated"));
 
-      const replaceAgentSkills = Effect.fn(
-        "SkillRepository.replaceAgentSkills",
-      )(function* (
-        agentId: string,
-        inline: ReadonlyArray<{ name: string; instructions: string }>,
-      ) {
-        yield* db.transaction(() =>
-          Effect.gen(function* () {
-            const existing = yield* list(agentId);
-            const kept = new Set<string>();
-
-            for (const skill of inline) {
-              const match = existing.find(
-                (candidate) =>
-                  candidate.name === skill.name && !kept.has(candidate.id),
-              );
-
-              if (match) {
-                kept.add(match.id);
-
-                if (match.instructions !== skill.instructions) {
-                  yield* update(match.id, { instructions: skill.instructions });
-                }
-              } else {
-                kept.add(
-                  (yield* create({
-                    agentId,
-                    name: skill.name,
-                    description: "",
-                    instructions: skill.instructions,
-                    documents: [],
-                  })).id,
-                );
-              }
-            }
-
-            for (const skill of existing) {
-              if (!kept.has(skill.id)) {
-                yield* remove(skill.id);
-              }
-            }
-          }),
-        );
-      }, Effect.orDie);
-
       return SkillRepository.of({
         list: (agentId = null) => list(agentId),
         get,
@@ -358,23 +308,7 @@ export class SkillRepository extends Context.Service<
         discard,
         recordUse,
         listBotCreated,
-        replaceAgentSkills,
       });
     }),
   );
 }
-
-export const agentSkillsLayer = Layer.effect(
-  AgentSkills,
-  Effect.gen(function* () {
-    const library = yield* SkillRepository;
-
-    return AgentSkills.of({
-      list: (agentId) =>
-        Effect.map(library.list(agentId), (skills) =>
-          skills.map(({ name, instructions }) => ({ name, instructions })),
-        ),
-      replace: library.replaceAgentSkills,
-    });
-  }),
-);

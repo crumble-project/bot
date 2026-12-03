@@ -172,7 +172,6 @@ const createRunner = (store: Store) =>
     model: "chat",
     enabled: true,
     tools: ["errand"],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });

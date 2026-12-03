@@ -31,9 +31,15 @@ test("stale and archive bot-created skills by idle time, sparing pinned, schedul
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [{ name: "Owner written", instructions: "Kept forever" }],
     mcpServers: [],
     delegates: [],
+  });
+  store.createSkill({
+    agentId: agent.id,
+    name: "Owner written",
+    description: "",
+    instructions: "Kept forever",
+    documents: [],
   });
 
   const now = new Date("2026-10-23T12:00:00Z");

@@ -11,7 +11,6 @@ import {
   MAX_MEMORY_CHARS,
   MAX_MODEL_ID_CHARS,
   MAX_PROVIDER_ID_CHARS,
-  MAX_SKILL_NAME_CHARS,
   MAX_TOOL_ID_CHARS,
 } from "../shared/limits";
 import { WEB_SEARCH_PROVIDER_IDS } from "../shared/vendors";
@@ -59,15 +58,6 @@ export const agentInput = z.object({
     .array(z.string().min(1).max(MAX_TOOL_ID_CHARS))
     .max(MAX_BOT_TOOLS)
     .default(["memory"]),
-  skills: z
-    .array(
-      z.object({
-        name: z.string().min(1).max(MAX_SKILL_NAME_CHARS),
-        instructions: z.string().max(MAX_INSTRUCTIONS_CHARS),
-      }),
-    )
-    .max(MAX_BOT_SKILLS)
-    .default([]),
   sharedSkills: z.array(z.uuid()).max(MAX_BOT_SKILLS).optional(),
   mcpServers: z.array(z.uuid()).max(MAX_BOT_MCP_SERVERS).default([]),
   delegates: z.array(z.uuid()).max(30).default([]),

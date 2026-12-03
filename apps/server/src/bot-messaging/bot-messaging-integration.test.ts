@@ -86,7 +86,6 @@ test("a real faux turn asks another bot and only exposes its answer", async () =
         model: "test",
         enabled: true,
         tools: ["delegate"],
-        skills: [],
         mcpServers: [],
         delegates: [targetId],
       },
@@ -102,7 +101,6 @@ test("a real faux turn asks another bot and only exposes its answer", async () =
         model: "test",
         enabled: true,
         tools: [],
-        skills: [],
         mcpServers: [],
         delegates: [],
       },
@@ -358,7 +356,6 @@ async function delegatedBuild(asking: Promise<void>) {
     model: "test",
     enabled: true,
     tools,
-    skills: [],
     mcpServers: [],
     delegates,
   });

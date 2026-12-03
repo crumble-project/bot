@@ -6,7 +6,6 @@ import type { Agent, AgentInput } from "../contract/agents";
 import { ProductDatabase } from "../shared/product-database";
 import { required } from "../shared/required";
 import { nowIso } from "../shared/time";
-import { AgentSkills } from "./agent-skills";
 import { agents } from "./schema";
 import {
   avatarDefinitionSchema,
@@ -60,7 +59,6 @@ export class AgentRepository extends Context.Service<
     AgentRepository,
     Effect.gen(function* () {
       const db = yield* ProductDatabase;
-      const skillLibrary = yield* AgentSkills;
 
       const stringList = z.array(z.string());
 
@@ -80,8 +78,6 @@ export class AgentRepository extends Context.Service<
           .where(ne(agents.id, row.id))
           .orderBy(asc(agents.createdAt));
 
-        const skills = yield* skillLibrary.list(row.id);
-
         const agent: Agent = {
           id: row.id,
           name: row.name,
@@ -94,7 +90,6 @@ export class AgentRepository extends Context.Service<
           webSearchProvider: row.webSearchProvider,
           enabled: row.enabled,
           tools,
-          skills,
           sharedSkills: stringList.parse(JSON.parse(row.sharedSkills)),
           mcpServers: stringList.parse(JSON.parse(row.mcpServers)),
           delegates: others.map((other) => other.id),
@@ -152,7 +147,6 @@ export class AgentRepository extends Context.Service<
           createdAt: at,
           updatedAt: at,
         });
-        yield* skillLibrary.replace(agentId, input.skills);
 
         return required(yield* get(agentId), "The agent was not stored");
       }, Effect.orDie);
@@ -180,10 +174,6 @@ export class AgentRepository extends Context.Service<
             updatedAt: yield* nowIso,
           })
           .where(eq(agents.id, agentId));
-
-        if (patch.skills) {
-          yield* skillLibrary.replace(agentId, patch.skills);
-        }
 
         return yield* get(agentId);
       }, Effect.orDie);

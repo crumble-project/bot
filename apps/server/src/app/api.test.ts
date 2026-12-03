@@ -81,7 +81,6 @@ const agentInput = (name: string, enabled = true) => ({
   provider: "openai" as const,
   model: "gpt-4.1",
   tools: [],
-  skills: [],
   mcpServers: [],
   delegates: [],
 });
@@ -366,7 +365,6 @@ describe("HTTP API for bots, chats, and activity", () => {
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -395,7 +393,6 @@ describe("HTTP API for bots, chats, and activity", () => {
       model: "gpt-4.1",
       enabled: true,
       tools: ["desktop"],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -1198,11 +1195,18 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
 
     const a = await req(app, "/v1/agents", {
       method: "POST",
-      body: JSON.stringify({
-        ...agentInput("A"),
-        skills: [{ name: "Research", instructions: "Check sources" }],
-      }),
+      body: JSON.stringify(agentInput("A")),
     }).then((r: Response) => r.json());
+
+    await req(app, `/v1/agents/${a.id}/skills`, {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Research",
+        description: "",
+        instructions: "Check sources",
+        documents: [],
+      }),
+    });
 
     const b = await req(app, "/v1/agents", {
       method: "POST",
@@ -1239,13 +1243,13 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       { path: "references/tone.md", content: "Plain words" },
     ]);
 
-    const agent = await req(app, `/v1/agents/${a.id}`).then((r: Response) =>
-      r.json(),
+    const after = await req(app, `/v1/agents/${a.id}/skills`).then(
+      (r: Response) => r.json(),
     );
 
-    expect(agent.skills).toEqual([
-      { name: "Research", instructions: "Check sources" },
-      { name: "Writing", instructions: "Short sentences" },
+    expect(after.map((skill: { name: string }) => skill.name)).toEqual([
+      "Research",
+      "Writing",
     ]);
 
     expect(
@@ -1300,9 +1304,12 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       ).status,
     ).toBe(204);
     expect(
-      (await req(app, `/v1/agents/${a.id}`).then((r: Response) => r.json()))
-        .skills,
-    ).toEqual([{ name: "Research", instructions: "Check sources" }]);
+      (
+        await req(app, `/v1/agents/${a.id}/skills`).then((r: Response) =>
+          r.json(),
+        )
+      ).map((skill: { name: string }) => skill.name),
+    ).toEqual(["Research"]);
 
     for (let i = 0; i < 100; i++)
       await req(app, `/v1/agents/${a.id}/skills`, {
@@ -1317,21 +1324,7 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     });
 
     expect(disabled.status).toBe(200);
-    expect((await disabled.json()).skills).toHaveLength(101);
     expect(store.listSkills(a.id)).toHaveLength(101);
-    expect(
-      (
-        await req(app, `/v1/agents/${a.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({
-            skills: Array.from({ length: 101 }, (_, i) => ({
-              name: `S${i}`,
-              instructions: "x",
-            })),
-          }),
-        })
-      ).status,
-    ).toBe(400);
     store.close();
   });
 
@@ -1769,7 +1762,6 @@ describe("bot desktop control and viewer", () => {
       model: "gpt-4.1",
       enabled: true,
       tools,
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -1940,7 +1932,6 @@ describe("job answer notifications", () => {
       model: "gpt-4.1",
       enabled: true,
       tools: ["desktop"],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });

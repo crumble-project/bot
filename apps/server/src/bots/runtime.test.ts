@@ -20,7 +20,6 @@ const agent = (id: string, model = "test-model"): Agent => ({
   model,
   enabled: true,
   tools: ["memory"],
-  skills: [],
   mcpServers: [],
   delegates: [],
   createdAt: new Date().toISOString(),

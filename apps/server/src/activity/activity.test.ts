@@ -80,7 +80,6 @@ describe("operational activity", () => {
       model: "chat",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });

@@ -323,7 +323,6 @@ test("bots and reviews can't change a skill the owner pinned", () => {
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });

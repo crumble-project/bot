@@ -17,7 +17,6 @@ const bot = (id: string, name = id): Bot => ({
   enabled: true,
   status: "idle",
   tools: [],
-  skills: [],
   mcpServers: [],
   delegates: [],
   createdAt: "",

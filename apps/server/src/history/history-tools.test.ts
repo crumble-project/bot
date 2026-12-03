@@ -74,7 +74,6 @@ test("history search keeps committed assistant messages visible across turn comp
       model: "chat",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });

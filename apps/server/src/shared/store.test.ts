@@ -247,69 +247,6 @@ describe("Store", () => {
     reopened.close();
   });
 
-  test("keeps a skill's package when the bot's inline skills are written", () => {
-    const store = new Store(make());
-
-    store.createAgent(
-      {
-        ...input,
-        skills: [{ name: "Research", instructions: "Check sources" }],
-      },
-      "legacy",
-    );
-    store.createSkill({
-      agentId: null,
-      name: "Shared",
-      description: "",
-      instructions: "Shared rules",
-      documents: [],
-    });
-    const [research] = store.listSkills("legacy");
-    expect(research).toMatchObject({
-      agentId: "legacy",
-      name: "Research",
-      description: "",
-      documents: [],
-      createdBy: "owner",
-      useCount: 0,
-      state: "active",
-      pinned: false,
-    });
-    expect(store.listSkills(null).map((skill) => skill.name)).toEqual([
-      "Shared",
-    ]);
-
-    store.updateSkill(research!.id, {
-      description: "Find sources",
-      documents: [{ path: "references/sources.md", content: "Primary first" }],
-      createdBy: "bot",
-    });
-    store.recordSkillUse(research!.id);
-    store.updateAgent("legacy", {
-      skills: [
-        { name: "Research", instructions: "Check primary sources" },
-        { name: "Writing", instructions: "Short sentences" },
-      ],
-    });
-    const after = store.listSkills("legacy");
-    expect(after.map((skill) => skill.name)).toEqual(["Research", "Writing"]);
-    expect(after[0]).toMatchObject({
-      id: research!.id,
-      instructions: "Check primary sources",
-      description: "Find sources",
-      documents: [{ path: "references/sources.md", content: "Primary first" }],
-      createdBy: "bot",
-      useCount: 1,
-    });
-    expect(after[0]!.lastUsedAt).not.toBeNull();
-    store.updateAgent("legacy", { skills: [] });
-    expect(store.listSkills("legacy")).toEqual([]);
-    expect(store.getSkill(research!.id)).toBeNull();
-    const copy = store.duplicateAgent("legacy");
-    expect(copy?.skills).toEqual([]);
-    store.close();
-  });
-
   test("records skill and memory changes and reverts them one at a time", () => {
     const store = new Store(make());
     const agent = store.createAgent(input);
@@ -396,10 +333,10 @@ describe("Store", () => {
     });
 
     const copy = store.duplicateAgent(agent.id)!;
-    expect(copy.skills).toEqual([
-      { name: "Kept", instructions: "Whole package" },
-    ]);
+    expect(store.listSkills(copy.id)).toHaveLength(1);
     expect(store.listSkills(copy.id)[0]).toMatchObject({
+      name: "Kept",
+      instructions: "Whole package",
       description: "Keep me",
       documents: [{ path: "references/depth.md", content: "Depth" }],
       createdBy: "bot",

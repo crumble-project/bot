@@ -1,8 +1,6 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { z } from "zod";
-import { attachmentInput } from "../shared/attachment-rules";
-import type { AttachmentInput } from "../shared/attachment-rules";
 import { ACTIVE_EXECUTION_STATUSES } from "../shared/domain";
 import type { Execution } from "../shared/domain";
 import { ProductDatabase } from "../shared/product-database";
@@ -61,12 +59,7 @@ export class ExecutionRepository extends Context.Service<
       executionId: string,
       patch: Partial<Execution>,
     ) => Effect.Effect<Execution | null>;
-    readonly attachments: (
-      executionId: string,
-    ) => Effect.Effect<
-      | { kind: "files"; ids: Array<string> }
-      | { kind: "legacy"; attachments: Array<AttachmentInput> }
-    >;
+    readonly attachments: (executionId: string) => Effect.Effect<Array<string>>;
     readonly clearAttachments: (executionId: string) => Effect.Effect<void>;
   }
 >()("crumble/bot-store/ExecutionRepository") {
@@ -238,19 +231,14 @@ export class ExecutionRepository extends Context.Service<
             .where(eq(executions.id, executionId));
 
           if (!row?.attachments) {
-            return { kind: "files" as const, ids: [] };
+            return [];
           }
 
-          const value: unknown = JSON.parse(row.attachments);
-          const parsed = z.array(z.uuid()).safeParse(value);
-          const legacy = z.array(attachmentInput).safeParse(value);
+          const parsed = z
+            .array(z.uuid())
+            .safeParse(JSON.parse(row.attachments));
 
-          return parsed.success
-            ? { kind: "files" as const, ids: parsed.data }
-            : {
-                kind: "legacy" as const,
-                attachments: legacy.success ? legacy.data : [],
-              };
+          return parsed.success ? parsed.data : [];
         },
         Effect.orDie,
       );

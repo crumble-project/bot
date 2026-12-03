@@ -26,7 +26,6 @@ test("deleted names survive reopening and remain scoped to the library", async (
     model: "chat",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -85,7 +84,6 @@ for (const sameLibrary of [true, false]) {
       model: "chat",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });

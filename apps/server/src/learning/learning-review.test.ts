@@ -95,10 +95,19 @@ const agentInput = {
   model: "chat",
   enabled: true,
   tools: [],
-  skills: [{ name: "Research", instructions: "Check sources" }],
   mcpServers: [],
   delegates: [],
 };
+
+function seedResearchSkill(store: Store, agentId: string) {
+  store.createSkill({
+    agentId,
+    name: "Research",
+    description: "",
+    instructions: "Check sources",
+    documents: [],
+  });
+}
 
 test("a tool-heavy turn is reviewed on the review model, which patches a skill and reports the change", async () => {
   const prompts: string[] = [];
@@ -152,6 +161,7 @@ test("a tool-heavy turn is reviewed on the review model, which patches a skill a
     review: { enabled: true, skillThreshold: 1, memoryThreshold: 10 },
     reviewModel: { provider: "faux", model: "cheap" },
   });
+  seedResearchSkill(store, agent.id);
 
   const execution = await service.sendChat(agent.id, "Look this up", uuid(1));
   expect(await settle(service, execution.id)).toBe("done");
@@ -222,6 +232,7 @@ test("a review stops before its input budget is exceeded and leaves no changes b
       maxInputTokens: 1000,
     },
   });
+  seedResearchSkill(store, agent.id);
 
   const execution = await service.sendChat(agent.id, "Look this up", uuid(1));
   expect(await settle(service, execution.id)).toBe("done");

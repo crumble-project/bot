@@ -121,7 +121,6 @@ function setup(
     model: "chat",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -167,7 +166,6 @@ test("library tool reads only the bot chat library", async () => {
     model: "chat",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -359,11 +357,7 @@ const png =
 
 const notes = Buffer.from("Buy oat milk").toString("base64");
 
-describe("legacy execution recovery", () => {
-  const legacy = [{ name: "dot.png", mimeType: "image/png", data: png }];
-  const notice =
-    "Files sent just before the update didn't arrive. Send them again.";
-
+describe("pending execution recovery", () => {
   function pending(
     store: Store,
     agentId: string,
@@ -392,116 +386,6 @@ describe("legacy execution recovery", () => {
     return id;
   }
 
-  test("continues a Pi-committed legacy submission without another turn or notice", async () => {
-    const seen: unknown[] = [];
-    const { service, store, agent } = setup([
-      (context) => {
-        seen.push(context.messages.at(-1)?.content);
-        return fauxAssistantMessage("original answer");
-      },
-      (context) => {
-        seen.push(context.messages.at(-1)?.content);
-        return fauxAssistantMessage("unexpected");
-      },
-    ]);
-    const chat = await service.chat(agent.id);
-    const requestId = uuid(41);
-    const original = await service.runtime.submit(
-      agent,
-      chat.id,
-      "look",
-      requestId,
-      {
-        input: {
-          modelContent: `[message ${requestId}]\nlook`,
-          data: {
-            text: "look",
-            attachments: [
-              {
-                name: "dot.png",
-                mimeType: "image/png",
-                size: 70,
-                kind: "image",
-              },
-            ],
-          },
-        },
-        origin: { kind: "owner" },
-        files: [
-          {
-            file: {
-              id: uuid(99),
-              name: "dot.png",
-              mimeType: "image/png",
-              size: 70,
-            },
-            description: null,
-            content: { kind: "image", data: png },
-          },
-        ],
-      },
-    );
-    await service.runtime.wait(original, agent);
-    const id = pending(
-      store,
-      agent.id,
-      chat.id,
-      requestId,
-      JSON.stringify(legacy),
-    );
-    expect(store.executionAttachments(id).kind).toBe("legacy");
-    await service.recover();
-    expect(await settle(service, id)).toBe("done");
-    expect(store.getExecution(id)?.submissionId).toBe(original);
-    expect(seen).toHaveLength(1);
-    const messages = (await service.chatSnapshot(agent.id)).messages;
-    expect(messages.filter((message) => message.role === "user")).toHaveLength(
-      1,
-    );
-    expect(messages.some((message) => message.content === notice)).toBe(false);
-    await service.close();
-  });
-
-  test("delivers unseen legacy input text-only with deleted files and a notice", async () => {
-    const seen: unknown[] = [];
-    const { service, store, agent } = setup([
-      (context) => {
-        seen.push(context.messages.at(-1)?.content);
-        return fauxAssistantMessage("received");
-      },
-    ]);
-    const chat = await service.chat(agent.id);
-    const id = pending(
-      store,
-      agent.id,
-      chat.id,
-      uuid(42),
-      JSON.stringify(legacy),
-    );
-    expect(store.executionAttachments(id).kind).toBe("legacy");
-    await service.recover();
-    expect(await settle(service, id)).toBe("done");
-    expect(seen).toHaveLength(1);
-    expect(typeof seen[0]).toBe("string");
-    expect(JSON.stringify(seen).toLowerCase()).toContain("file");
-    expect(seen[0]).not.toBe(`[message ${uuid(42)}]\nlook`);
-    await until(async () =>
-      (await service.chatSnapshot(agent.id)).messages.some(
-        (message) => message.content === notice,
-      ),
-    );
-    const messages = (await service.chatSnapshot(agent.id)).messages;
-    const user = messages.find((message) => message.requestId === uuid(42));
-    expect(user?.content).toBe("look");
-    expect(user?.files).toHaveLength(1);
-    expect(user?.files?.[0]).toMatchObject({ deleted: true });
-    expect(JSON.stringify(seen)).not.toContain(png);
-    expect(
-      messages.filter((message) => message.content === notice),
-    ).toHaveLength(1);
-    await service.close();
-  });
-
   test("delivers a pending execution without attachments normally", async () => {
     const seen: unknown[] = [];
     const { service, store, agent } = setup([
@@ -519,7 +403,6 @@ describe("legacy execution recovery", () => {
     expect(
       messages.find((message) => message.requestId === uuid(43))?.files ?? [],
     ).toEqual([]);
-    expect(messages.some((message) => message.content === notice)).toBe(false);
     await service.close();
   });
 });
@@ -1107,10 +990,7 @@ describe("library files", () => {
         text: `File "notes.txt" (id: ${text.file.id}). ${DESCRIPTION_HINT}\n<attachment name="notes.txt">\nBuy oat milk\n</attachment>`,
       },
     ]);
-    expect(store.executionAttachments(execution.id)).toEqual({
-      kind: "files",
-      ids: [],
-    });
+    expect(store.executionAttachments(execution.id)).toEqual([]);
 
     let shown = (await service.chatSnapshot(agent.id)).messages.find(
       (message) => message.role === "user",

@@ -108,7 +108,6 @@ export const agentResponse = z
       description:
         "The bot's tools; always includes `schedule` and `codemode`.",
     }),
-    skills: z.array(z.object({ name: z.string(), instructions: z.string() })),
     sharedSkills: strings.optional(),
     mcpServers: strings,
     delegates: strings.openapi({

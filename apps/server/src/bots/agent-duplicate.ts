@@ -28,7 +28,6 @@ export const duplicateAgent = Effect.fn("duplicateAgent")(function* (
   const copy = yield* agents.create({
     ...original,
     mcpServers,
-    skills: [],
     name: name ?? `${original.name} Copy`,
   });
 
