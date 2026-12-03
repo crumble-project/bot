@@ -114,18 +114,7 @@ such as an event's payload or a web page.
 state**, whether you made it, a bot did, or a review did. Open the **Activity**
 page to see the diff and revert any change.
 
-## Cleanup
-
-Bots write skills faster than they retire them, so Crumble tidies up after
-them. Every six hours, it checks the skills bots created. A skill unused for 14 days
-is marked stale, and one unused for 30 days is archived. Loading a stale skill
-makes it active again.
-
-Pinned skills and skills that a scheduled task uses are never archived.
-Archiving deletes nothing: an archived skill only leaves the bot's skill list.
-
 ## Pinned Skills
 
 Pin one of a bot's own skills from its menu on the **Skills** page to keep it
-as it is. Bots and reviews can't change or delete a pinned skill, and cleanup
-never marks it stale. You can still edit it.
+as it is. Bots and reviews can't change or delete a pinned skill. You can still edit it.

@@ -80,7 +80,6 @@ export class SkillRepository extends Context.Service<
     readonly restore: (skill: Skill) => Effect.Effect<void>;
     readonly discard: (skillId: string) => Effect.Effect<void>;
     readonly recordUse: (skillId: string) => Effect.Effect<void>;
-    readonly listBotCreated: Effect.Effect<Array<Skill>>;
   }
 >()("crumble/skills/SkillRepository") {
   static readonly layer = Layer.effect(
@@ -288,16 +287,6 @@ export class SkillRepository extends Context.Service<
           .where(eq(skills.id, skillId));
       }, Effect.orDie);
 
-      const listBotCreated = Effect.gen(function* () {
-        const rows = yield* db
-          .select()
-          .from(skills)
-          .where(eq(skills.createdBy, "bot"))
-          .orderBy(asc(skills.createdAt));
-
-        return yield* Effect.forEach(rows, skillOf);
-      }).pipe(Effect.orDie, Effect.withSpan("SkillRepository.listBotCreated"));
-
       return SkillRepository.of({
         list: (agentId = null) => list(agentId),
         get,
@@ -307,7 +296,6 @@ export class SkillRepository extends Context.Service<
         restore,
         discard,
         recordUse,
-        listBotCreated,
       });
     }),
   );

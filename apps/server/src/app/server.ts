@@ -20,7 +20,6 @@ import {
   viewerPathOwner,
 } from "../bot-desktop/desktop-viewer";
 import { createTenant } from "./tenant";
-import { removeLegacyGroupChats } from "./group-chat-upgrade";
 import { emulateDirectoriesOverlap } from "../providers/emulate-profile";
 import type { EmulateProfile } from "../providers/emulate-profile";
 import { validateEmulateBaseUrl } from "../providers/emulate";
@@ -238,10 +237,6 @@ async function restoreTenants(
   const accountsToRestore = readdirSync(usersDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && accounts.hasUser(entry.name))
     .map((entry) => entry.name);
-
-  for (const id of accountsToRestore) {
-    await removeLegacyGroupChats(accountDir(dataDir, id));
-  }
 
   for (const id of accountsToRestore) {
     await tenant(id);

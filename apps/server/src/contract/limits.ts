@@ -6,7 +6,6 @@ export {
 } from "../shared/attachment-rules";
 
 export {
-  CHART_SERIES_COLORS,
   DEFAULT_SCHEDULE_TIMEOUT_SECONDS,
   MAX_BOT_DESCRIPTION_CHARS,
   MAX_BOT_NAME_CHARS,

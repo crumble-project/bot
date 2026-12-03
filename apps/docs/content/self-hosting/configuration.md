@@ -162,8 +162,6 @@ and unread counters are unchanged.
 | `CRUMBLE_WORKSPACE_IMAGE`         | Unset              | Microsandbox image for workspaces. Enables coding jobs.                                                   |
 | `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset              | Microsandbox image with a desktop. Enables bot desktops.                                                  |
 | `CRUMBLE_RAILWAY_REGION`          | Railway's default  | Region for new Railway workspaces, such as `europe-west4`.                                                |
-| `CRUMBLE_CLAUDE_COMMAND`          | `claude`           | Path to the Claude Code executable, if it isn't on `PATH`.                                                |
-| `CRUMBLE_CLAUDE_TELEMETRY`        | Enabled            | Set to `0`, `false`, `no`, or `off` to turn off Claude Code telemetry.                                    |
 | `NODE_ENV`                        | Unset              | Set to `production` to minify the web app.                                                                |
 
 ## Upgrade from group chats

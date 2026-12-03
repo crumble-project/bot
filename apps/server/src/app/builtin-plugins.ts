@@ -1,4 +1,3 @@
-import { claudeCodePlugin } from "../providers/claude-code/plugin";
 import { codingPlugin } from "../jobs/coding";
 import type { CredentialsAccess } from "../credentials/credentials";
 import { desktopPlugin } from "../bot-desktop/desktop-jobs";
@@ -39,7 +38,6 @@ export type PluginHost = {
 export const builtinPlugins = (host: PluginHost): Array<CrumblePlugin> => [
   meliousPlugin(),
   somaPlugin(host.env),
-  claudeCodePlugin(host.dataDir, host.env),
   codingPlugin(host.workspaces, host.questionGraceMs, host.credentials),
   desktopPlugin(host.workspaces, host.desktopControl, host.logins),
   webSearchPlugin(),

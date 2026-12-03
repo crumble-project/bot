@@ -34,9 +34,8 @@ CRUMBLE_DATA_DIR/
         ├── .secret.key      or .secret.key.wrapped with a master key
         ├── store.sqlite     product store
         ├── push.sqlite      push store
-        ├── agents/
-        │   └── BOT_ID.sqlite    one Pi Durable store per bot
-        └── claude/          Claude Code config for this account
+        └── agents/
+            └── BOT_ID.sqlite    one Pi Durable store per bot
 ```
 
 ## Boundaries
@@ -71,14 +70,11 @@ configure, and Pi Durable holds what happens.
 | Product SQLite      | `store.sqlite`           | Agent profiles, memories, skill packages, `learned_changes`, schedules, MCP servers, and encrypted credentials.             |
 | Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding and desktop job conversations, and post-turn reviews. |
 
-### Plugins and Claude Code
+### Plugins
 
 `plugins.ts` and `providers/`. Compiled-in plugins contribute providers
-(Melious, Claude Code), job kinds (coding, desktop), and
-[message gateway adapters](/contributing/message-gateway-adapters). The Claude Code
-provider runs each model call through a fresh `claude -p` process with an
-inert MCP tool list, a loopback admission relay, and per-account
-`users/USER_ID/claude` config directories.
+(Melious, Soma), job kinds (coding, desktop), and
+[message gateway adapters](/contributing/message-gateway-adapters).
 
 ### Workspaces and the Credential Proxy
 

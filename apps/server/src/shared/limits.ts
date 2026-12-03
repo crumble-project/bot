@@ -40,6 +40,4 @@ export const MAX_SECRET_CHARS = 16_000;
 export const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
-export const CHART_SERIES_COLORS = 8;
-
 export const MAX_WAIT_SECONDS = 60;

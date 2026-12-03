@@ -24,7 +24,6 @@ import type { ApiServices } from "./api";
 import { historyTools } from "../history/history-tools";
 import { BotSkills } from "../skills/skills";
 import { LearningReview, learningReviews } from "../learning/learning-review";
-import { SkillCurator, skillCuration } from "../skills/skill-curator";
 import { skillUpdateChecks } from "../skills/skill-installer";
 import { DefaultSkills } from "../skills/default-skills";
 import { OwnerSkills } from "../skills/owner-skills";
@@ -93,7 +92,6 @@ import { eventPayloadTools } from "../automations/event-tools";
 import { usesDesktop } from "../contract/tools";
 import type { ServerSettings } from "./server-settings";
 import type { EmulateProfile } from "../providers/emulate-profile";
-import { removeLegacyGroupChats } from "./group-chat-upgrade";
 
 export type TenantOptions = {
   emulate?: EmulateProfile | undefined;
@@ -248,8 +246,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const reviews = learningReviews.pipe(Layer.provide(LearningReview.layer));
 
-  const curation = skillCuration.pipe(Layer.provide(SkillCurator.layer));
-
   const dispatch = Layer.effect(
     AutomationDispatch,
     Effect.flatMap(Bots, (service) => Effect.succeed(service.dispatch)),
@@ -284,7 +280,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const leaves = Layer.mergeAll(
     reviews,
-    curation,
     skillUpdateChecks,
     jobAnswers,
     jobNeeds,
@@ -394,8 +389,6 @@ export async function createTenant(
   const dataDir = resolve(options.dataDir);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   chmodSync(dataDir, 0o700);
-
-  await removeLegacyGroupChats(dataDir);
 
   const account = ManagedRuntime.make(accountLayer(options, dataDir));
 
