@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { Database } from "bun:sqlite";
 import { z } from "zod";
 import { ASSISTANT_ENTRY } from "../transcript/entries";
 import type { MessageOrigin } from "../transcript/entries";
@@ -18,21 +18,20 @@ import {
   parseMessageIndex,
 } from "../shared/entry-ids";
 
-const WINDOW_MESSAGES = 30;
+const DEFAULT_SEARCH_LIMIT = 20;
+const MAX_SEARCH_LIMIT = 50;
+const DEFAULT_READ_LIMIT = 30;
+const MAX_READ_LIMIT = 50;
 const WINDOW_CHARACTERS = 20_000;
-const OLDER_MESSAGES = 14;
-const OLDER_CHARACTERS = 10_000;
-
-const RESULT_MATCHES = 20;
-const EXCERPT_POINTS = 500;
-const MAX_QUERY_POINTS = 500;
+const MAX_QUERY_CHARS = 500;
+const SNIPPET_TOKENS = 32;
 
 export type HistoryContext = { agentId: string };
 
-export type HistoryChat = { id: string; kind: "bot"; name: string };
+export type HistoryChat = { id: string; name: string };
 
 export type HistorySource = {
-  chats(context: HistoryContext): Promise<Array<HistoryChat>>;
+  chat(context: HistoryContext): Promise<HistoryChat | null>;
   page(
     context: HistoryContext,
     chat: HistoryChat,
@@ -47,132 +46,111 @@ export type HistorySender = {
   origin?: MessageOrigin;
 };
 
+export type HistorySearchArgs = {
+  query: string;
+  from?: string | number | undefined;
+  to?: string | number | undefined;
+  sender?: "owner" | "bot" | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+};
+
 export type HistorySearchMatch = {
-  match: string;
-  chat: HistoryChat;
-  messageId: string;
+  entry: number;
   entryId: string;
+  messageId: string;
   sender: HistorySender;
   timestamp: number | null;
-  excerpt: string;
-  truncated: boolean;
+  snippet: string;
 };
 
 export type HistorySearchResult = {
   matches: Array<HistorySearchMatch>;
-  cursor: string | null;
+  total: number;
+  hasMore: boolean;
+  nextOffset: number | null;
+};
+
+export type HistoryReadArgs = {
+  around?: number | undefined;
+  from?: number | undefined;
+  to?: number | undefined;
+  limit?: number | undefined;
 };
 
 export type HistoryReadMessage = {
-  messageId: string;
+  entry: number;
   entryId: string;
+  messageId: string;
   sender: HistorySender;
   timestamp: number | null;
   text: string;
   truncated: boolean;
-  offset: number;
-  totalCodePoints: number;
 };
 
 export type HistoryReadResult = {
-  chat: HistoryChat;
   messages: Array<HistoryReadMessage>;
-  before: string | null;
-  after: string | null;
-  beginning: boolean;
-  end: boolean;
+  firstEntry: number | null;
+  lastEntry: number | null;
+  hasBefore: boolean;
+  hasAfter: boolean;
   omittedToolActivity: boolean;
 };
 
-const snapshotSchema = z.object({
-  chat: z.object({
-    id: z.string(),
-    kind: z.literal("bot"),
-    name: z.string(),
-  }),
-  cutoff: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-});
-
-const positionSchema = z.object({
-  messageId: z.string(),
-  offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-});
-
-const keySchema = z.object({
-  timestamp: z.number().nullable(),
-  chatId: z.string(),
-  entry: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  index: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
-  id: z.string(),
-});
-
-const caller = {
-  agentId: z.string(),
+type IndexedMessageRow = {
+  entry: number;
+  msg_index: number;
+  entry_id: string;
+  message_id: string;
+  sender_json: string;
+  timestamp: number | null;
+  body: string;
 };
 
-const tokenSchema = z.discriminatedUnion("type", [
-  z.object({
-    ...caller,
-    type: z.literal("search"),
-    query: z.string(),
-    snapshots: z.array(snapshotSchema),
-    last: keySchema,
-  }),
-  z.object({
-    ...caller,
-    type: z.literal("match"),
-    snapshot: snapshotSchema,
-    messageId: z.string(),
-  }),
-  z.object({
-    ...caller,
-    type: z.literal("read"),
-    snapshot: snapshotSchema,
-    position: positionSchema,
-    direction: z.enum(["before", "after"]),
-  }),
-]);
+type SearchMatchRow = {
+  entry: number;
+  entry_id: string;
+  message_id: string;
+  sender_json: string;
+  timestamp: number | null;
+  snippet: string;
+};
 
-type Snapshot = z.infer<typeof snapshotSchema>;
-
-type Position = z.infer<typeof positionSchema>;
-
-type MatchKey = z.infer<typeof keySchema>;
-
-type Token = z.infer<typeof tokenSchema>;
-
-type MatchToken = Extract<Token, { type: "match" }>;
-
-type ReadToken = Extract<Token, { type: "read" }>;
-
-type Direction = "before" | "after";
-
-type Row = {
-  original: TranscriptMessage;
+type PreparedMessage = {
   entry: number;
   index: number;
-  body: string | null;
-  toolActivity: boolean;
+  entryId: string;
+  messageId: string;
+  role: string;
+  senderJson: string;
+  timestamp: number | null;
+  body: string;
 };
 
-type Candidate = { snapshot: Snapshot; row: Row; key: MatchKey };
+const senderSchema = z.object({
+  role: z.string(),
+  name: z.string(),
+  agentId: z.string().optional(),
+  origin: z.custom<MessageOrigin>().optional(),
+});
 
-type Window = {
-  messages: Array<HistoryReadMessage>;
-  start: Position;
-  finish: Position;
-};
+function parseSender(raw: string): HistorySender {
+  const parsed = senderSchema.parse(JSON.parse(raw));
+  const result: HistorySender = { role: parsed.role, name: parsed.name };
 
-function ordinal(a: string, b: string): number {
-  if (a < b) {
-    return -1;
+  if (parsed.agentId !== undefined) {
+    result.agentId = parsed.agentId;
   }
 
-  return a > b ? 1 : 0;
+  if (parsed.origin !== undefined) {
+    result.origin = parsed.origin;
+  }
+
+  return result;
 }
 
-function entryNumber(chat: HistoryChat, entryId: string): number {
-  const entry = parseEntryId(entryId, chat.id);
+function entryNumber(chatId: string, entryId: string): number {
+  const entry = parseEntryId(entryId, chatId);
 
   if (entry === "foreign" || entry === "malformed") {
     throw new Error("History source returned an invalid entry identifier");
@@ -191,14 +169,7 @@ function messageIndex(entryId: string, messageId: string): number {
   return index;
 }
 
-function toolActivityOf(
-  chat: HistoryChat,
-  message: TranscriptMessage,
-): boolean {
-  if (chat.kind !== "bot") {
-    return false;
-  }
-
+function toolActivityOf(message: TranscriptMessage): boolean {
   if (message.role === "toolResult") {
     return true;
   }
@@ -214,45 +185,26 @@ function bodyOf(message: TranscriptMessage): string | null {
   return isConversational(message) ? textOf(message) : null;
 }
 
-function rowOf(chat: HistoryChat, message: TranscriptMessage): Row {
-  const entry = entryNumber(chat, message.entryId);
-  const index = messageIndex(message.entryId, message.id);
-
-  return {
-    original: message,
-    entry,
-    index,
-    body: bodyOf(message),
-    toolActivity: toolActivityOf(chat, message),
-  };
-}
-
-function timestamp(message: TranscriptMessage): number | null {
+function timestampOf(message: TranscriptMessage): number | null {
   return message.timestamp !== undefined && Number.isFinite(message.timestamp)
     ? message.timestamp
     : null;
 }
 
-function senderName(chat: HistoryChat, message: TranscriptMessage): string {
+function senderOf(
+  chat: HistoryChat,
+  message: TranscriptMessage,
+): HistorySender {
   const origin = message.origin;
-
-  return (
+  const name =
     origin?.name ||
-    (message.role === "user" ? "Owner" : origin?.agentId || chat.name)
-  );
-}
+    (message.role === "user" ? "Owner" : origin?.agentId || chat.name);
 
-function sender(chat: HistoryChat, message: TranscriptMessage): HistorySender {
-  const origin = message.origin;
-
-  const result: HistorySender = {
-    role: message.role,
-    name: senderName(chat, message),
-  };
+  const result: HistorySender = { role: message.role, name };
 
   if (origin?.agentId) {
     result.agentId = origin.agentId;
-  } else if (chat.kind === "bot" && message.role === "assistant") {
+  } else if (message.role === "assistant") {
     result.agentId = chat.id;
   }
 
@@ -263,821 +215,567 @@ function sender(chat: HistoryChat, message: TranscriptMessage): HistorySender {
   return result;
 }
 
-function keyOf(chat: HistoryChat, row: Row): MatchKey {
-  return {
-    timestamp: timestamp(row.original),
-    chatId: chat.id,
-    entry: row.entry,
-    index: row.index,
-    id: row.original.id,
-  };
-}
-
-function compareTimestamps(a: MatchKey, b: MatchKey): number {
-  if (a.timestamp === b.timestamp) {
-    return 0;
+function parseTimestampBound(
+  value: string | number | undefined,
+  label: string,
+): number | null {
+  if (value === undefined) {
+    return null;
   }
 
-  if (a.timestamp === null) {
-    return 1;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      throw new Error(`Invalid ${label} timestamp`);
+    }
+
+    return Math.trunc(value);
   }
 
-  if (b.timestamp === null) {
-    return -1;
+  const parsed = Date.parse(value);
+
+  if (Number.isNaN(parsed)) {
+    throw new Error(`Invalid ${label} timestamp`);
   }
 
-  return b.timestamp - a.timestamp;
+  return parsed;
 }
 
-function compareKeys(a: MatchKey, b: MatchKey): number {
-  return (
-    compareTimestamps(a, b) ||
-    ordinal(a.chatId, b.chatId) ||
-    b.entry - a.entry ||
-    b.index - a.index ||
-    ordinal(a.id, b.id)
-  );
-}
-
-function excerpt(body: string, query: string) {
-  const match = body.toLowerCase().indexOf(query.toLowerCase());
-  const points = Array.from(body);
-  let offset = 0;
-  let lowered = 0;
-
-  while (offset < points.length && lowered < match) {
-    lowered += (points[offset] ?? "").toLowerCase().length;
-    offset += 1;
+function clampInt(
+  value: number | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+  label: string,
+): number {
+  if (value === undefined) {
+    return fallback;
   }
 
-  const start = Math.max(0, offset - (lowered > match ? 1 : 0));
-
-  return {
-    excerpt: points.slice(start, start + EXCERPT_POINTS).join(""),
-    truncated: start > 0 || start + EXCERPT_POINTS < points.length,
-  };
-}
-
-function messagePart(
-  chat: HistoryChat,
-  row: Row,
-  points: Array<string>,
-  start: number,
-  finish: number,
-): HistoryReadMessage {
-  return {
-    messageId: row.original.id,
-    entryId: row.original.entryId,
-    sender: sender(chat, row.original),
-    timestamp: timestamp(row.original),
-    text: points.slice(start, finish).join(""),
-    truncated: start > 0 || finish < points.length,
-    offset: start,
-    totalCodePoints: points.length,
-  };
-}
-
-const MISSING_MESSAGE =
-  "History message is no longer available; start a new search";
-
-function rowAt(rows: Array<Row>, index: number): Row {
-  const row = rows[index];
-
-  if (!row) {
-    throw new Error(MISSING_MESSAGE);
+  if (!Number.isInteger(value) || value < min) {
+    throw new Error(`${label} must be an integer >= ${min}`);
   }
 
-  return row;
+  return Math.min(value, max);
 }
 
-function positionIndex(rows: Array<Row>, position: Position): number {
-  const index = rows.findIndex((row) => row.original.id === position.messageId);
-  const row = rows[index];
-
-  if (!row || position.offset > Array.from(row.body ?? "").length) {
-    throw new Error(MISSING_MESSAGE);
+function validEntryBound(
+  value: number | undefined,
+  label: string,
+): number | null {
+  if (value === undefined) {
+    return null;
   }
 
-  return index;
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error(`${label} must be a positive integer`);
+  }
+
+  return value;
 }
 
-function validQuery(query: string | undefined): string {
-  if (
-    query === undefined ||
-    !query.trim() ||
-    Array.from(query).length > MAX_QUERY_POINTS
-  ) {
+function quoteFtsTerm(term: string): string {
+  return `"${term.replaceAll('"', '""')}"`;
+}
+
+export function buildFtsQuery(raw: string): string {
+  const trimmed = raw.trim();
+
+  if (!trimmed || trimmed.length > MAX_QUERY_CHARS) {
     throw new Error(
-      `History query must contain non-whitespace text and at most ${MAX_QUERY_POINTS} Unicode code points`,
+      `History query must contain non-whitespace text and at most ${MAX_QUERY_CHARS} characters`,
     );
   }
 
-  return query;
-}
+  const tokens: Array<{ kind: "term" | "or"; value: string }> = [];
+  const pattern = /"([^"]+)"|(\S+)/g;
 
-function pageCutoff(chat: HistoryChat, page: TranscriptPage): number {
-  let cutoff =
-    page.oldestEntryId === null ? 0 : entryNumber(chat, page.oldestEntryId);
+  for (const match of trimmed.matchAll(pattern)) {
+    const phrase = match[1];
+    const word = match[2];
 
-  for (const message of page.messages) {
-    cutoff = Math.max(cutoff, entryNumber(chat, message.entryId));
+    if (phrase !== undefined) {
+      const cleaned = phrase.trim();
+
+      if (cleaned) {
+        tokens.push({ kind: "term", value: quoteFtsTerm(cleaned) });
+      }
+    } else if (word === "OR") {
+      tokens.push({ kind: "or", value: "OR" });
+    } else if (word !== undefined) {
+      tokens.push({ kind: "term", value: quoteFtsTerm(word) });
+    }
   }
 
-  if (page.hasMore && page.oldestEntryId === null) {
-    throw new Error("History source did not provide a complete page cursor");
+  const parts: Array<string> = [];
+
+  for (const [i, token] of tokens.entries()) {
+    if (token.kind === "or") {
+      const hasPrev = parts.length > 0 && parts.at(-1) !== "OR";
+      const hasNext = tokens.slice(i + 1).some((next) => next.kind === "term");
+
+      if (hasPrev && hasNext) {
+        parts.push("OR");
+      }
+    } else {
+      parts.push(token.value);
+    }
   }
 
-  return cutoff;
+  return parts.length > 0 ? parts.join(" ") : quoteFtsTerm(trimmed);
 }
 
-function isAvailable(
-  available: Array<HistoryChat>,
-  chat: HistoryChat,
-): boolean {
-  return available.some(
-    (candidate) => candidate.id === chat.id && candidate.kind === chat.kind,
-  );
+function createIndexDb(): Database {
+  const db = new Database(":memory:");
+
+  db.exec(`
+    CREATE TABLE messages (
+      rowid INTEGER PRIMARY KEY,
+      agent_id TEXT NOT NULL,
+      entry INTEGER NOT NULL,
+      msg_index INTEGER NOT NULL,
+      entry_id TEXT NOT NULL,
+      message_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      sender_json TEXT NOT NULL,
+      timestamp INTEGER,
+      body TEXT NOT NULL,
+      UNIQUE(agent_id, entry, msg_index)
+    );
+    CREATE INDEX idx_messages_agent_entry ON messages(agent_id, entry, msg_index);
+    CREATE INDEX idx_messages_agent_ts ON messages(agent_id, timestamp);
+
+    CREATE TABLE tool_entries (
+      agent_id TEXT NOT NULL,
+      entry INTEGER NOT NULL,
+      PRIMARY KEY(agent_id, entry)
+    );
+
+    CREATE VIRTUAL TABLE messages_fts USING fts5(
+      body,
+      content="messages",
+      content_rowid="rowid",
+      tokenize="porter unicode61"
+    );
+
+    CREATE TRIGGER messages_ai AFTER INSERT ON messages BEGIN
+      INSERT INTO messages_fts(rowid, body) VALUES (new.rowid, new.body);
+    END;
+  `);
+
+  return db;
 }
 
-function matchesIn(
-  snapshot: Snapshot,
-  rows: Array<Row>,
-  query: string,
-  last: MatchKey | undefined,
-): Array<Candidate> {
-  const lowered = query.toLowerCase();
-  const candidates: Array<Candidate> = [];
+function applyCharacterBudget(
+  rows: Array<IndexedMessageRow>,
+): Array<HistoryReadMessage> {
+  let remaining = WINDOW_CHARACTERS;
+  const result: Array<HistoryReadMessage> = [];
 
   for (const row of rows) {
-    if (!row.body || !row.body.toLowerCase().includes(lowered)) {
-      continue;
+    if (remaining <= 0) {
+      break;
     }
 
-    const key = keyOf(snapshot.chat, row);
-
-    if (!last || compareKeys(key, last) > 0) {
-      candidates.push({ snapshot, row, key });
-    }
-  }
-
-  return candidates;
-}
-
-function invalidDirection(direction: Direction | undefined): boolean {
-  return (
-    direction !== undefined && direction !== "before" && direction !== "after"
-  );
-}
-
-function readRequest(args: {
-  match?: string;
-  cursor?: string;
-  direction?: Direction;
-}) {
-  if ((args.match === undefined) === (args.cursor === undefined)) {
-    throw new Error("Provide exactly one history match or read cursor");
-  }
-
-  if (invalidDirection(args.direction)) {
-    throw new Error("Invalid history read direction");
-  }
-
-  return {
-    token: args.match ?? args.cursor ?? "",
-    match: args.match,
-    cursor: args.cursor,
-  };
-}
-
-function narrowToken(
-  token: Token,
-  request: { match: string | undefined; cursor: string | undefined },
-): MatchToken | ReadToken {
-  if (token.type === "search") {
-    throw new Error("Expected a history match or read cursor");
-  }
-
-  if (request.match !== undefined && token.type !== "match") {
-    throw new Error("Expected a history match or read cursor");
-  }
-
-  if (request.cursor !== undefined && token.type !== "read") {
-    throw new Error("Expected a history match or read cursor");
-  }
-
-  return token;
-}
-
-function pageCursor(chat: HistoryChat, page: TranscriptPage): number | null {
-  return page.oldestEntryId === null
-    ? null
-    : entryNumber(chat, page.oldestEntryId);
-}
-
-function addPageRows(
-  chat: HistoryChat,
-  page: TranscriptPage,
-  cutoff: number,
-  seen: Set<string>,
-  rows: Array<Row>,
-): void {
-  const pageRows = page.messages.map((message) => rowOf(chat, message));
-
-  for (const row of pageRows) {
-    if (row.entry > cutoff) {
-      continue;
-    }
-
-    if (seen.has(row.original.id)) {
-      throw new Error("History source returned overlapping pages");
-    }
-
-    seen.add(row.original.id);
-    rows.push(row);
-  }
-}
-
-function nextCursor(
-  chat: HistoryChat,
-  before: string | undefined,
-  oldest: number | null,
-  oldestEntryId: string | null,
-): string | undefined {
-  if (
-    oldest === null ||
-    (before !== undefined && oldest >= entryNumber(chat, before))
-  ) {
-    throw new Error("History source did not provide a complete page cursor");
-  }
-
-  return oldestEntryId ?? undefined;
-}
-
-function walkRows(
-  rows: Array<Row>,
-  position: Position,
-  step: 1 | -1,
-  visit: (row: Row, points: Array<string>, offset: number) => boolean,
-) {
-  let index = positionIndex(rows, position);
-  let offset = position.offset;
-
-  while (index >= 0 && index < rows.length) {
-    const row = rows[index];
-
-    if (!row || !visit(row, Array.from(row.body ?? ""), offset)) {
-      return;
-    }
-
-    index += step;
-    offset =
-      step === 1 || index < 0 ? 0 : Array.from(rows[index]?.body ?? "").length;
-  }
-}
-
-function windowAfter(
-  chat: HistoryChat,
-  rows: Array<Row>,
-  position: Position,
-  count: number,
-  budget: number,
-): Window {
-  let boundary = position;
-  const messages: Array<HistoryReadMessage> = [];
-
-  walkRows(rows, position, 1, (row, points, offset) => {
-    if (messages.length >= count || budget <= 0) {
-      return false;
-    }
-
-    if (offset >= points.length) {
-      return true;
-    }
-
-    const finish = Math.min(points.length, offset + budget);
-
-    messages.push(messagePart(chat, row, points, offset, finish));
-    budget -= finish - offset;
-    boundary = { messageId: row.original.id, offset: finish };
-
-    return finish === points.length;
-  });
-
-  return { messages, start: position, finish: boundary };
-}
-
-function windowBefore(
-  chat: HistoryChat,
-  rows: Array<Row>,
-  position: Position,
-  count: number,
-  budget: number,
-): Window {
-  let boundary = position;
-  const messages: Array<HistoryReadMessage> = [];
-
-  walkRows(rows, position, -1, (row, points, offset) => {
-    if (messages.length >= count || budget <= 0) {
-      return false;
-    }
-
-    if (offset <= 0) {
-      return true;
-    }
-
-    const start = Math.max(0, offset - budget);
-
-    messages.unshift(messagePart(chat, row, points, start, offset));
-    budget -= offset - start;
-    boundary = { messageId: row.original.id, offset: start };
-
-    return start === 0;
-  });
-
-  return { messages, start: boundary, finish: position };
-}
-
-function windowFrom(
-  chat: HistoryChat,
-  rows: Array<Row>,
-  position: Position,
-  direction: Direction,
-  count: number,
-  budget: number,
-): Window {
-  return direction === "after"
-    ? windowAfter(chat, rows, position, count, budget)
-    : windowBefore(chat, rows, position, count, budget);
-}
-
-function readWindow(
-  chat: HistoryChat,
-  rows: Array<Row>,
-  token: ReadToken,
-  direction: Direction | undefined,
-): Window {
-  return windowFrom(
-    chat,
-    rows,
-    token.position,
-    direction ?? token.direction,
-    WINDOW_MESSAGES,
-    WINDOW_CHARACTERS,
-  );
-}
-
-function aroundWindow(
-  chat: HistoryChat,
-  rows: Array<Row>,
-  position: Position,
-): Window {
-  const older = windowFrom(
-    chat,
-    rows,
-    position,
-    "before",
-    OLDER_MESSAGES,
-    OLDER_CHARACTERS,
-  );
-
-  const used = older.messages.reduce(
-    (sum, message) => sum + Array.from(message.text).length,
-    0,
-  );
-
-  const newer = windowFrom(
-    chat,
-    rows,
-    position,
-    "after",
-    WINDOW_MESSAGES - older.messages.length,
-    WINDOW_CHARACTERS - used,
-  );
-
-  return {
-    messages: [...older.messages, ...newer.messages],
-    start: older.start,
-    finish: newer.finish,
-  };
-}
-
-function matchWindow(
-  chat: HistoryChat,
-  rows: Array<Row>,
-  messageId: string,
-  direction: Direction | undefined,
-): Window {
-  const anchor = rows.find((row) => row.original.id === messageId);
-
-  if (!anchor) {
-    throw new Error(
-      "History message is no longer available; start a new search",
-    );
-  }
-
-  const position: Position = { messageId, offset: 0 };
-
-  if (direction === undefined) {
-    return aroundWindow(chat, rows, position);
-  }
-
-  if (direction === "after") {
-    position.offset = Array.from(anchor.body ?? "").length;
-  }
-
-  return windowFrom(
-    chat,
-    rows,
-    position,
-    direction,
-    WINDOW_MESSAGES,
-    WINDOW_CHARACTERS,
-  );
-}
-
-function atBeginning(index: number, position: Position): boolean {
-  return index === 0 && position.offset === 0;
-}
-
-function atEnd(rows: Array<Row>, index: number, position: Position): boolean {
-  return (
-    index === rows.length - 1 &&
-    position.offset === Array.from(rows[index]?.body ?? "").length
-  );
-}
-
-function withinWindow(
-  row: Row,
-  first: Row,
-  final: Row,
-  beginning: boolean,
-  end: boolean,
-): boolean {
-  const afterStart =
-    beginning ||
-    row.entry > first.entry ||
-    (row.entry === first.entry && row.index >= first.index);
-
-  const beforeEnd =
-    end ||
-    row.entry < final.entry ||
-    (row.entry === final.entry && row.index <= final.index);
-
-  return afterStart && beforeEnd;
-}
-
-function omitsToolActivity(
-  chat: HistoryChat,
-  rows: Array<Row>,
-  first: Row,
-  final: Row,
-  beginning: boolean,
-  end: boolean,
-): boolean {
-  return (
-    chat.kind === "bot" &&
-    rows.some(
-      (row) =>
-        row.toolActivity && withinWindow(row, first, final, beginning, end),
-    )
-  );
-}
-
-export class HistorySearch {
-  private readonly key = randomBytes(32);
-
-  constructor(private readonly source: HistorySource) {}
-
-  private token(payload: Token): string {
-    const nonce = randomBytes(12);
-    const cipher = createCipheriv("aes-256-gcm", this.key, nonce);
-
-    const encrypted = Buffer.concat([
-      cipher.update(JSON.stringify(payload), "utf8"),
-      cipher.final(),
-    ]);
-
-    return `hs1.${Buffer.concat([nonce, cipher.getAuthTag(), encrypted]).toString("base64url")}`;
-  }
-
-  private open(context: HistoryContext, token: string): Token {
-    try {
-      if (!/^hs1\.[A-Za-z0-9_-]+$/.test(token)) {
-        throw new Error();
-      }
-      const bytes = Buffer.from(token.slice(4), "base64url");
-
-      if (bytes.length < 29) {
-        throw new Error();
-      }
-
-      const decipher = createDecipheriv(
-        "aes-256-gcm",
-        this.key,
-        bytes.subarray(0, 12),
-      );
-
-      decipher.setAuthTag(bytes.subarray(12, 28));
-
-      const plaintext = Buffer.concat([
-        decipher.update(bytes.subarray(28)),
-        decipher.final(),
-      ]).toString("utf8");
-
-      const payload = tokenSchema.parse(JSON.parse(plaintext));
-
-      if (payload.agentId !== context.agentId) {
-        throw new Error();
-      }
-
-      return payload;
-    } catch {
-      throw new Error("Invalid or expired history token; start a new search");
-    }
-  }
-
-  private async chats(context: HistoryContext): Promise<Array<HistoryChat>> {
-    const available = await this.source.chats(context);
-    const seen = new Set<string>();
-
-    return available.filter((chat) => {
-      if (seen.has(chat.id)) {
-        throw new Error("History source returned duplicate chats");
-      }
-      seen.add(chat.id);
-
-      return chat.id === context.agentId;
+    const truncated = row.body.length > remaining;
+    const text = truncated ? row.body.slice(0, remaining) : row.body;
+    remaining -= text.length;
+
+    result.push({
+      entry: row.entry,
+      entryId: row.entry_id,
+      messageId: row.message_id,
+      sender: parseSender(row.sender_json),
+      timestamp: row.timestamp,
+      text,
+      truncated,
     });
   }
 
-  private async scan(
-    context: HistoryContext,
-    chat: HistoryChat,
-    cutoff: number,
-  ): Promise<{ snapshot: Snapshot; rows: Array<Row> }> {
-    const rows: Array<Row> = [];
-    const seen = new Set<string>();
+  return result;
+}
 
-    if (cutoff === 0) {
-      return { snapshot: { chat, cutoff }, rows };
+export class HistorySearch {
+  private readonly db = createIndexDb();
+  private readonly syncedThrough = new Map<string, number>();
+
+  private readonly insertMessage = this.db.query(`
+    INSERT OR IGNORE INTO messages
+      (agent_id, entry, msg_index, entry_id, message_id, role, sender_json, timestamp, body)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  private readonly insertToolEntry = this.db.query(`
+    INSERT OR IGNORE INTO tool_entries (agent_id, entry) VALUES (?, ?)
+  `);
+
+  constructor(private readonly source: HistorySource) {}
+
+  close(): void {
+    this.db.close();
+  }
+
+  private async sync(context: HistoryContext): Promise<HistoryChat> {
+    const chat = await this.source.chat(context);
+
+    if (!chat || chat.id !== context.agentId) {
+      throw new Error("History chat is unavailable or access is denied");
     }
 
-    let before =
-      cutoff < Number.MAX_SAFE_INTEGER
-        ? formatEntryId(chat.id, cutoff + 1)
-        : undefined;
+    const highWater = this.syncedThrough.get(chat.id) ?? 0;
+    const messages: Array<PreparedMessage> = [];
+    const toolEntries: Array<number> = [];
+    let maxSeen = highWater;
+    let before: string | undefined;
 
     for (;;) {
       const page = await this.source.page(context, chat, before);
-      const oldest = pageCursor(chat, page);
 
-      addPageRows(chat, page, cutoff, seen, rows);
+      for (const message of page.messages) {
+        const entry = entryNumber(chat.id, message.entryId);
+        const index = messageIndex(message.entryId, message.id);
+
+        if (entry > maxSeen) {
+          maxSeen = entry;
+        }
+
+        if (toolActivityOf(message)) {
+          toolEntries.push(entry);
+        }
+
+        const body = bodyOf(message);
+
+        if (body !== null && body.length > 0) {
+          messages.push({
+            entry,
+            index,
+            entryId: message.entryId,
+            messageId: message.id,
+            role: message.role,
+            senderJson: JSON.stringify(senderOf(chat, message)),
+            timestamp: timestampOf(message),
+            body,
+          });
+        }
+      }
 
       if (!page.hasMore) {
         break;
       }
 
-      before = nextCursor(chat, before, oldest, page.oldestEntryId);
-    }
-
-    rows.sort((a, b) => a.entry - b.entry || a.index - b.index);
-
-    return { snapshot: { chat, cutoff }, rows };
-  }
-
-  private async searchScope(
-    context: HistoryContext,
-    args: { query?: string; chatId?: string; cursor?: string },
-    available: Array<HistoryChat>,
-  ): Promise<{
-    query: string;
-    snapshots: Array<Snapshot>;
-    last: MatchKey | undefined;
-  }> {
-    return args.cursor !== undefined
-      ? this.cursorScope(context, args.cursor, args)
-      : this.freshScope(context, args, available);
-  }
-
-  private cursorScope(
-    context: HistoryContext,
-    cursor: string,
-    args: { query?: string; chatId?: string },
-  ) {
-    if (args.query !== undefined || args.chatId !== undefined) {
-      throw new Error("Use only cursor when continuing a history search");
-    }
-
-    const token = this.open(context, cursor);
-
-    if (token.type !== "search") {
-      throw new Error("Expected a history search cursor");
-    }
-
-    return { query: token.query, snapshots: token.snapshots, last: token.last };
-  }
-
-  private async freshScope(
-    context: HistoryContext,
-    args: { query?: string; chatId?: string },
-    available: Array<HistoryChat>,
-  ): Promise<{
-    query: string;
-    snapshots: Array<Snapshot>;
-    last: MatchKey | undefined;
-  }> {
-    const query = validQuery(args.query);
-
-    const chats = available.filter(
-      (chat) => args.chatId === undefined || chat.id === args.chatId,
-    );
-
-    if (args.chatId !== undefined && chats.length === 0) {
-      throw new Error("History chat is unavailable or access is denied");
-    }
-
-    return {
-      query,
-      snapshots: await this.freshSnapshots(context, chats),
-      last: undefined,
-    };
-  }
-
-  private async freshSnapshots(
-    context: HistoryContext,
-    chats: Array<HistoryChat>,
-  ): Promise<Array<Snapshot>> {
-    return Promise.all(
-      chats.map(async (chat) => ({
-        chat,
-        cutoff: pageCutoff(chat, await this.source.page(context, chat)),
-      })),
-    );
-  }
-
-  private async collectCandidates(
-    context: HistoryContext,
-    available: Array<HistoryChat>,
-    snapshots: Array<Snapshot>,
-    query: string,
-    last: MatchKey | undefined,
-  ): Promise<{ candidates: Array<Candidate>; frozen: Array<Snapshot> }> {
-    const candidates: Array<Candidate> = [];
-    const frozen: Array<Snapshot> = [];
-
-    for (const snapshot of snapshots) {
-      if (!isAvailable(available, snapshot.chat)) {
-        frozen.push(snapshot);
-        continue;
+      if (page.oldestEntryId === null) {
+        throw new Error(
+          "History source did not provide a complete page cursor",
+        );
       }
 
-      const scanned = await this.scan(context, snapshot.chat, snapshot.cutoff);
+      const oldest = entryNumber(chat.id, page.oldestEntryId);
 
-      frozen.push(scanned.snapshot);
-
-      for (const candidate of matchesIn(
-        scanned.snapshot,
-        scanned.rows,
-        query,
-        last,
-      )) {
-        candidates.push(candidate);
+      if (before !== undefined && oldest >= entryNumber(chat.id, before)) {
+        throw new Error(
+          "History source did not provide a complete page cursor",
+        );
       }
+
+      if (highWater > 0 && oldest < highWater) {
+        break;
+      }
+
+      before = formatEntryId(chat.id, oldest);
     }
 
-    return { candidates, frozen };
-  }
+    if (messages.length > 0 || toolEntries.length > 0) {
+      const commit = this.db.transaction(() => {
+        for (const row of messages) {
+          this.insertMessage.run(
+            chat.id,
+            row.entry,
+            row.index,
+            row.entryId,
+            row.messageId,
+            row.role,
+            row.senderJson,
+            row.timestamp,
+            row.body,
+          );
+        }
 
-  private matchOf(
-    context: HistoryContext,
-    { snapshot, row }: Candidate,
-    query: string,
-  ): HistorySearchMatch {
-    return {
-      match: this.token({
-        ...context,
-        type: "match",
-        snapshot,
-        messageId: row.original.id,
-      }),
-      chat: snapshot.chat,
-      messageId: row.original.id,
-      entryId: row.original.entryId,
-      sender: sender(snapshot.chat, row.original),
-      timestamp: timestamp(row.original),
-      ...excerpt(row.body ?? "", query),
-    };
-  }
+        for (const entry of toolEntries) {
+          this.insertToolEntry.run(chat.id, entry);
+        }
+      });
 
-  private readToken(
-    context: HistoryContext,
-    args: { match?: string; cursor?: string; direction?: Direction },
-  ): MatchToken | ReadToken {
-    const request = readRequest(args);
+      commit();
+    }
 
-    return narrowToken(this.open(context, request.token), request);
+    if (maxSeen > highWater) {
+      this.syncedThrough.set(chat.id, maxSeen);
+    }
+
+    return chat;
   }
 
   async search(
     context: HistoryContext,
-    args: { query?: string; chatId?: string; cursor?: string },
+    args: HistorySearchArgs,
   ): Promise<HistorySearchResult> {
-    const available = await this.chats(context);
-
-    const { query, snapshots, last } = await this.searchScope(
-      context,
-      args,
-      available,
+    const ftsQuery = buildFtsQuery(args.query);
+    const fromTs = parseTimestampBound(args.from, "from");
+    const toTs = parseTimestampBound(args.to, "to");
+    const limit = clampInt(
+      args.limit,
+      DEFAULT_SEARCH_LIMIT,
+      1,
+      MAX_SEARCH_LIMIT,
+      "limit",
+    );
+    const offset = clampInt(
+      args.offset,
+      0,
+      0,
+      Number.MAX_SAFE_INTEGER,
+      "offset",
     );
 
-    const { candidates, frozen } = await this.collectCandidates(
-      context,
-      available,
-      snapshots,
-      query,
-      last,
-    );
+    if (
+      args.sender !== undefined &&
+      args.sender !== "owner" &&
+      args.sender !== "bot"
+    ) {
+      throw new Error("sender must be 'owner' or 'bot'");
+    }
 
-    candidates.sort((a, b) => compareKeys(a.key, b.key));
-    const selected = candidates.slice(0, RESULT_MATCHES);
-    const tail = selected.at(-1);
+    const chat = await this.sync(context);
 
-    return {
-      matches: selected.map((candidate) =>
-        this.matchOf(context, candidate, query),
-      ),
-      cursor:
-        candidates.length > RESULT_MATCHES && tail
-          ? this.token({
-              ...context,
-              type: "search",
-              query,
-              snapshots: frozen,
-              last: tail.key,
-            })
-          : null,
-    };
+    const clauses = ["messages_fts MATCH ?", "m.agent_id = ?"];
+    const params: Array<string | number> = [ftsQuery, chat.id];
+
+    if (fromTs !== null) {
+      clauses.push("m.timestamp IS NOT NULL AND m.timestamp >= ?");
+      params.push(fromTs);
+    }
+
+    if (toTs !== null) {
+      clauses.push("m.timestamp IS NOT NULL AND m.timestamp <= ?");
+      params.push(toTs);
+    }
+
+    if (args.sender === "owner") {
+      clauses.push("m.role = 'user'");
+    } else if (args.sender === "bot") {
+      clauses.push("m.role = 'assistant'");
+    }
+
+    const where = clauses.join(" AND ");
+
+    try {
+      const countRow = this.db
+        .query<{ total: number }, Array<string | number>>(
+          `SELECT COUNT(*) AS total
+           FROM messages_fts
+           JOIN messages m ON m.rowid = messages_fts.rowid
+           WHERE ${where}`,
+        )
+        .get(...params);
+
+      const total = countRow?.total ?? 0;
+
+      const rows =
+        total > 0
+          ? this.db
+              .query<SearchMatchRow, Array<string | number>>(
+                `SELECT
+               m.entry,
+               m.entry_id,
+               m.message_id,
+               m.sender_json,
+               m.timestamp,
+               snippet(messages_fts, 0, '[', ']', '…', ${SNIPPET_TOKENS}) AS snippet
+             FROM messages_fts
+             JOIN messages m ON m.rowid = messages_fts.rowid
+             WHERE ${where}
+             ORDER BY bm25(messages_fts), m.entry DESC, m.msg_index DESC
+             LIMIT ? OFFSET ?`,
+              )
+              .all(...params, limit, offset)
+          : [];
+
+      const nextOffset =
+        offset + rows.length < total ? offset + rows.length : null;
+
+      return {
+        matches: rows.map((row) => ({
+          entry: row.entry,
+          entryId: row.entry_id,
+          messageId: row.message_id,
+          sender: parseSender(row.sender_json),
+          timestamp: row.timestamp,
+          snippet: row.snippet,
+        })),
+        total,
+        hasMore: nextOffset !== null,
+        nextOffset,
+      };
+    } catch {
+      return { matches: [], total: 0, hasMore: false, nextOffset: null };
+    }
   }
 
   async read(
     context: HistoryContext,
-    args: { match?: string; cursor?: string; direction?: Direction },
+    args: HistoryReadArgs = {},
   ): Promise<HistoryReadResult> {
-    const token = this.readToken(context, args);
-    const { snapshot } = token;
-    const available = await this.chats(context);
-
-    if (!isAvailable(available, snapshot.chat)) {
-      throw new Error("History chat is unavailable or access is denied");
-    }
-
-    const scanned = await this.scan(context, snapshot.chat, snapshot.cutoff);
-
-    const rows = scanned.rows.filter(
-      (row) => row.body !== null && row.body.length > 0,
+    const around = validEntryBound(args.around, "around");
+    const from = validEntryBound(args.from, "from");
+    const to = validEntryBound(args.to, "to");
+    const limit = clampInt(
+      args.limit,
+      DEFAULT_READ_LIMIT,
+      1,
+      MAX_READ_LIMIT,
+      "limit",
     );
 
-    const window =
-      token.type === "read"
-        ? readWindow(snapshot.chat, rows, token, args.direction)
-        : matchWindow(snapshot.chat, rows, token.messageId, args.direction);
+    if (around !== null && (from !== null || to !== null)) {
+      throw new Error("Provide either around or from/to, not both");
+    }
 
-    const startIndex = positionIndex(rows, window.start);
-    const finishIndex = positionIndex(rows, window.finish);
-    const beginning = atBeginning(startIndex, window.start);
-    const end = atEnd(rows, finishIndex, window.finish);
+    if (from !== null && to !== null && from > to) {
+      throw new Error("from must be less than or equal to to");
+    }
+
+    const chat = await this.sync(context);
+    let rows: Array<IndexedMessageRow>;
+
+    if (around !== null) {
+      const beforeLimit = Math.floor(limit / 2);
+
+      const older = this.db
+        .query<IndexedMessageRow, [string, number, number]>(
+          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+           FROM messages
+           WHERE agent_id = ? AND entry < ?
+           ORDER BY entry DESC, msg_index DESC
+           LIMIT ?`,
+        )
+        .all(chat.id, around, beforeLimit)
+        .reverse();
+
+      const afterLimit = limit - older.length;
+
+      const newer = this.db
+        .query<IndexedMessageRow, [string, number, number]>(
+          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+           FROM messages
+           WHERE agent_id = ? AND entry >= ?
+           ORDER BY entry ASC, msg_index ASC
+           LIMIT ?`,
+        )
+        .all(chat.id, around, afterLimit);
+
+      rows = [...older, ...newer];
+    } else if (from !== null && to !== null) {
+      rows = this.db
+        .query<IndexedMessageRow, [string, number, number, number]>(
+          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+           FROM messages
+           WHERE agent_id = ? AND entry >= ? AND entry <= ?
+           ORDER BY entry ASC, msg_index ASC
+           LIMIT ?`,
+        )
+        .all(chat.id, from, to, limit);
+    } else if (from !== null) {
+      rows = this.db
+        .query<IndexedMessageRow, [string, number, number]>(
+          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+           FROM messages
+           WHERE agent_id = ? AND entry >= ?
+           ORDER BY entry ASC, msg_index ASC
+           LIMIT ?`,
+        )
+        .all(chat.id, from, limit);
+    } else if (to !== null) {
+      rows = this.db
+        .query<IndexedMessageRow, [string, number, number]>(
+          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+           FROM messages
+           WHERE agent_id = ? AND entry <= ?
+           ORDER BY entry DESC, msg_index DESC
+           LIMIT ?`,
+        )
+        .all(chat.id, to, limit)
+        .reverse();
+    } else {
+      rows = this.db
+        .query<IndexedMessageRow, [string, number]>(
+          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+           FROM messages
+           WHERE agent_id = ?
+           ORDER BY entry DESC, msg_index DESC
+           LIMIT ?`,
+        )
+        .all(chat.id, limit)
+        .reverse();
+    }
+
+    const messages = applyCharacterBudget(rows);
+    const first = rows[0];
+    const last = rows[messages.length - 1];
+
+    if (!first || !last) {
+      const hasAnyTool =
+        this.db
+          .query<{ found: number }, [string]>(
+            `SELECT 1 AS found FROM tool_entries WHERE agent_id = ? LIMIT 1`,
+          )
+          .get(chat.id) !== null;
+
+      return {
+        messages: [],
+        firstEntry: null,
+        lastEntry: null,
+        hasBefore: false,
+        hasAfter: false,
+        omittedToolActivity: hasAnyTool,
+      };
+    }
+
+    const hasBefore =
+      this.db
+        .query<{ found: number }, [string, number, number, number]>(
+          `SELECT 1 AS found FROM messages
+           WHERE agent_id = ? AND (entry < ? OR (entry = ? AND msg_index < ?))
+           LIMIT 1`,
+        )
+        .get(chat.id, first.entry, first.entry, first.msg_index) !== null;
+
+    const hasAfter =
+      this.db
+        .query<{ found: number }, [string, number, number, number]>(
+          `SELECT 1 AS found FROM messages
+           WHERE agent_id = ? AND (entry > ? OR (entry = ? AND msg_index > ?))
+           LIMIT 1`,
+        )
+        .get(chat.id, last.entry, last.entry, last.msg_index) !== null;
+
+    const toolStart = hasBefore ? first.entry : 0;
+    const toolEnd = hasAfter ? last.entry : Number.MAX_SAFE_INTEGER;
+
+    const omittedToolActivity =
+      this.db
+        .query<{ found: number }, [string, number, number]>(
+          `SELECT 1 AS found FROM tool_entries
+           WHERE agent_id = ? AND entry >= ? AND entry <= ?
+           LIMIT 1`,
+        )
+        .get(chat.id, toolStart, toolEnd) !== null;
 
     return {
-      chat: snapshot.chat,
-      messages: window.messages,
-      before: beginning
-        ? null
-        : this.token({
-            ...context,
-            type: "read",
-            snapshot,
-            position: window.start,
-            direction: "before",
-          }),
-      after: end
-        ? null
-        : this.token({
-            ...context,
-            type: "read",
-            snapshot,
-            position: window.finish,
-            direction: "after",
-          }),
-      beginning,
-      end,
-      omittedToolActivity: omitsToolActivity(
-        snapshot.chat,
-        scanned.rows,
-        rowAt(rows, startIndex),
-        rowAt(rows, finishIndex),
-        beginning,
-        end,
-      ),
+      messages,
+      firstEntry: first.entry,
+      lastEntry: last.entry,
+      hasBefore,
+      hasAfter,
+      omittedToolActivity,
     };
   }
 }

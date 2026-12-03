@@ -28,11 +28,16 @@ export function historyToolsExtension(
   const search = defineTool({
     name: HISTORY_SEARCH_TOOL_NAME,
     description:
-      "Search original owner and bot messages in your own bot chat. Search is literal and case-insensitive; use the returned match token with history_read to read surrounding messages. Pass the cursor to continue a result page.",
+      "Full-text search (FTS5, BM25-ranked) over original owner and bot messages in your own chat, including compacted history. Supports phrases in quotes, OR, optional ISO/epoch from/to date filters, and sender filter. Use a returned entry number with history_read to read surrounding messages.",
     parameters: Type.Object({
-      query: Type.Optional(Type.String()),
-      chatId: Type.Optional(Type.String({ minLength: 1 })),
-      cursor: Type.Optional(Type.String({ minLength: 1 })),
+      query: Type.String({ minLength: 1, maxLength: 500 }),
+      from: Type.Optional(Type.Union([Type.String(), Type.Number()])),
+      to: Type.Optional(Type.Union([Type.String(), Type.Number()])),
+      sender: Type.Optional(
+        Type.Union([Type.Literal("owner"), Type.Literal("bot")]),
+      ),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
+      offset: Type.Optional(Type.Integer({ minimum: 0 })),
     }),
     callers: ["model"],
     replay: "safe",
@@ -43,13 +48,12 @@ export function historyToolsExtension(
   const read = defineTool({
     name: HISTORY_READ_TOOL_NAME,
     description:
-      "Read original messages around a history_search match, or continue a read with its cursor. Use direction to continue before or after the selected messages. Access is checked again on every request.",
+      "Read original messages from your own chat by entry number. Pass `around` (an entry number from history_search) to read surrounding messages, `from`/`to` for an entry range (e.g. `to: firstEntry - 1` to page older or `from: lastEntry + 1` to page newer), or no bounds for the latest messages.",
     parameters: Type.Object({
-      match: Type.Optional(Type.String({ minLength: 1 })),
-      cursor: Type.Optional(Type.String({ minLength: 1 })),
-      direction: Type.Optional(
-        Type.Union([Type.Literal("before"), Type.Literal("after")]),
-      ),
+      around: Type.Optional(Type.Integer({ minimum: 1 })),
+      from: Type.Optional(Type.Integer({ minimum: 1 })),
+      to: Type.Optional(Type.Integer({ minimum: 1 })),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 50 })),
     }),
     callers: ["model"],
     replay: "safe",
@@ -70,10 +74,10 @@ export function historySource(
   const agentOf = (agentId: string) => Effect.runSync(agents.get(agentId));
 
   return {
-    chats: async (context) => {
+    chat: async (context) => {
       const agent = agentOf(context.agentId);
 
-      return agent ? [{ id: agent.id, kind: "bot", name: agent.name }] : [];
+      return agent ? { id: agent.id, name: agent.name } : null;
     },
 
     async page(context, chat, before) {
@@ -94,8 +98,11 @@ export function historySource(
 
 export const historyTools = Layer.effectDiscard(
   Effect.gen(function* () {
-    const history = new HistorySearch(
-      historySource(yield* BotRuntime, yield* AgentRepository),
+    const source = historySource(yield* BotRuntime, yield* AgentRepository);
+
+    const history = yield* Effect.acquireRelease(
+      Effect.sync(() => new HistorySearch(source)),
+      (engine) => Effect.sync(() => engine.close()),
     );
 
     yield* (yield* BotExtensions).register(

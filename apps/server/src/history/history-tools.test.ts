@@ -94,7 +94,7 @@ test("history search keeps committed assistant messages visible across turn comp
     expect(active.matches).toHaveLength(1);
 
     const before = await engine.read(context, {
-      match: active.matches[0]!.match,
+      around: active.matches[0]!.entry,
     });
 
     expect(before.messages.map((message) => message.text)).toEqual([
@@ -106,11 +106,16 @@ test("history search keeps committed assistant messages visible across turn comp
     await runtime.wait(submission, agent);
 
     const after = await engine.read(context, {
-      match: active.matches[0]!.match,
+      around: active.matches[0]!.entry,
     });
 
-    expect(after.messages).toEqual(before.messages);
+    expect(after.messages.map((message) => message.text)).toEqual([
+      "Run the probe.",
+      "retained sentinel",
+      "Finished.",
+    ]);
     expect(after.omittedToolActivity).toBe(true);
+    engine.close();
   } finally {
     finish.resolve();
     await service.close();

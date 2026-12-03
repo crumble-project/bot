@@ -63,8 +63,8 @@ Source files named below live in feature folders under `apps/server/src/`, such 
 
 `HistorySearch` (`history-search.ts`, `history-tools.ts`) provides `history_search` and `history_read` model tools over retained transcripts (including compacted messages):
 
-- Bots can search only their own bot chat.
-- Uses case-insensitive literal substring matching over authored message bodies, newest-first, with an encrypted continuation token that fixes the search cutoff while rechecking current access on every page and surrounding read.
+- Bots can search only their own bot chat, with access rechecked on every call.
+- Incrementally indexes authored messages into a per-process SQLite FTS5 index (`porter unicode61`, BM25-ranked snippets) with optional date-range, sender, and offset parameters, and reads surrounding context by plain entry number (`around`, `from`, `to`).
 
 ## Learned skills
 
