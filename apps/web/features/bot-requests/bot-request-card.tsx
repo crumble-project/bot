@@ -33,7 +33,7 @@ import type { BotRequest } from "./api";
 const botRequestOf = (message: Message): BotRequest | null =>
   toolDetailsOf(message, botRequestDetails, REQUEST_BOT_TOOL_NAME);
 
-function BotRequestCard({
+export function BotRequestCard({
   request,
   botId,
 }: {

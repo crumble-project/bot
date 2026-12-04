@@ -140,14 +140,14 @@ function CallRequestSummary({ request }: { request: CallRequest }) {
   );
 }
 
-function CallRequestPending({
+export function CallRequestPending({
   request,
   botId,
   cardRef,
 }: {
   request: CallRequest;
   botId: string;
-  cardRef: Ref<HTMLDivElement>;
+  cardRef?: Ref<HTMLDivElement>;
 }) {
   const decide = useDecideCallRequest(botId, request.id);
 

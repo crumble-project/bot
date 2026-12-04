@@ -115,7 +115,7 @@ function SecretRequestHeading({
   );
 }
 
-function SecretRequestPending({
+export function SecretRequestPending({
   icon: Icon,
   request,
   botId,
@@ -131,7 +131,7 @@ function SecretRequestPending({
   pathOf: Parameters<typeof useSecretActions>[0];
   refresh: (botId: string) => Promise<void>;
   addLabel: string;
-  cardRef: Ref<HTMLDivElement>;
+  cardRef?: Ref<HTMLDivElement>;
   children: (onClose: () => void) => ReactNode;
 }) {
   const [adding, setAdding] = useState(false);

@@ -34,6 +34,7 @@ import { BotReasoning } from "@/features/bots/reasoning";
 import { BotMessage, ARRIVAL } from "@/features/chat/transcript";
 import type { CardChat } from "@/features/chat/message-card";
 import { EventMessage, ToolResultRow, shownInChat } from "./chat-cards";
+import { PendingDecisions } from "./pending-decisions";
 import { Composer } from "@/features/chat/composer";
 import { MobileSidebarTrigger } from "@/components/page";
 import { BOT_TOOL } from "@crumble/server/contract/tools";
@@ -434,6 +435,7 @@ export function Chat({ botId }: { botId: string }) {
           onOpenJob={setJob}
           onOpenCall={setCall}
         />
+        <PendingDecisions bot={bot} />
         <ChatComposer
           bot={bot}
           bots={bots.data ?? []}
