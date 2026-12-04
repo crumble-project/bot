@@ -157,7 +157,7 @@ and unread counters are unchanged.
 | `CRUMBLE_PUBLIC_URL`              | Unset              | Public `https://` address, used for sign-in and for MCP OAuth client metadata.                            |
 | `BETTER_AUTH_URL`                 | The listen address | Browser address for sign-in. `CRUMBLE_PUBLIC_URL` overrides it.                                           |
 | `CRUMBLE_MASTER_KEY`              | Unset              | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key). |
-| `CRUMBLE_SKILLS_DIR`              | `./skills`         | Directory of default skills.                                                                              |
+| `CRUMBLE_SKILLS_DIR`              | `./skills`         | Directory of default skills (reloaded live; follows symlinked folders).                                   |
 | `CRUMBLE_WORKSPACE_BACKEND`       | Microsandbox       | Set to `railway` to run workspaces on Railway. See [Set Up Workspaces](/self-hosting/workspaces).         |
 | `CRUMBLE_WORKSPACE_IMAGE`         | Unset              | Microsandbox image for workspaces. Enables coding jobs.                                                   |
 | `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset              | Microsandbox image with a desktop. Enables bot desktops.                                                  |

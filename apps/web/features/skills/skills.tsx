@@ -4,7 +4,6 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import {
   IconChevronRight,
-  IconPencil,
   IconPin,
   IconPinnedOff,
   IconServer,
@@ -17,31 +16,15 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
-import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { EditorSheet, OwnerSelectField } from "@/components/form-fields";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
 import type { Bot } from "@/features/bots/api";
-import {
-  skillsQuery,
-  botSkillPath,
-  botSkillsPath,
-  botSkillsQuery,
-  skillPath,
-} from "./api";
+import { skillsQuery, botSkillPath, botSkillsQuery, skillPath } from "./api";
 import type { ListedSkill, SkillPackage, SharedSkill } from "./api";
-import { call, send } from "@/lib/api";
-import {
-  ALL,
-  SHARED,
-  ownerItems,
-  useBotQueries,
-} from "@/features/bots/queries";
+import { send } from "@/lib/api";
+import { ALL, SHARED, useBotQueries } from "@/features/bots/queries";
 import {
   ConfirmDeleteContent,
   FilterPills,
-  NewButton,
   PageToolbar,
   RowMenu,
   Section,
@@ -52,15 +35,7 @@ import {
 } from "@/components/page";
 import { BotAvatar } from "@/components/bot-avatar";
 import { cn } from "@/lib/utils";
-import { UsedByField, assignSharedSkill, botsUsing } from "./skill-assignment";
 import { invalidateSkills } from "./skill-cache";
-
-import { BulkSkills, SelectSkills } from "./bulk-skills";
-import type { SelectableSkill } from "./bulk-skill-actions";
-import {
-  MAX_INSTRUCTIONS_CHARS,
-  MAX_SKILL_NAME_CHARS,
-} from "@crumble/server/contract/limits";
 import { allPill, botPill, sharedPill } from "@/features/bots/bot-pills";
 
 const DEFAULT = "default";
@@ -73,15 +48,6 @@ type BotSkill = SkillPackage;
 
 type SkillBot = Omit<Bot, "skills"> & { skills: Array<BotSkill> };
 
-function removePersonalSkill(botId: string, skillId: string) {
-  return send<"deleteAgentSkill">(botSkillPath(botId, skillId), "DELETE");
-}
-
-type Editing =
-  | { kind: "new" }
-  | { kind: "shared"; skill: SharedSkill }
-  | { kind: "bot"; bot: SkillBot; skill: BotSkill };
-
 function useRemoveSkills() {
   const shared = useMutation({
     mutationFn: (skill: SharedSkill) =>
@@ -91,7 +57,7 @@ function useRemoveSkills() {
 
   const botSkill = useMutation({
     mutationFn: ({ bot, skill }: { bot: SkillBot; skill: BotSkill }) =>
-      removePersonalSkill(bot.id, skill.id),
+      send<"deleteAgentSkill">(botSkillPath(bot.id, skill.id), "DELETE"),
     onSettled: invalidateSkills,
   });
 
@@ -160,22 +126,16 @@ const glimpse = (instructions: string) =>
     .find(Boolean) ?? "No instructions.";
 
 function SkillMenu({
-  onEdit,
   onDelete,
   items,
 }: {
-  onEdit: () => void;
   onDelete: () => void;
   items?: ReactNode;
 }) {
   return (
     <RowMenu>
-      <DropdownMenuItem onClick={onEdit}>
-        <IconPencil />
-        Edit
-      </DropdownMenuItem>
       {items}
-      <DropdownMenuSeparator />
+      {items && <DropdownMenuSeparator />}
       <DropdownMenuItem variant="destructive" onClick={onDelete}>
         <IconTrash />
         Delete
@@ -187,97 +147,74 @@ function SkillMenu({
 function SkillRow({
   name,
   line,
+  instructions,
+  path,
   badge,
-  onOpen,
-  expanded,
-  actions,
-  selection,
-  children,
+  usage,
+  menuItems,
+  deleteDescription,
+  onDelete,
 }: {
   name: string;
   line: string;
+  instructions: string;
+  path?: string | undefined;
   badge?: ReactNode;
-  onOpen: () => void;
-  expanded?: boolean | undefined;
-  actions?: ReactNode;
-  selection?: ReactNode;
-  children?: ReactNode;
+  usage?: ReactNode;
+  menuItems?: ReactNode;
+  deleteDescription?: string | undefined;
+  onDelete?: (() => void) | undefined;
 }) {
+  const [open, setOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
   return (
-    <div className="group/row flex flex-col transition-colors hover:bg-muted/50 has-[input:checked]:bg-accent/70">
+    <div className="group/row flex flex-col transition-colors hover:bg-muted/50">
       <div className="flex items-center gap-2.5 px-3 py-2">
-        {selection}
         <button
           type="button"
-          aria-expanded={expanded}
+          aria-expanded={open}
           className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          onClick={onOpen}
+          onClick={() => setOpen(!open)}
         >
           <span className="shrink-0 text-sm font-medium">{name}</span>
           {badge}
           <span className="truncate text-xs text-muted-foreground">{line}</span>
         </button>
-        {actions}
+        {usage}
+        {onDelete ? (
+          <>
+            <SkillMenu onDelete={() => setDeleting(true)} items={menuItems} />
+            <AlertDialog open={deleting} onOpenChange={setDeleting}>
+              <ConfirmDeleteContent
+                title={`Delete ${name}?`}
+                description={deleteDescription ?? "This cannot be undone."}
+                onConfirm={onDelete}
+              />
+            </AlertDialog>
+          </>
+        ) : (
+          <IconChevronRight
+            className={cn(
+              "size-4 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-90",
+            )}
+          />
+        )}
       </div>
-      {children && (
-        <div className="flex flex-col gap-2 px-3 pb-2.5">{children}</div>
+      {open && (
+        <div className="flex flex-col gap-2 px-3 pb-2.5">
+          <p className="text-sm whitespace-pre-wrap text-muted-foreground">
+            {instructions || "No instructions."}
+          </p>
+          {path && (
+            <span className="font-mono text-xs text-muted-foreground">
+              {path}
+            </span>
+          )}
+        </div>
       )}
     </div>
-  );
-}
-
-function EditableSkillRow({
-  name,
-  instructions,
-  badge,
-  usage,
-  menuItems,
-  deleteDescription,
-  selection,
-  onEdit,
-  onDelete,
-  children,
-}: {
-  name: string;
-  instructions: string;
-  badge?: ReactNode;
-  usage?: ReactNode;
-  menuItems?: ReactNode;
-  deleteDescription: string;
-  selection?: ReactNode;
-  onEdit: () => void;
-  onDelete: () => void;
-  children?: ReactNode;
-}) {
-  const [deleting, setDeleting] = useState(false);
-
-  return (
-    <SkillRow
-      name={name}
-      selection={selection}
-      line={glimpse(instructions)}
-      badge={badge}
-      onOpen={onEdit}
-      actions={
-        <>
-          {usage}
-          <SkillMenu
-            onEdit={onEdit}
-            onDelete={() => setDeleting(true)}
-            items={menuItems}
-          />
-          <AlertDialog open={deleting} onOpenChange={setDeleting}>
-            <ConfirmDeleteContent
-              title={`Delete ${name}?`}
-              description={deleteDescription}
-              onConfirm={onDelete}
-            />
-          </AlertDialog>
-        </>
-      }
-    >
-      {children}
-    </SkillRow>
   );
 }
 
@@ -291,51 +228,14 @@ const botSkillsEmpty = (bot: SkillBot, needle: string) => {
     : "No skills of its own yet.";
 };
 
-function BotSkillRow({
-  bot,
-  skill,
-  remove,
-  onEdit,
-}: {
-  bot: SkillBot;
-  skill: BotSkill;
-  remove: ReturnType<typeof useRemoveSkills>;
-  onEdit: (editing: Editing) => void;
-}) {
-  return (
-    <EditableSkillRow
-      selection={
-        <SelectSkills
-          ids={[skill.id]}
-          label={`Select ${skill.name} (${bot.name})`}
-        />
-      }
-      name={skill.name}
-      instructions={skill.instructions}
-      badge={skill.pinned && <Badge variant="outline">Pinned</Badge>}
-      menuItems={
-        <DropdownMenuItem onClick={() => remove.pin.mutate({ bot, skill })}>
-          {skill.pinned ? <IconPinnedOff /> : <IconPin />}
-          {skill.pinned ? "Unpin" : "Pin"}
-        </DropdownMenuItem>
-      }
-      deleteDescription={`${bot.name} loses this skill. This cannot be undone.`}
-      onEdit={() => onEdit({ kind: "bot", bot, skill })}
-      onDelete={() => remove.botSkill.mutate({ bot, skill })}
-    />
-  );
-}
-
 function BotSkillSections({
   bots,
   filter,
   remove,
-  onEdit,
 }: {
   bots: Array<SkillBot>;
   filter: SkillFilter;
   remove: ReturnType<typeof useRemoveSkills>;
-  onEdit: (editing: Editing) => void;
 }) {
   const { scope, needle } = filter;
 
@@ -353,28 +253,29 @@ function BotSkillSections({
       key={bot.id}
       title={bot.name}
       icon={<BotAvatar bot={bot} size={22} />}
-      description={`Only ${bot.name} has these.`}
-      action={
-        <SelectSkills
-          ids={bot.skills
-            .filter((skill) => matches(skill, needle))
-            .map((skill) => skill.id)}
-          label={`Select all ${bot.name} skills`}
-          place="section"
-        />
-      }
+      description={`Only ${bot.name} has these. Chat with ${bot.name} to add or update them.`}
     >
       {botSkillsEmpty(bot, needle) && (
         <SectionEmpty>{botSkillsEmpty(bot, needle)}</SectionEmpty>
       )}
       {bot.skills.map((skill) =>
         matches(skill, needle) ? (
-          <BotSkillRow
+          <SkillRow
             key={skill.id}
-            bot={bot}
-            skill={skill}
-            remove={remove}
-            onEdit={onEdit}
+            name={skill.name}
+            line={skill.description || glimpse(skill.instructions)}
+            instructions={skill.instructions}
+            badge={skill.pinned && <Badge variant="outline">Pinned</Badge>}
+            menuItems={
+              <DropdownMenuItem
+                onClick={() => remove.pin.mutate({ bot, skill })}
+              >
+                {skill.pinned ? <IconPinnedOff /> : <IconPin />}
+                {skill.pinned ? "Unpin" : "Pin"}
+              </DropdownMenuItem>
+            }
+            deleteDescription={`${bot.name} loses this skill. This cannot be undone.`}
+            onDelete={() => remove.botSkill.mutate({ bot, skill })}
           />
         ) : null,
       )}
@@ -386,37 +287,40 @@ function SharedSkillsSection({
   shared,
   bots,
   remove,
-  onEdit,
 }: {
   shared: Array<SharedSkill>;
   bots: Array<SkillBot>;
   remove: ReturnType<typeof useRemoveSkills>;
-  onEdit: (editing: Editing) => void;
 }) {
   return (
     <Section
       title="Shared"
-      action={
-        <SelectSkills
-          ids={shared.map((skill) => skill.id)}
-          label="Select all shared skills"
-          place="section"
-        />
-      }
-      description="Turn a shared skill on for the bots that should have it."
+      description="Shared skills currently enabled for your bots."
     >
       {shared.length === 0 && (
         <SectionEmpty>No shared skills yet.</SectionEmpty>
       )}
-      {shared.map((skill) => (
-        <SharedRow
-          key={skill.id}
-          skill={skill}
-          bots={bots}
-          onEdit={() => onEdit({ kind: "shared", skill })}
-          onDelete={() => remove.shared.mutate(skill)}
-        />
-      ))}
+      {shared.map((skill) => {
+        const count = bots.filter((bot) =>
+          bot.sharedSkills?.includes(skill.id),
+        ).length;
+
+        return (
+          <SkillRow
+            key={skill.id}
+            name={skill.name}
+            line={skill.description || glimpse(skill.instructions)}
+            instructions={skill.instructions}
+            usage={
+              count ? (
+                <UsedBy count={count} className="shrink-0 text-xs" />
+              ) : null
+            }
+            deleteDescription="Every bot that uses it loses it. This cannot be undone."
+            onDelete={() => remove.shared.mutate(skill)}
+          />
+        );
+      })}
     </Section>
   );
 }
@@ -425,11 +329,17 @@ function DefaultSkillsSection({ bundled }: { bundled: Array<BundledSkill> }) {
   return (
     <Section
       title="Default"
-      description="Every bot has these. They're files on the server: edit them there and restart it."
+      description="Every bot has these. They're files in CRUMBLE_SKILLS_DIR and reload live."
     >
       {bundled.length === 0 && <SectionEmpty>No default skills.</SectionEmpty>}
       {bundled.map((skill) => (
-        <BundledRow key={skill.id} skill={skill} />
+        <SkillRow
+          key={skill.id}
+          name={skill.name}
+          line={skill.description || glimpse(skill.instructions)}
+          instructions={skill.instructions}
+          path={skill.path}
+        />
       ))}
     </Section>
   );
@@ -440,14 +350,12 @@ function SkillSections({
   skills,
   filter,
   remove,
-  onEdit,
   unavailable,
 }: {
   bots: Array<SkillBot>;
   skills: Array<ListedSkill>;
   filter: SkillFilter;
   remove: ReturnType<typeof useRemoveSkills>;
-  onEdit: (editing: Editing) => void;
   unavailable: Set<string>;
 }) {
   const bundled = skills.flatMap((skill) =>
@@ -466,19 +374,13 @@ function SkillSections({
   return (
     <>
       {shows(SHARED) && (
-        <SharedSkillsSection
-          shared={shared}
-          bots={bots}
-          remove={remove}
-          onEdit={onEdit}
-        />
+        <SharedSkillsSection shared={shared} bots={bots} remove={remove} />
       )}
       {ownScope && (
         <BotSkillSections
           bots={bots.filter((bot) => !unavailable.has(bot.id))}
           filter={filter}
           remove={remove}
-          onEdit={onEdit}
         />
       )}
       {shows(DEFAULT) && <DefaultSkillsSection bundled={bundled} />}
@@ -494,7 +396,6 @@ function SkillsBody({
   skills,
   filter,
   remove,
-  onEdit,
 }: {
   bots: UseQueryResult<Array<Bot>>;
   skillBots: Array<SkillBot>;
@@ -503,7 +404,6 @@ function SkillsBody({
   skills: UseQueryResult<Array<ListedSkill>>;
   filter: SkillFilter;
   remove: ReturnType<typeof useRemoveSkills>;
-  onEdit: (editing: Editing) => void;
 }) {
   if (skills.isPending || bots.isPending || botSkillsPending) {
     return <Skeleton className="h-40" />;
@@ -533,7 +433,6 @@ function SkillsBody({
         )}
         filter={filter}
         remove={remove}
-        onEdit={onEdit}
         unavailable={new Set(botSkillErrors.map(({ bot }) => bot.id))}
       />
     </>
@@ -560,378 +459,48 @@ function usePersonalSkills() {
 const firstError = (remove: ReturnType<typeof useRemoveSkills>) =>
   remove.shared.error ?? remove.botSkill.error ?? remove.pin.error;
 
-function selectionCatalog(
-  skills: Array<ListedSkill>,
-  bots: Array<SkillBot>,
-): Array<SelectableSkill> {
-  return [
-    ...skills.flatMap((skill) =>
-      skill.source === "shared"
-        ? [
-            {
-              id: skill.id,
-              name: skill.name,
-              instructions: skill.instructions,
-              botId: null,
-              ownerName: "Shared",
-            },
-          ]
-        : [],
-    ),
-    ...bots.flatMap((bot) =>
-      bot.skills.map((skill) => ({
-        id: skill.id,
-        name: skill.name,
-        instructions: skill.instructions,
-        botId: bot.id,
-        ownerName: bot.name,
-      })),
-    ),
-  ];
-}
-
-function useSkillsPage() {
+export function SkillsPage() {
   const { bots, refreshing, skillBots, botSkillsPending, botSkillErrors } =
     usePersonalSkills();
 
   const skills = useQuery(skillsQuery);
-
   const unavailable = new Set(botSkillErrors.map(({ bot }) => bot.id));
-  const [editing, setEditing] = useState<Editing | null>(null);
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState(ALL);
   const remove = useRemoveSkills();
   const failure = firstError(remove);
-
-  const selectable = selectionCatalog(skills.data ?? [], skillBots);
   const needle = search.trim().toLowerCase();
-
-  const visibleIds = selectable
-    .filter(
-      (skill) =>
-        (scope === ALL || scope === (skill.botId ?? SHARED)) &&
-        matches(skill, needle),
-    )
-    .map((skill) => skill.id);
-
-  return {
-    bots,
-    refreshing,
-    skillBots,
-    botSkillsPending,
-    botSkillErrors,
-    skills,
-    unavailable,
-    editing,
-    setEditing,
-    search,
-    setSearch,
-    scope,
-    setScope,
-    remove,
-    failure,
-    selectable,
-    needle,
-    visibleIds,
-  };
-}
-
-function SkillsToolbar({
-  page: {
-    skillBots,
-    skills,
-    unavailable,
-    setEditing,
-    search,
-    setSearch,
-    scope,
-    setScope,
-  },
-}: {
-  page: ReturnType<typeof useSkillsPage>;
-}) {
-  return (
-    <div className="flex flex-col gap-3">
-      <PageToolbar
-        search={search}
-        searchLabel="Search skills"
-        onSearch={setSearch}
-      >
-        <NewButton
-          label="New skill"
-          onClick={() => setEditing({ kind: "new" })}
-        />
-      </PageToolbar>
-      <SkillPills
-        bots={skillBots}
-        skills={skills.data ?? []}
-        scope={scope}
-        onScope={setScope}
-        unavailable={unavailable}
-      />
-    </div>
-  );
-}
-
-export function SkillsPage() {
-  const page = useSkillsPage();
-  const { skillBots, editing, failure } = page;
 
   return (
     <Page
       title="Skills"
-      refreshing={page.refreshing || page.skills.isFetching}
+      refreshing={refreshing || skills.isFetching}
       onRefresh={() => void invalidateSkills()}
     >
-      <SkillsToolbar page={page} />
-      {failure && <ErrorAlert>{failure.message}</ErrorAlert>}
-      <BulkSkills
-        bots={skillBots}
-        skills={page.selectable}
-        visibleIds={page.visibleIds}
-      >
-        <SkillsBody
-          bots={page.bots}
-          skillBots={skillBots}
-          botSkillsPending={page.botSkillsPending}
-          botSkillErrors={page.botSkillErrors}
-          skills={page.skills}
-          filter={{ scope: page.scope, needle: page.needle }}
-          remove={page.remove}
-          onEdit={page.setEditing}
+      <div className="flex flex-col gap-3">
+        <PageToolbar
+          search={search}
+          searchLabel="Search skills"
+          onSearch={setSearch}
         />
-      </BulkSkills>
-      {editing && (
-        <SkillDialog
+        <SkillPills
           bots={skillBots}
-          editing={editing}
-          onClose={() => page.setEditing(null)}
+          skills={skills.data ?? []}
+          scope={scope}
+          onScope={setScope}
+          unavailable={unavailable}
         />
-      )}
-    </Page>
-  );
-}
-
-function BundledRow({ skill }: { skill: BundledSkill }) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <SkillRow
-      name={skill.name}
-      line={skill.description || glimpse(skill.instructions)}
-      expanded={open}
-      onOpen={() => setOpen(!open)}
-      actions={
-        <IconChevronRight
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-90",
-          )}
-        />
-      }
-    >
-      {open && (
-        <>
-          <p className="text-sm whitespace-pre-wrap text-muted-foreground">
-            {skill.instructions || "No instructions."}
-          </p>
-          <span className="font-mono text-xs text-muted-foreground">
-            {skill.path}
-          </span>
-        </>
-      )}
-    </SkillRow>
-  );
-}
-
-function SkillUsage({ bots, skillId }: { bots: Array<Bot>; skillId: string }) {
-  const count = botsUsing(bots, skillId).size;
-
-  return count ? <UsedBy count={count} className="shrink-0 text-xs" /> : null;
-}
-
-function SharedRow({
-  skill,
-  bots,
-  onEdit,
-  onDelete,
-}: {
-  skill: SharedSkill;
-  bots: Array<Bot>;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  return (
-    <EditableSkillRow
-      selection={
-        <SelectSkills
-          ids={[skill.id]}
-          label={`Select ${skill.name} (Shared)`}
-        />
-      }
-      name={skill.name}
-      instructions={skill.instructions}
-      usage={<SkillUsage bots={bots} skillId={skill.id} />}
-      deleteDescription="Every bot that uses it loses it. This cannot be undone."
-      onEdit={onEdit}
-      onDelete={onDelete}
-    />
-  );
-}
-
-function skillDraft(editing: Editing) {
-  if (editing.kind === "new") {
-    return { owner: SHARED, name: "", instructions: "" };
-  }
-
-  const skill = editing.skill;
-
-  return {
-    owner: editing.kind === "bot" ? editing.bot.id : SHARED,
-    name: skill?.name ?? "",
-    instructions: skill?.instructions ?? "",
-  };
-}
-
-async function saveSkill(
-  editing: Editing,
-  bots: Array<SkillBot>,
-  owner: string,
-  skill: { name: string; instructions: string },
-) {
-  if (editing.kind === "shared") {
-    await send<"updateSkill">(skillPath(editing.skill.id), "PATCH", skill);
-
-    return editing.skill.id;
-  }
-
-  if (editing.kind === "bot") {
-    await send<"updateAgentSkill">(
-      botSkillPath(editing.bot.id, editing.skill.id),
-      "PATCH",
-      skill,
-    );
-
-    return null;
-  }
-
-  if (owner === SHARED) {
-    return (await call("createSkill", "/v1/skills", "POST", skill)).id;
-  }
-
-  const bot = bots.find((each) => each.id === owner);
-
-  if (!bot) {
-    throw new Error("Choose a bot.");
-  }
-  await send<"createAgentSkill">(botSkillsPath(bot.id), "POST", skill);
-
-  return null;
-}
-
-function useSkillEditor(
-  bots: Array<SkillBot>,
-  editing: Editing,
-  onClose: () => void,
-) {
-  const initial = skillDraft(editing);
-  const [owner, setOwner] = useState(initial.owner);
-  const [name, setName] = useState(initial.name);
-  const [instructions, setInstructions] = useState(initial.instructions);
-
-  const [usedBy, setUsedBy] = useState(() =>
-    editing.kind === "shared"
-      ? botsUsing(bots, editing.skill.id)
-      : new Set<string>(),
-  );
-
-  const valid = Boolean(name.trim() && instructions.trim());
-
-  const save = useMutation({
-    mutationFn: async () => {
-      const sharedId = await saveSkill(editing, bots, owner, {
-        name: name.trim(),
-        instructions,
-      });
-
-      if (sharedId) {
-        await assignSharedSkill(sharedId, bots, usedBy);
-      }
-    },
-    onSuccess: async () => {
-      await invalidateSkills();
-      onClose();
-    },
-  });
-
-  return {
-    owner,
-    setOwner,
-    name,
-    setName,
-    instructions,
-    setInstructions,
-    usedBy,
-    setUsedBy,
-    valid,
-    save,
-  };
-}
-
-function SkillDialog({
-  bots,
-  editing,
-  onClose,
-}: {
-  bots: Array<SkillBot>;
-  editing: Editing;
-  onClose: () => void;
-}) {
-  const editor = useSkillEditor(bots, editing, onClose);
-  const { owner, name, instructions, usedBy, valid, save } = editor;
-
-  return (
-    <EditorSheet
-      title={editing.kind === "new" ? "New Skill" : "Edit Skill"}
-      error={save.error?.message}
-      submitLabel={editing.kind === "new" ? "Add" : "Save"}
-      submitDisabled={!valid || save.isPending}
-      onSubmit={() => valid && save.mutate()}
-      onClose={onClose}
-    >
-      <OwnerSelectField
-        label="Available to"
-        owners={ownerItems("Every bot (shared)", bots)}
-        value={owner}
-        disabled={editing.kind !== "new"}
-        onValueChange={(value) => editor.setOwner(value ?? SHARED)}
+      </div>
+      {failure && <ErrorAlert>{failure.message}</ErrorAlert>}
+      <SkillsBody
+        bots={bots}
+        skillBots={skillBots}
+        botSkillsPending={botSkillsPending}
+        botSkillErrors={botSkillErrors}
+        skills={skills}
+        filter={{ scope, needle }}
+        remove={remove}
       />
-      <Field>
-        <FieldLabel htmlFor="skill-name">Name</FieldLabel>
-        <Input
-          id="skill-name"
-          maxLength={MAX_SKILL_NAME_CHARS}
-          value={name}
-          onChange={(event) => editor.setName(event.target.value)}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="skill-instructions">Instructions</FieldLabel>
-        <Textarea
-          id="skill-instructions"
-          className="min-h-40"
-          maxLength={MAX_INSTRUCTIONS_CHARS}
-          value={instructions}
-          onChange={(event) => editor.setInstructions(event.target.value)}
-        />
-      </Field>
-      {owner === SHARED && (
-        <UsedByField
-          bots={bots}
-          selected={usedBy}
-          onChange={editor.setUsedBy}
-        />
-      )}
-    </EditorSheet>
+    </Page>
   );
 }

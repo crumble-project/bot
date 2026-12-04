@@ -17,7 +17,9 @@ export const standaloneSkills = (
 ) =>
   ManagedRuntime.make(
     BotSkills.layer.pipe(
-      Layer.provide(Layer.succeed(DefaultSkills, defaultSkills)),
+      Layer.provide(
+        Layer.succeed(DefaultSkills, DefaultSkills.fixed(defaultSkills)),
+      ),
       Layer.provide(
         Layer.succeedContext(
           store.runtime.runSync(
@@ -38,7 +40,9 @@ export const standaloneOwnerSkills = (
 ) =>
   ManagedRuntime.make(
     OwnerSkills.layer.pipe(
-      Layer.provide(Layer.succeed(DefaultSkills, defaultSkills)),
+      Layer.provide(
+        Layer.succeed(DefaultSkills, DefaultSkills.fixed(defaultSkills)),
+      ),
       Layer.provide(
         Layer.succeedContext(
           store.runtime.runSync(Effect.context<OwnerServices>()),

@@ -120,7 +120,10 @@ function testServices(
     Context.add(Scheduler, scheduler.service),
     Context.add(ScriptRuns, services.scriptRuns ?? noScriptRuns),
     Context.add(BotWorkspaces, services.workspaces),
-    Context.add(DefaultSkills, services.defaultSkills ?? []),
+    Context.add(
+      DefaultSkills,
+      DefaultSkills.fixed(services.defaultSkills ?? []),
+    ),
     Context.add(Plugins, plugins),
     Context.add(Push, testPush(services.push)),
     Context.add(

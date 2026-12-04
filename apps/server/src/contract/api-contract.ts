@@ -16,7 +16,7 @@ import {
   schedulePreviewInput,
   schedulePreviewResponse,
 } from "./schedule-preview";
-import { skillInput, skillLifecycleInput } from "./skills";
+import { skillLifecycleInput } from "./skills";
 import { MAX_ATTACHMENTS } from "../shared/attachment-rules";
 import { MAX_MESSAGE_CHARS, MAX_SECRET_CHARS } from "../shared/limits";
 import { MAX_MCP_SERVER_NAME_CHARS } from "./limits";
@@ -62,7 +62,6 @@ import {
   scheduleRunResponse,
   scriptRunResponse,
   skillPackageResponse,
-  skillResponse,
   uploadFileResponse,
   usageResponse,
 } from "./api-responses";
@@ -108,11 +107,6 @@ import {
   githubAccountResponse,
   githubAccountsResponse,
 } from "./github-apps";
-const skillAssignmentInput = z.object({
-  botId: z.uuid(),
-  assigned: z.boolean(),
-});
-
 export type BotInput = z.input<typeof agentInput>;
 
 export const jobAnswerInput = z.object({
@@ -1115,26 +1109,19 @@ export const routes = {
     path: "/v1/agents/{id}/skills",
     operationId: "listAgentSkills",
     description:
-      "The bot's own skill packages, including stale and archived ones. The agent's inline `skills` field lists the same skills by name and instructions.",
+      "The bot's own skill packages, including stale and archived ones.",
     request: { params: id },
     responses: { 200: json(z.array(skillPackageResponse)) },
-  }),
-  createAgentSkill: define({
-    method: "post",
-    path: "/v1/agents/{id}/skills",
-    operationId: "createAgentSkill",
-    request: { params: id, body: body(skillInput) },
-    responses: { 201: json(skillPackageResponse) },
   }),
   updateAgentSkill: define({
     method: "patch",
     path: "/v1/agents/{id}/skills/{skillId}",
     operationId: "updateAgentSkill",
     description:
-      "Changes a skill's content, restores an archived skill by setting state to active, or pins it so the curator never marks it stale or archives it.",
+      "Restores an archived skill by setting state to active, or pins it so bots and reviews cannot change or delete it.",
     request: {
       params: skillParams,
-      body: body(patchInput(skillInput).extend(skillLifecycleInput.shape)),
+      body: body(skillLifecycleInput),
     },
     responses: {
       200: json(z.union([skillPackageResponse, z.null()])),
@@ -1146,18 +1133,6 @@ export const routes = {
     operationId: "deleteAgentSkill",
     request: { params: skillParams },
     responses: { 204: empty },
-  }),
-  assignSkillBot: define({
-    method: "post",
-    path: "/v1/skills/{id}/assignment",
-    operationId: "assignSkillBot",
-    description:
-      "Turns a shared skill on or off for one bot. For a bot-owned skill, assignment copies the full package and records its source ID; an existing linked copy is left unchanged. Removal deletes only direct linked copies, never name matches or the source. Source deletion leaves copies and their provenance intact. Default skills cannot be assigned. Each request is independent, so clients can report partial failures and retry safely.",
-    request: {
-      params: id,
-      body: body(skillAssignmentInput),
-    },
-    responses: { 200: json(z.object({ skipped: z.boolean() })) },
   }),
   agentReviews: define({
     method: "get",
@@ -1191,31 +1166,6 @@ export const routes = {
     path: "/v1/skills",
     operationId: "listSkills",
     responses: { 200: json(z.array(listedSkillResponse)) },
-  }),
-  getSkill: define({
-    method: "get",
-    path: "/v1/skills/{id}",
-    operationId: "getSkill",
-    description:
-      "One shared skill as a full package. GET /v1/skills keeps its earlier item shapes; the full records are here and in the create and update responses.",
-    request: { params: id },
-    responses: { 200: json(skillPackageResponse) },
-  }),
-  createSkill: define({
-    method: "post",
-    path: "/v1/skills",
-    operationId: "createSkill",
-    request: { body: body(skillInput) },
-    responses: { 201: json(skillResponse) },
-  }),
-  updateSkill: define({
-    method: "patch",
-    path: "/v1/skills/{id}",
-    operationId: "updateSkill",
-    request: { params: id, body: body(patchInput(skillInput)) },
-    responses: {
-      200: json(z.union([skillResponse, z.null()])),
-    },
   }),
   deleteSkill: define({
     method: "delete",

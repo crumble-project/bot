@@ -481,13 +481,6 @@ describe("HTTP API for bots, chats, and activity", () => {
       },
     ]);
 
-    const mutation = await req(app, "/v1/skills/common:tasks%2FSKILL.md", {
-      method: "PATCH",
-      body: JSON.stringify({ name: "Nope", instructions: "Nope" }),
-    });
-
-    expect(mutation.status).toBe(405);
-
     const deletion = await req(app, "/v1/skills/common:tasks%2FSKILL.md", {
       method: "DELETE",
     });
@@ -866,15 +859,20 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       body: JSON.stringify(agentInput("Reader")),
     }).then((r: Response) => r.json());
 
-    const own = await req(app, `/v1/agents/${agent.id}/skills`, {
-      method: "POST",
-      body: JSON.stringify({ name: "Own", instructions: "x" }),
-    }).then((r: Response) => r.json());
+    const own = store.createSkill({
+      agentId: agent.id,
+      name: "Own",
+      description: "",
+      instructions: "x",
+      documents: [],
+    });
 
-    const shared = await req(app, "/v1/skills", {
-      method: "POST",
-      body: JSON.stringify({ name: "Shared", instructions: "Read me" }),
-    }).then((r: Response) => r.json());
+    const shared = store.createSkill({
+      name: "Shared",
+      description: "",
+      instructions: "Read me",
+      documents: [],
+    });
 
     store.updateAgent(agent.id, { sharedSkills: [shared.id] });
 
@@ -892,42 +890,6 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     expect(deleted.status).toBe(204);
     expect(store.getSkill(shared.id)).toBeNull();
     expect(store.getAgent(agent.id)?.sharedSkills).toEqual([]);
-    store.close();
-  });
-
-  test("installed skills are read-only", async () => {
-    const { app, store } = setup();
-
-    const installed = store.createSkill({
-      name: "Review",
-      description: "",
-      instructions: "Read it all.",
-      documents: [],
-      origin: {
-        repository: "acme/skills",
-        branch: "main",
-        path: "skills/review",
-        commit: "a".repeat(40),
-        digest: "d",
-      },
-    });
-
-    const edit = await req(app, `/v1/skills/${installed.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ instructions: "Changed" }),
-    });
-
-    expect(edit.status).toBe(405);
-    expect(store.getSkill(installed.id)?.instructions).toBe("Read it all.");
-
-    const listed = await req(app, "/v1/skills").then((r: Response) => r.json());
-
-    expect(listed).toContainEqual(
-      expect.objectContaining({
-        id: installed.id,
-        origin: expect.objectContaining({ repository: "acme/skills" }),
-      }),
-    );
     store.close();
   });
 
@@ -1031,160 +993,7 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     store.close();
   });
 
-  test("skill assignment copies by provenance, preserves edits, and never removes name matches", async () => {
-    const { app, store } = setup();
-    const a = store.createAgent(agentInput("A"));
-    const b = store.createAgent(agentInput("B"));
-
-    const input = {
-      name: "Research",
-      description: "Check sources",
-      instructions: "Read everything",
-      documents: [{ path: "references/check.md", content: "Cite sources" }],
-    };
-
-    const source = store.createSkill({ ...input, agentId: a.id, pinned: true });
-    const unrelated = store.createSkill({ ...input, agentId: b.id });
-
-    const assign = (skillId: string, botId: string, assigned: boolean) =>
-      req(app, `/v1/skills/${skillId}/assignment`, {
-        method: "POST",
-        body: JSON.stringify({ botId, assigned }),
-      });
-
-    expect(await (await assign(source.id, b.id, true)).json()).toEqual({
-      skipped: false,
-    });
-
-    const copy = store
-      .listSkills(b.id)
-      .find((skill) => skill.id !== unrelated.id)!;
-
-    expect(copy).toMatchObject({
-      ...input,
-      agentId: b.id,
-      copiedFromSkillId: source.id,
-      pinned: false,
-      createdBy: "owner",
-      state: "active",
-    });
-    expect(copy.id).not.toBe(source.id);
-    await req(app, `/v1/agents/${b.id}/skills/${copy.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({
-        name: "Edited copy",
-        instructions: "Keep my edits",
-        copiedFromSkillId: unrelated.id,
-      }),
-    });
-    expect(await (await assign(source.id, b.id, true)).json()).toEqual({
-      skipped: true,
-    });
-    expect(store.listSkills(b.id)).toHaveLength(2);
-    expect(store.getSkill(copy.id)).toMatchObject({
-      name: "Edited copy",
-      instructions: "Keep my edits",
-      copiedFromSkillId: source.id,
-    });
-    expect(await (await assign(source.id, a.id, false)).json()).toEqual({
-      skipped: true,
-    });
-    expect(store.getSkill(source.id)).not.toBeNull();
-    expect(await (await assign(source.id, b.id, false)).json()).toEqual({
-      skipped: false,
-    });
-    expect(store.getSkill(copy.id)).toBeNull();
-    expect(store.getSkill(unrelated.id)).not.toBeNull();
-    expect(await (await assign(source.id, b.id, false)).json()).toEqual({
-      skipped: true,
-    });
-
-    await assign(source.id, b.id, true);
-
-    const surviving = store
-      .listSkills(b.id)
-      .find((skill) => skill.copiedFromSkillId === source.id)!;
-
-    await req(app, `/v1/agents/${a.id}/skills/${source.id}`, {
-      method: "DELETE",
-    });
-    expect(store.getSkill(surviving.id)?.copiedFromSkillId).toBe(source.id);
-    expect((await assign(source.id, b.id, false)).status).toBe(404);
-    const replacement = store.createSkill({ ...input, agentId: a.id });
-    expect(await (await assign(replacement.id, b.id, false)).json()).toEqual({
-      skipped: true,
-    });
-    expect(store.getSkill(surviving.id)).not.toBeNull();
-    expect(
-      (await assign(replacement.id, crypto.randomUUID(), true)).status,
-    ).toBe(404);
-    store.close();
-    const reopened = new Store(dirs.at(-1)!);
-    expect(reopened.getSkill(surviving.id)?.copiedFromSkillId).toBe(source.id);
-    reopened.close();
-  });
-
-  test("shared assignment changes only the chosen skill and refuses defaults and overflow", async () => {
-    const { app, store } = setup({
-      defaultSkills: [
-        {
-          id: "default",
-          name: "Default",
-          description: "Default",
-          instructions: "x",
-          documents: [],
-          path: "/skills/default",
-        },
-      ],
-    });
-
-    const bot = store.createAgent(agentInput("Bot"));
-
-    const shared = store.createSkill({
-      name: "Shared",
-      description: "",
-      instructions: "x",
-      documents: [],
-    });
-
-    const other = store.createSkill({
-      name: "Other",
-      description: "",
-      instructions: "x",
-      documents: [],
-    });
-
-    store.updateAgent(bot.id, { sharedSkills: [other.id] });
-
-    const assign = (id: string, assigned: boolean) =>
-      req(app, `/v1/skills/${id}/assignment`, {
-        method: "POST",
-        body: JSON.stringify({ botId: bot.id, assigned }),
-      });
-
-    expect(await (await assign(shared.id, true)).json()).toEqual({
-      skipped: false,
-    });
-    expect(store.getAgent(bot.id)?.sharedSkills).toEqual(
-      [other.id, shared.id].toSorted(),
-    );
-    expect(await (await assign(shared.id, true)).json()).toEqual({
-      skipped: true,
-    });
-    expect(await (await assign(shared.id, false)).json()).toEqual({
-      skipped: false,
-    });
-    expect(store.getAgent(bot.id)?.sharedSkills).toEqual([other.id]);
-    expect((await assign("default", true)).status).toBe(405);
-    store.updateAgent(bot.id, {
-      sharedSkills: Array.from({ length: 100 }, () => crypto.randomUUID()),
-    });
-    expect((await assign(shared.id, true)).status).toBe(400);
-    expect(store.getAgent(bot.id)?.sharedSkills).toHaveLength(100);
-    store.close();
-  });
-
-  test("manages a bot's own skill packages apart from the shared library", async () => {
+  test("lists, pins, and deletes a bot's own skill packages apart from the shared library", async () => {
     const { app, store } = setup();
 
     const a = await req(app, "/v1/agents", {
@@ -1192,14 +1001,20 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       body: JSON.stringify(agentInput("A")),
     }).then((r: Response) => r.json());
 
-    await req(app, `/v1/agents/${a.id}/skills`, {
-      method: "POST",
-      body: JSON.stringify({
-        name: "Research",
-        description: "",
-        instructions: "Check sources",
-        documents: [],
-      }),
+    store.createSkill({
+      agentId: a.id,
+      name: "Research",
+      description: "",
+      instructions: "Check sources",
+      documents: [],
+    });
+
+    const writing = store.createSkill({
+      agentId: a.id,
+      name: "Writing",
+      description: "House style",
+      instructions: "Short sentences",
+      documents: [{ path: "references/tone.md", content: "Plain words" }],
     });
 
     const b = await req(app, "/v1/agents", {
@@ -1211,66 +1026,15 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       (r: Response) => r.json(),
     );
 
-    expect(own).toHaveLength(1);
-    expect(own[0]).toMatchObject({
-      agentId: a.id,
-      name: "Research",
-      instructions: "Check sources",
-      documents: [],
-      createdBy: "owner",
-      state: "active",
-    });
-
-    const created = await req(app, `/v1/agents/${a.id}/skills`, {
-      method: "POST",
-      body: JSON.stringify({
-        name: "Writing",
-        description: "House style",
-        instructions: "Short sentences",
-        documents: [{ path: "references/tone.md", content: "Plain words" }],
-      }),
-    });
-
-    expect(created.status).toBe(201);
-    const writing = await created.json();
-    expect(writing.documents).toEqual([
-      { path: "references/tone.md", content: "Plain words" },
-    ]);
-
-    const after = await req(app, `/v1/agents/${a.id}/skills`).then(
-      (r: Response) => r.json(),
-    );
-
-    expect(after.map((skill: { name: string }) => skill.name)).toEqual([
+    expect(own.map((skill: { name: string }) => skill.name)).toEqual([
       "Research",
       "Writing",
     ]);
-
-    expect(
-      (
-        await req(app, `/v1/agents/${a.id}/skills`, {
-          method: "POST",
-          body: JSON.stringify({
-            name: "Bad",
-            instructions: "x",
-            documents: [{ path: "../etc/passwd", content: "x" }],
-          }),
-        })
-      ).status,
-    ).toBe(400);
     expect(
       (
         await req(app, `/v1/agents/${b.id}/skills/${writing.id}`, {
           method: "PATCH",
-          body: JSON.stringify({ instructions: "leak" }),
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (
-        await req(app, `/v1/skills/${writing.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ instructions: "leak" }),
+          body: JSON.stringify({ pinned: true }),
         })
       ).status,
     ).toBe(404);
@@ -1280,13 +1044,14 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       ),
     ).not.toContain(writing.id);
 
-    const patched = await req(app, `/v1/agents/${a.id}/skills/${writing.id}`, {
+    const pinned = await req(app, `/v1/agents/${a.id}/skills/${writing.id}`, {
       method: "PATCH",
-      body: JSON.stringify({ instructions: "Shorter sentences" }),
+      body: JSON.stringify({ pinned: true }),
     }).then((r: Response) => r.json());
 
-    expect(patched).toMatchObject({
-      instructions: "Shorter sentences",
+    expect(pinned).toMatchObject({
+      pinned: true,
+      instructions: "Short sentences",
       description: "House style",
       documents: [{ path: "references/tone.md", content: "Plain words" }],
     });
@@ -1304,21 +1069,6 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
         )
       ).map((skill: { name: string }) => skill.name),
     ).toEqual(["Research"]);
-
-    for (let i = 0; i < 100; i++)
-      await req(app, `/v1/agents/${a.id}/skills`, {
-        method: "POST",
-        body: JSON.stringify({ name: `Skill ${i}`, instructions: "x" }),
-      });
-    expect(store.listSkills(a.id)).toHaveLength(101);
-
-    const disabled = await req(app, `/v1/agents/${a.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ enabled: false }),
-    });
-
-    expect(disabled.status).toBe(200);
-    expect(store.listSkills(a.id)).toHaveLength(101);
     store.close();
   });
 
@@ -1330,18 +1080,20 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       body: JSON.stringify(agentInput("A")),
     }).then((r: Response) => r.json());
 
-    const skill = await req(app, `/v1/agents/${agent.id}/skills`, {
-      method: "POST",
-      body: JSON.stringify({ name: "Writing", instructions: "Short" }),
-    }).then((r: Response) => r.json());
-
-    await req(app, `/v1/agents/${agent.id}/skills/${skill.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ instructions: "Shorter" }),
+    const skill = store.createSkill({
+      agentId: agent.id,
+      name: "Writing",
+      description: "",
+      instructions: "Short",
+      documents: [],
     });
-    await req(app, "/v1/skills", {
-      method: "POST",
-      body: JSON.stringify({ name: "Shared", instructions: "Shared rule" }),
+
+    store.updateSkill(skill.id, { instructions: "Shorter" });
+    store.createSkill({
+      name: "Shared",
+      description: "",
+      instructions: "Shared rule",
+      documents: [],
     });
 
     const changes = await req(app, `/v1/changes?agentId=${agent.id}`).then(

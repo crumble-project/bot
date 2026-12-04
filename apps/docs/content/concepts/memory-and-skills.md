@@ -44,37 +44,24 @@ A bot's [jobs](/concepts/workspaces#jobs) see the same skill list and load
 skills the same way, so what the bot learned from earlier jobs applies to the
 next one. Jobs don't write skills.
 
-Manage skills in **Settings** > **Skills**. To turn a shared skill on for a
-bot, open the skill and select the bot under **Used by**.
+Inspect, pin, or delete skills in **Settings** > **Skills**. To add or change
+a bot's skills, chat with the bot—skills are behavior, so the bot manages its
+own skills directly and every change is recorded in **Activity**.
 
-### Acting on Several Skills
+### Installing External Skills
 
-On the **Skills** page, hover over a skill and select its checkbox. Once one
-skill is selected, every checkbox shows, so you can select shared skills and
-bots' own skills across sections. **Select all** at the top selects only the
-current filter and search results; each section's **Select all** selects that
-section. Changing the filter keeps your selection. Default skills cannot be
-selected.
+There are two ways to add skills written outside Crumble:
 
-A bar at the bottom of the page shows how many skills are selected and what you
-can do with them:
-
-- **Delete** asks once and lists every selected skill. Deleting a source skill
-  keeps any bot-specific copies already made from it.
-- **Assign to bots** enables shared skills for the bots you choose. For a bot's
-  own skill it copies the instructions, description, and reference documents.
-  Copies are editable and remember their source by ID. Assigning again skips an
-  existing linked copy, preserving its edits—even if it was renamed. Picking the
-  source bot leaves its original unchanged.
-- **Remove from bots** disables shared skills and deletes only copies linked to
-  the selected bot-specific source, including edited copies. It never deletes
-  unrelated skills with the same name, or the source itself.
-
-If an action partly fails, successful changes remain. The results name failed
-skills and bots with the reason, and keep failed skills selected so you can
-retry. Successful and skipped skills are deselected. A copy whose source was
-deleted remains an independent editable skill; manage it directly in its bot's
-section.
+- **Drop them into `CRUMBLE_SKILLS_DIR`:** Place any folder containing a
+  `SKILL.md` (and optional `references/*.md` files) inside your configured
+  skills directory—whether by copying it, cloning a repository, or running a
+  CLI such as `npx skills add`. Crumble reloads `CRUMBLE_SKILLS_DIR` live and
+  follows symlinked skill folders, so new or updated skills appear without
+  restarting the server.
+- **Ask a bot in chat:** Give a bot a link to a `SKILL.md` or paste its
+  markdown and ask it to install the skill. The bot fetches or reads the skill
+  and saves it as one of its own skills, which you can then inspect, pin, or
+  delete on the **Skills** page.
 
 ## Learned Changes
 
@@ -90,4 +77,5 @@ page to see the diff and revert any change.
 ## Pinned Skills
 
 Pin one of a bot's own skills from its menu on the **Skills** page to keep it
-as it is. Bots and reviews can't change or delete a pinned skill. You can still edit it.
+as it is. Bots and reviews can't change or delete a pinned skill. Unpin it when
+you want the bot to update it again, or delete it from the same menu.

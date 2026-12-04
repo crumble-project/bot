@@ -5,7 +5,7 @@ import type {
   skillPackageResponse,
 } from "@crumble/server/contract/api-responses";
 import { agentPath } from "@/features/bots/api";
-import { api, call } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export type ListedSkill = z.infer<typeof listedSkillResponse>;
 
@@ -35,13 +35,3 @@ export const skillsQuery = queryOptions({
   queryKey: ["skills"],
   queryFn: ({ signal }) => api("skills", "/v1/skills", { signal }),
 });
-
-export const assignSkill = (
-  skillId: string,
-  botId: string,
-  assigned: boolean,
-) =>
-  call("assignSkillBot", `${skillPath(skillId)}/assignment`, "POST", {
-    botId,
-    assigned,
-  });

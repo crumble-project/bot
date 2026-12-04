@@ -22,10 +22,6 @@
         "rules": ["react-doctor/no-array-index-as-key"]
       },
       {
-        "files": ["features/skills/bulk-skill-actions.ts"],
-        "rules": ["react-doctor/async-await-in-loop"]
-      },
-      {
         "files": ["features/bot-desktop/desktop.tsx"],
         "rules": ["react-doctor/iframe-missing-sandbox"]
       },

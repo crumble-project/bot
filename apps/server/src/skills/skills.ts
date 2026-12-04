@@ -90,7 +90,7 @@ export class BotSkills extends Context.Service<
           );
 
           return [
-            ...defaultSkills.map((skill) => ({
+            ...(yield* defaultSkills.list).map((skill) => ({
               ...skill,
               description: skill.description ?? "",
               scope: "default" as const,
