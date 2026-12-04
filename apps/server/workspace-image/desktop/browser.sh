@@ -10,8 +10,9 @@ if [ -f "$ca" ]; then
 fi
 rm -f /workspace/.desktop/chromium/Singleton{Lock,Socket,Cookie}
 while true; do
+  rm -f /workspace/.desktop/chromium/DevToolsActivePort
   chromium --no-sandbox --test-type --no-first-run --disable-gpu --force-renderer-accessibility --hide-crash-restore-bubble \
-    --password-store=basic \
+    --password-store=basic --remote-debugging-port=0 \
     --user-data-dir=/workspace/.desktop/chromium --start-maximized about:blank
   sleep 1
 done
