@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Web chat messages appear immediately without a **Sending…** label or spinner. Failed sends still show **Not sent** and **Retry**.
+
 - Add **Soma** as a built-in model backend provider (`provider: "soma"`). It speaks Soma protocol 2, and a server on another protocol gets an error that names the side to update. Connect a Soma server per account in **Settings** > **Providers** with a server URL and bearer token (including password manager references), or fall back to `SOMA_URL` and `SOMA_TOKEN` in the server environment. Models from all Soma upstreams are discovered automatically as `<upstream>/<model>` with streaming, thinking, tool calls, SHA-256 image blob uploads, vision-model routing, server-reported costs, graceful abort, and `holdsConversation` run handling. `GET /v1/providers` now includes `baseUrl` and `requiresBaseUrl`, and `PUT /v1/providers/{provider}` accepts an optional `baseUrl` for providers that require one.
 
 - The web sidebar shows pinned bots as portraits, like the Apple clients, and every bot's avatar shows its status even when its chat isn't open: thinking, working, or an exclamation mark when it needs you or its last reply failed. A retrying bot now shows as working. **Memory** and **Theme** moved to **Settings**, **Activity** and **Settings** are icons at the top, and search is `⌘K` (an icon on phones). `GET /v1/agents` returns `status` for each bot, and `/v1/events` sends `bot-status` events.

@@ -21,7 +21,6 @@ import {
   MessageFooter,
   MessageHeader,
 } from "@/components/ui/message";
-import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { Message } from "./api";
 import { apiBlob } from "@/lib/api";
@@ -676,12 +675,6 @@ function OwnerDelivery({
 }) {
   return (
     <MessageFooter className="gap-2">
-      {delivery === "sending" && (
-        <span className="flex items-center gap-1">
-          <Spinner className="size-3" />
-          Sending…
-        </span>
-      )}
       {delivery === "failed" && (
         <span className="flex items-center gap-1 text-destructive">
           Not sent
