@@ -159,11 +159,11 @@ export async function runPdfExtraction(
     child = running;
 
     const watch = (async () => {
-      while (!frame && !reason && !closed) {
+      while (!frame && !reason && !closed && running.exitCode === null) {
         const rss = await runtime.sampleRss(running.pid, monitor.signal);
         resolveSample();
 
-        if (reason || closed) {
+        if (reason || closed || running.exitCode !== null) {
           break;
         }
 
