@@ -14,13 +14,10 @@ const anthropic: Provider = {
   provider: "anthropic",
   name: "Anthropic",
   configured: true,
-  authMethods: [],
   credentialType: "api_key",
   apiKey: { configured: true, passwordManager: null, reference: null },
   baseUrl: null,
   requiresBaseUrl: false,
-  activeLoginId: null,
-  externalAuth: null,
 };
 
 function Harness({ providers }: { providers: Array<Provider> }) {

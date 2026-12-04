@@ -1,67 +1,15 @@
 ---
-title: Connect a Model Provider
-description: Give your account access to a model with an API key, a provider account, or Soma.
+title: Connect Soma
+description: Connect your account to a Soma server so your bots can access its configured models.
 sidebar:
   order: 2
 ---
 
-A bot needs a model provider to answer, and the provider you connect decides
-which models your bots can pick. Providers belong to your account, and the
-server encrypts their keys and sign-ins with your account's key.
+Crumble connects to models through [Soma](https://github.com/crumble-project/soma) (`Soma-Protocol: 2`, the protocol of Soma releases after 0.1.3), exposing every configured upstream on your Soma server as `<upstream>/<model>` (for example, `chatgpt/gpt-6.1-sol` or `claude/claude-sonnet-5-5`).
 
-The server ignores provider API keys in its own environment, so
-`OPENAI_API_KEY` in your shell does nothing here. All provider settings are in
-the web app under **Settings** > **Providers**.
+## Connect Soma
 
-| Method           | Use it when                                             |
-| ---------------- | ------------------------------------------------------- |
-| API key          | You pay the provider per request.                       |
-| Provider account | You already pay for ChatGPT, Codex, Claude, or Copilot. |
-| Soma             | You run a Soma server to share model access centrally.  |
-
-## API Keys
-
-Click **Add key** next to the provider, paste the key, and save. To replace or
-remove the key later, open the provider's **More** menu.
-
-### Keys in a Password Manager
-
-Instead of storing the key in Crumble, you can read it from 1Password.
-[Connect the password manager](/concepts/password-managers)
-first. Then click **Add key**, or **Replace key** in the provider's **More**
-menu, select the password manager, and paste the reference.
-
-Over the API, send `reference` instead of `value` to
-`PUT /v1/providers/{provider}`:
-
-```json
-{
-  "reference": {
-    "passwordManager": "1password",
-    "reference": "op://Vault/OpenAI/key"
-  }
-}
-```
-
-Crumble reads the reference once to check it. If it can't, it keeps the
-previous key. If a model call later can't read the key, the call fails with a
-message that names the provider and the password manager's error.
-
-## Provider Accounts
-
-Some providers let you sign in with an account you already have instead of a
-key, such as ChatGPT, Codex, Claude, or GitHub Copilot. Click **Sign in** next
-to the provider, then **Start sign-in**, and follow the link or code prompt.
-
-Closed the dialog by accident? Click **Continue sign-in** to pick up where you
-left off. A sign-in stays open for 10 minutes per prompt and 30 minutes in
-total.
-
-## Soma
-
-Soma lets your bots use models served by your own Soma server (`Soma-Protocol: 2`, the protocol of Soma releases after 0.1.3), exposing every configured upstream on that server as `<upstream>/<model>` (for example, `chatgpt/gpt-6.1-sol` or `claude/claude-sonnet-5-5`).
-
-1. Find **Soma** in **Settings** > **Providers** and click **Connect**.
+1. Open **Settings** > **Providers**, find **Soma**, and select **Connect**.
 2. Enter the Soma server URL (such as `http://127.0.0.1:7662` or your Tailscale address) and bearer token (or a password manager reference).
 3. Save and pick any discovered Soma model for your bots.
 
@@ -78,4 +26,4 @@ Usage covers every bot's chat and jobs since each started. Deleting a bot
 removes its usage. Subscription-billed providers report no cost, so only their
 tokens show. Over the API, use `GET /v1/usage`.
 
-With a provider connected, [create your first bot](/getting-started/first-bot).
+With Soma connected, [create your first bot](/getting-started/first-bot).

@@ -50,8 +50,8 @@ export const agentInput = z.object({
     .max(MAX_INSTRUCTIONS_CHARS)
     .default(DEFAULT_BOT_INSTRUCTIONS),
   memory: z.string().max(MAX_MEMORY_CHARS).optional(),
-  provider: providerId.default("openai"),
-  model: modelId.default("gpt-4.1"),
+  provider: providerId.default("soma"),
+  model: modelId.default("default"),
   webSearchProvider: z.enum(WEB_SEARCH_PROVIDER_IDS).nullable().optional(),
   enabled: z.boolean().default(true),
   tools: z

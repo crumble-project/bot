@@ -17,10 +17,11 @@ import { McpServers } from "../../src/integrations/mcp-servers";
 import { MessageGateway } from "../../src/message-gateway/message-gateway";
 import { pluginProviders, Plugins } from "../../src/plugins/plugins";
 import type { CrumblePlugin } from "../../src/plugins/plugins";
-import { standaloneSignIns } from "../../src/providers/provider-auth-test-support";
 import { ProviderSignIns } from "../../src/providers/provider-auth";
 import type { ProviderSignInsAccess } from "../../src/providers/provider-auth";
-import { meliousPlugin } from "../../src/providers/melious";
+import { ProviderCredentials } from "../../src/providers/provider-credentials";
+import { hostModels } from "../../src/providers/providers";
+import { somaPlugin } from "../../src/providers/soma/plugin";
 import { Push } from "../../src/push/push";
 import { runnerOf } from "../../src/shared/runner";
 import type { Runner } from "../../src/shared/runner";
@@ -125,7 +126,21 @@ function testServices(
     Context.add(
       ProviderSignIns,
       services.providerAuth ??
-        standaloneSignIns(bots.core, pluginProviders([meliousPlugin()])),
+        (() => {
+          const credentials = Context.get(core, ProviderCredentials);
+          const models = hostModels(
+            credentials,
+            pluginProviders([somaPlugin({})]),
+          );
+
+          return {
+            models,
+            setApiKey: (providerId, key, baseUrl) =>
+              credentials.setApiKey(providerId, key, baseUrl),
+            signOut: (providerId) => credentials.delete(providerId),
+            status: (providerId) => credentials.status(providerId),
+          };
+        })(),
     ),
     Context.add(BotRequests, noBotRequests),
     Context.add(CallRequests, services.callRequests ?? noCallRequests),

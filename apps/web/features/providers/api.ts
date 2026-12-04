@@ -1,7 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { z } from "@hono/zod-openapi";
 import type {
-  loginSessionResponse,
   modelResponse,
   providerResponse,
   usageResponse,
@@ -9,8 +8,6 @@ import type {
 import { api, queryClient } from "@/lib/api";
 
 export type Model = z.infer<typeof modelResponse>;
-
-export type ProviderSignIn = z.infer<typeof loginSessionResponse>;
 
 export type Provider = z.infer<typeof providerResponse>;
 
@@ -45,16 +42,3 @@ export async function invalidateProviders() {
 
 export const providerPath = (provider: string) =>
   `/v1/providers/${encodeURIComponent(provider)}` as const;
-
-export const providerSignInPath = (id: string) =>
-  `/v1/provider-logins/${encodeURIComponent(id)}` as const;
-
-export const signInQuery = (id: string) =>
-  queryOptions({
-    queryKey: ["provider-sign-in", id],
-    queryFn: ({ signal }) =>
-      api("getProviderLogin", providerSignInPath(id), { signal }),
-
-    refetchInterval: (query) =>
-      query.state.data?.status === "pending" ? 1000 : false,
-  });

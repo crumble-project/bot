@@ -1,11 +1,7 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Predicate } from "effect";
 import { WEB_SEARCH_PROVIDER_IDS } from "../shared/vendors";
-import {
-  ACTIVITY_KINDS,
-  CONTROL_HOLDERS,
-  SIGN_IN_METHODS,
-} from "../shared/domain";
+import { ACTIVITY_KINDS, CONTROL_HOLDERS } from "../shared/domain";
 import { agentInput } from "./agents";
 import {
   credentialSaveInput,
@@ -50,7 +46,6 @@ import {
   libraryFileResponse,
   listedSkillResponse,
   loginResponse,
-  loginSessionResponse,
   loginUseResponse,
   loginsResponse,
   mcpServerResponse,
@@ -239,22 +234,6 @@ const pluginSettingParams = z.object({
   key: z.string().min(1).max(200),
 });
 
-const MAX_LOGIN_VALUE = 16_384;
-
-export const providerLoginInput = z.object({
-  method: z.enum(SIGN_IN_METHODS),
-});
-
-export const providerLoginAnswerInput = z.object({
-  promptId: z.string().min(1).max(200),
-  value: z
-    .string()
-    .refine(
-      (value) => Array.from(value).length <= MAX_LOGIN_VALUE,
-      `Use at most ${MAX_LOGIN_VALUE} characters`,
-    ),
-});
-
 export const oauthInput = z.object({
   redirectUri: z
     .string()
@@ -319,8 +298,6 @@ export function patchInput(schema: z.ZodObject<Record<string, z.ZodType>>) {
 }
 
 export const botRequestApproval = z.object({ proposal: agentInput.optional() });
-
-const gone = json(error, "Login session ended or was lost on restart");
 
 export const routes = {
   health: createRoute({
@@ -1423,41 +1400,9 @@ export const routes = {
     method: "delete",
     path: "/v1/providers/{provider}",
     operationId: "deleteProviderKey",
-    description:
-      "Remove the provider's saved credential. 409 for a provider that signs in outside Crumble; the message names its sign-out command.",
+    description: "Remove the provider's saved credential.",
     request: { params: z.object({ provider: z.string() }) },
     responses: { 204: empty },
-  }),
-  startProviderLogin: define({
-    method: "post",
-    path: "/v1/providers/{provider}/login",
-    operationId: "startProviderLogin",
-    request: {
-      params: z.object({ provider: z.string() }),
-      body: body(providerLoginInput),
-    },
-    responses: { 202: json(loginSessionResponse) },
-  }),
-  getProviderLogin: define({
-    method: "get",
-    path: "/v1/provider-logins/{id}",
-    operationId: "getProviderLogin",
-    request: { params: id },
-    responses: { 200: json(loginSessionResponse), 410: gone },
-  }),
-  answerProviderLogin: define({
-    method: "post",
-    path: "/v1/provider-logins/{id}/responses",
-    operationId: "answerProviderLogin",
-    request: { params: id, body: body(providerLoginAnswerInput) },
-    responses: { 200: json(loginSessionResponse), 410: gone },
-  }),
-  cancelProviderLogin: define({
-    method: "delete",
-    path: "/v1/provider-logins/{id}",
-    operationId: "cancelProviderLogin",
-    request: { params: id },
-    responses: { 200: json(loginSessionResponse), 410: gone },
   }),
   passwordManagers: define({
     method: "get",

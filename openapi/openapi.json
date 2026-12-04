@@ -2394,13 +2394,13 @@
                 "minLength": 1,
                 "maxLength": 80,
                 "pattern": "^[a-z0-9-]+$",
-                "default": "openai"
+                "default": "soma"
               },
               "model": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "default": "gpt-4.1"
+                "default": "default"
               },
               "webSearchProvider": {
                 "type": [
@@ -3835,12 +3835,6 @@
           "configured": {
             "type": "boolean"
           },
-          "authMethods": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProviderLoginMethod"
-            }
-          },
           "credentialType": {
             "type": [
               "string",
@@ -3863,99 +3857,16 @@
           },
           "requiresBaseUrl": {
             "type": "boolean"
-          },
-          "activeLoginId": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "externalAuth": {
-            "$ref": "#/components/schemas/ProviderExternalAuth"
           }
         },
         "required": [
           "provider",
           "name",
           "configured",
-          "authMethods",
           "credentialType",
           "apiKey",
           "baseUrl",
-          "requiresBaseUrl",
-          "activeLoginId",
-          "externalAuth"
-        ]
-      },
-      "ProviderLoginMethod": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "api_key",
-              "oauth"
-            ]
-          },
-          "label": {
-            "type": "string"
-          },
-          "subscription": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "type",
-          "label",
-          "subscription"
-        ]
-      },
-      "ProviderExternalAuth": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "signed_in",
-              "signed_out",
-              "cli_missing",
-              "error"
-            ]
-          },
-          "cliVersion": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "signInCommand": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "signOutCommand": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "message": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "status",
-          "cliVersion",
-          "signInCommand",
-          "signOutCommand",
-          "message"
+          "requiresBaseUrl"
         ]
       },
       "Usage": {
@@ -3977,7 +3888,7 @@
                 },
                 "cost": {
                   "type": "number",
-                  "description": "US dollars. Zero for providers that bill by subscription, such as Claude Code."
+                  "description": "US dollars. Zero for subscription-billed providers."
                 }
               },
               "required": [
@@ -4001,7 +3912,7 @@
                 },
                 "cost": {
                   "type": "number",
-                  "description": "US dollars. Zero for providers that bill by subscription, such as Claude Code."
+                  "description": "US dollars. Zero for subscription-billed providers."
                 }
               },
               "required": [
@@ -4131,238 +4042,6 @@
         "required": [
           "provider",
           "configured"
-        ]
-      },
-      "ProviderLoginSession": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          },
-          "method": {
-            "type": "string",
-            "enum": [
-              "api_key",
-              "oauth"
-            ]
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "succeeded",
-              "failed",
-              "cancelled",
-              "expired"
-            ]
-          },
-          "createdAt": {
-            "type": "number"
-          },
-          "expiresAt": {
-            "type": "number"
-          },
-          "prompt": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "type": {
-                "type": "string",
-                "enum": [
-                  "text",
-                  "secret",
-                  "select",
-                  "manual_code"
-                ]
-              },
-              "message": {
-                "type": "string"
-              },
-              "placeholder": {
-                "type": "string"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    },
-                    "description": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "label"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "id",
-              "type",
-              "message"
-            ]
-          },
-          "events": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ProviderLoginEvent"
-            }
-          },
-          "failure": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "code": {
-                "type": "string",
-                "enum": [
-                  "provider_failure",
-                  "callback_unavailable",
-                  "storage_failure"
-                ]
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "code",
-              "message"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "provider",
-          "method",
-          "status",
-          "createdAt",
-          "expiresAt",
-          "prompt",
-          "events",
-          "failure"
-        ]
-      },
-      "ProviderLoginEvent": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": [
-                  "info"
-                ]
-              },
-              "message": {
-                "type": "string"
-              },
-              "links": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "url": {
-                      "type": "string"
-                    },
-                    "label": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "url"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "type",
-              "message"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": [
-                  "auth_url"
-                ]
-              },
-              "url": {
-                "type": "string"
-              },
-              "instructions": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type",
-              "url"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": [
-                  "device_code"
-                ]
-              },
-              "userCode": {
-                "type": "string"
-              },
-              "verificationUri": {
-                "type": "string"
-              },
-              "intervalSeconds": {
-                "type": "number"
-              },
-              "expiresInSeconds": {
-                "type": "number"
-              }
-            },
-            "required": [
-              "type",
-              "userCode",
-              "verificationUri"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": [
-                  "progress"
-                ]
-              },
-              "message": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "type",
-              "message"
-            ]
-          }
         ]
       },
       "PasswordManagers": {
@@ -11958,13 +11637,13 @@
                     "minLength": 1,
                     "maxLength": 80,
                     "pattern": "^[a-z0-9-]+$",
-                    "default": "openai"
+                    "default": "soma"
                   },
                   "model": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "default": "gpt-4.1"
+                    "default": "default"
                   },
                   "webSearchProvider": {
                     "type": [
@@ -16204,13 +15883,13 @@
                         "minLength": 1,
                         "maxLength": 80,
                         "pattern": "^[a-z0-9-]+$",
-                        "default": "openai"
+                        "default": "soma"
                       },
                       "model": {
                         "type": "string",
                         "minLength": 1,
                         "maxLength": 200,
-                        "default": "gpt-4.1"
+                        "default": "default"
                       },
                       "webSearchProvider": {
                         "type": [
@@ -22782,7 +22461,7 @@
       },
       "delete": {
         "operationId": "deleteProviderKey",
-        "description": "Remove the provider's saved credential. 409 for a provider that signs in outside Crumble; the message names its sign-out command.",
+        "description": "Remove the provider's saved credential.",
         "security": [
           {
             "BearerAuth": []
@@ -22847,540 +22526,6 @@
           },
           "409": {
             "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/providers/{provider}/login": {
-      "post": {
-        "operationId": "startProviderLogin",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "provider",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "method": {
-                    "type": "string",
-                    "enum": [
-                      "api_key",
-                      "oauth"
-                    ]
-                  }
-                },
-                "required": [
-                  "method"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderLoginSession"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/provider-logins/{id}": {
-      "get": {
-        "operationId": "getProviderLogin",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderLoginSession"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Login session ended or was lost on restart",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "operationId": "cancelProviderLogin",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderLoginSession"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Login session ended or was lost on restart",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/provider-logins/{id}/responses": {
-      "post": {
-        "operationId": "answerProviderLogin",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "promptId": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "value": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "promptId",
-                  "value"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderLoginSession"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "Login session ended or was lost on restart",
             "content": {
               "application/json": {
                 "schema": {

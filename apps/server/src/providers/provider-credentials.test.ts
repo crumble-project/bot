@@ -14,6 +14,7 @@ import { secretsLayer } from "../secrets/secrets";
 import { productLayer } from "../app/product-layer";
 import { ProviderCredentials } from "./provider-credentials";
 import { hostModels } from "./providers";
+import { somaProvider } from "./soma/plugin";
 
 const REFERENCE = "op://Vault/OpenAI/key";
 const cleanups: Array<() => void> = [];
@@ -46,10 +47,10 @@ const setup = (state: FakePasswordManager) => {
   const db = new Database(join(dir, "store.sqlite"));
   db.run("PRAGMA foreign_keys = ON");
   db.run(
-    "INSERT INTO provider_credentials (provider, type) VALUES ('openai', 'api_key')",
+    "INSERT INTO provider_credentials (provider, type) VALUES ('soma', 'api_key')",
   );
   db.run(
-    `INSERT INTO credentials (key, password_manager, reference) VALUES ('provider:openai', '1password', '${REFERENCE}')`,
+    `INSERT INTO credentials (key, password_manager, reference) VALUES ('provider:soma', '1password', '${REFERENCE}')`,
   );
   db.close();
 
@@ -59,16 +60,28 @@ const setup = (state: FakePasswordManager) => {
 test("an API key from a password manager reaches the model's auth", async () => {
   const credentials = setup(fakePasswordManager({ [REFERENCE]: "sk-vault" }));
 
+  await credentials.setApiKey(
+    "soma",
+    { reference: { passwordManager: "1password", reference: REFERENCE } },
+    "http://127.0.0.1:7662",
+  );
+
   expect(
-    (await hostModels(credentials, []).getAuth("openai"))?.auth.apiKey,
+    (
+      await hostModels(credentials, [{ provider: somaProvider({}) }]).getAuth(
+        "soma",
+      )
+    )?.auth.apiKey,
   ).toBe("sk-vault");
 });
 
 test("a model call says which API key couldn't be read, and why", async () => {
   const credentials = setup(fakePasswordManager());
 
-  await expect(hostModels(credentials, []).getAuth("openai")).rejects.toThrow(
-    "Credential store read failed for openai: API key could not be read: Fake has no item that matches",
+  await expect(
+    hostModels(credentials, [{ provider: somaProvider({}) }]).getAuth("soma"),
+  ).rejects.toThrow(
+    "Credential store read failed for soma: API key could not be read: Fake has no item that matches",
   );
 });
 
@@ -76,13 +89,13 @@ test("saving a key replaces the reference without asking the password manager", 
   const state = { ...fakePasswordManager(), mode: "unreachable" as const };
   const credentials = setup(state);
 
-  await credentials.modify("openai", async () => ({
+  await credentials.modify("soma", async () => ({
     type: "api_key",
     key: "sk-typed",
   }));
 
   expect(state.reads).toBe(0);
-  expect(await credentials.read("openai")).toEqual({
+  expect(await credentials.read("soma")).toEqual({
     type: "api_key",
     key: "sk-typed",
   });
@@ -102,7 +115,7 @@ test("a key's reference is read when saved, and replacing or deleting it changes
   } as const;
 
   const key = async () => {
-    const credential = await credentials.read("openai");
+    const credential = await credentials.read("soma");
 
     return credential?.type === "api_key" ? credential.key : undefined;
   };
@@ -111,15 +124,23 @@ test("a key's reference is read when saved, and replacing or deleting it changes
   expect(await key()).toBe("sk-vault");
   expect(state.reads).toBe(1);
 
-  await credentials.setApiKey("openai", {
-    reference: { ...source, reference: "op://Vault/OpenAI/other" },
-  });
+  await credentials.setApiKey(
+    "soma",
+    {
+      reference: { ...source, reference: "op://Vault/OpenAI/other" },
+    },
+    "http://127.0.0.1:7662",
+  );
   expect(state.reads).toBe(2);
   expect(await key()).toBe("sk-other");
 
-  await credentials.setApiKey("openai", { reference: source });
+  await credentials.setApiKey(
+    "soma",
+    { reference: source },
+    "http://127.0.0.1:7662",
+  );
   expect(await key()).toBe("sk-vault");
 
-  await credentials.delete("openai");
-  expect(await credentials.read("openai")).toBeUndefined();
+  await credentials.delete("soma");
+  expect(await credentials.read("soma")).toBeUndefined();
 });

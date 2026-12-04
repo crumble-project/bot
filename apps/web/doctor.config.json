@@ -16,7 +16,6 @@
       {
         "files": [
           "features/chat/transcript.tsx",
-          "features/providers/provider-sign-in.tsx",
           "features/chat/display.tsx",
           "components/state-diff.tsx"
         ],
@@ -29,10 +28,6 @@
       {
         "files": ["features/bot-desktop/desktop.tsx"],
         "rules": ["react-doctor/iframe-missing-sandbox"]
-      },
-      {
-        "files": ["features/providers/provider-sign-in.tsx"],
-        "rules": ["react-doctor/anchor-has-content"]
       },
       {
         "files": ["components/brand-logo.tsx"],

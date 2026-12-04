@@ -4,8 +4,6 @@ import type { EnvTarget } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Agent } from "../contract/agents";
 import { Context } from "effect";
-import type { z } from "zod";
-import type { externalAuthResponse } from "../contract/api-responses";
 import { PLUGIN_CONTRIBUTIONS } from "../contract/plugins";
 import type { ChatAdapter } from "../message-gateway/adapter";
 import type {
@@ -19,11 +17,8 @@ import type { PasswordManagerVendor } from "../password-managers/password-manage
 import type { WorkspaceBackendOptions } from "../workspaces/machine-workspaces";
 import type { ClosableWorkspaces } from "../workspaces/workspace";
 
-export type ExternalAuth = z.output<typeof externalAuthResponse>;
-
 export type ProviderContribution = {
   provider: Provider;
-  externalAuth?: () => Promise<ExternalAuth>;
   requiresBaseUrl?: boolean;
 };
 

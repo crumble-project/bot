@@ -209,11 +209,14 @@ test.serial(
       ).toEqual([]);
 
       const configured = await fetch(
-        new URL("/v1/providers/openai", running.server.url),
+        new URL("/v1/providers/soma", running.server.url),
         {
           method: "PUT",
           headers: json(first),
-          body: JSON.stringify({ value: "first-provider-secret" }),
+          body: JSON.stringify({
+            baseUrl: "http://127.0.0.1:7662",
+            value: "first-provider-secret",
+          }),
         },
       );
 
@@ -226,8 +229,7 @@ test.serial(
       ).json()) as Array<{ provider: string; configured: boolean }>;
 
       expect(
-        providers.find((provider) => provider.provider === "openai")
-          ?.configured,
+        providers.find((provider) => provider.provider === "soma")?.configured,
       ).toBe(false);
 
       const events = await fetch(

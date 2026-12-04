@@ -106,11 +106,6 @@ function apiContext(
     workspaces: Context.get(services, BotWorkspaces),
     plugins,
     jobKinds: pluginJobKinds(plugins).map((kind) => kind.kind),
-    externalAuth: new Map(
-      pluginProviders(plugins).flatMap(({ provider, externalAuth }) =>
-        externalAuth ? [[provider.id, externalAuth] as const] : [],
-      ),
-    ),
     requiresBaseUrl: new Set(
       pluginProviders(plugins).flatMap(({ provider, requiresBaseUrl }) =>
         requiresBaseUrl ? [provider.id] : [],

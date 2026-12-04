@@ -14,6 +14,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { AgentRuntime, type RuntimeCallbacks } from "./runtime";
 import { hostModels } from "../providers/providers";
+import { somaProvider } from "../providers/soma/plugin";
 import { ProviderCredentials } from "../providers/provider-credentials";
 import { Store } from "../../test/support/store";
 import { loadDefaultSkills } from "../skills/default-skills";
@@ -126,11 +127,15 @@ test("saved credentials rotate without opening a new runtime", async () => {
     ProviderCredentials.use(Effect.succeed),
   );
 
-  const models = hostModels(credentials, []);
+  const models = hostModels(credentials, [{ provider: somaProvider({}) }]);
 
   for (const key of ["first-test-key", "second-test-key"]) {
-    await credentials.modify("openai", async () => ({ type: "api_key", key }));
-    expect((await models.getAuth("openai"))?.auth.apiKey).toBe(key);
+    await credentials.modify("soma", async () => ({
+      type: "api_key",
+      key,
+      env: { SOMA_URL: "http://127.0.0.1:7662" },
+    }));
+    expect((await models.getAuth("soma"))?.auth.apiKey).toBe(key);
   }
 });
 

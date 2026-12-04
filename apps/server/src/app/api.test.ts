@@ -36,8 +36,10 @@ import {
 } from "../../test/support/fake-password-manager";
 import { SecretValues } from "../secrets/secret-values";
 import { secretsLayer } from "../secrets/secrets";
-import { standaloneSignIns } from "../providers/provider-auth-test-support";
+import type { ProviderSignInsAccess } from "../providers/provider-auth";
 import { ProviderCredentials } from "../providers/provider-credentials";
+import { hostModels } from "../providers/providers";
+import { somaPlugin, somaProvider } from "../providers/soma/plugin";
 import type { CoreServices } from "./core-layer";
 import { runnerOf } from "../shared/runner";
 import { ScriptRuns } from "../automations/script-runs";
@@ -78,8 +80,8 @@ const agentInput = (name: string, enabled = true) => ({
   enabled,
   description: "",
   instructions: "help",
-  provider: "openai" as const,
-  model: "gpt-4.1",
+  provider: "soma" as const,
+  model: "default",
   tools: [],
   mcpServers: [],
   delegates: [],
@@ -361,8 +363,8 @@ describe("HTTP API for bots, chats, and activity", () => {
       name: "Desk",
       description: "",
       instructions: "",
-      provider: "openai",
-      model: "gpt-4.1",
+      provider: "soma",
+      model: "default",
       enabled: true,
       tools: [],
       mcpServers: [],
@@ -389,8 +391,8 @@ describe("HTTP API for bots, chats, and activity", () => {
       name: "Desk",
       description: "",
       instructions: "",
-      provider: "openai",
-      model: "gpt-4.1",
+      provider: "soma",
+      model: "default",
       enabled: true,
       tools: ["desktop"],
       mcpServers: [],
@@ -1025,9 +1027,12 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
 
     expect(a.memory).toBe("private");
     expect(b.memory).toBe("");
-    await req(app, "/v1/providers/openai", {
+    await req(app, "/v1/providers/soma", {
       method: "PUT",
-      body: JSON.stringify({ value: "secret" }),
+      body: JSON.stringify({
+        baseUrl: "http://127.0.0.1:7662",
+        value: "secret",
+      }),
     });
     expect(
       JSON.stringify(
@@ -1758,8 +1763,8 @@ describe("bot desktop control and viewer", () => {
       name: "Desk",
       description: "",
       instructions: "",
-      provider: "openai",
-      model: "gpt-4.1",
+      provider: "soma",
+      model: "default",
       enabled: true,
       tools,
       mcpServers: [],
@@ -1928,8 +1933,8 @@ describe("job answer notifications", () => {
       name: "Desk",
       description: "",
       instructions: "",
-      provider: "openai",
-      model: "gpt-4.1",
+      provider: "soma",
+      model: "default",
       enabled: true,
       tools: ["desktop"],
       mcpServers: [],
@@ -1996,32 +2001,37 @@ describe("provider API keys from a password manager", () => {
 
     store.run(connectFakePasswordManager);
 
-    const providerAuth = standaloneSignIns(
-      runnerOf(Context.merge(core, vault)),
-      [],
-    );
+    const credentials = Context.get(vault, ProviderCredentials);
+    const providerAuth: ProviderSignInsAccess = {
+      models: hostModels(credentials, [{ provider: somaProvider({}) }]),
+      setApiKey: (providerId, key, baseUrl) =>
+        credentials.setApiKey(providerId, key, baseUrl),
+      signOut: (providerId) => credentials.delete(providerId),
+      status: (providerId) => credentials.status(providerId),
+    };
 
     const app = testAPI(service, token, {
       scheduler,
       providerAuth,
+      plugins: [somaPlugin({})],
     });
 
     return {
       app,
-      credentials: Context.get(vault, ProviderCredentials),
+      credentials,
       put: (
         body:
           | { value: string }
           | typeof reference
           | ({ value: string } & typeof reference),
       ) =>
-        req(app, "/v1/providers/openai", {
+        req(app, "/v1/providers/soma", {
           method: "PUT",
-          body: JSON.stringify(body),
+          body: JSON.stringify({ baseUrl: "http://127.0.0.1:7662", ...body }),
         }),
-      openai: async () =>
+      soma: async () =>
         (await req(app, "/v1/providers").then((r: Response) => r.json())).find(
-          (provider: { provider: string }) => provider.provider === "openai",
+          (provider: { provider: string }) => provider.provider === "soma",
         ),
       close: () => {
         Effect.runSync(Scope.close(scope, Exit.void));
@@ -2034,13 +2044,14 @@ describe("provider API keys from a password manager", () => {
     const api = vaultSetup(fakePasswordManager({ [REFERENCE]: "sk-vault" }));
 
     expect((await api.put(reference)).status).toBe(200);
-    expect(await api.openai()).toMatchObject({
+    expect(await api.soma()).toMatchObject({
       credentialType: "api_key",
       apiKey: { passwordManager: "1password", reference: REFERENCE },
     });
-    expect(await api.credentials.read("openai")).toEqual({
+    expect(await api.credentials.read("soma")).toEqual({
       type: "api_key",
       key: "sk-vault",
+      env: { SOMA_URL: "http://127.0.0.1:7662" },
     });
     api.close();
   });
@@ -2058,12 +2069,13 @@ describe("provider API keys from a password manager", () => {
     expect(await response.json()).toEqual({
       error: "Fake could not be reached",
     });
-    expect(await api.openai()).toMatchObject({
+    expect(await api.soma()).toMatchObject({
       apiKey: { passwordManager: null, reference: null },
     });
-    expect(await api.credentials.read("openai")).toEqual({
+    expect(await api.credentials.read("soma")).toEqual({
       type: "api_key",
       key: "sk-stored",
+      env: { SOMA_URL: "http://127.0.0.1:7662" },
     });
     api.close();
   });
@@ -2074,7 +2086,7 @@ describe("provider API keys from a password manager", () => {
     for (const value of ["sk-typed", ""])
       expect((await api.put({ value, ...reference })).status).toBe(400);
 
-    expect(await api.openai()).toMatchObject({ credentialType: null });
+    expect(await api.soma()).toMatchObject({ credentialType: null });
     api.close();
   });
 });

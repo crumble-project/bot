@@ -817,44 +817,22 @@ export const activityFeedResponse = z
 
 const authType = z.enum(SIGN_IN_METHODS);
 
-export const loginMethod = z
-  .object({
-    type: authType,
-    label: z.string(),
-    subscription: z.boolean(),
-  })
-  .openapi("ProviderLoginMethod");
-
-export const externalAuthResponse = z
-  .object({
-    status: z.enum(["signed_in", "signed_out", "cli_missing", "error"]),
-    cliVersion: z.string().nullable(),
-    signInCommand: z.string().nullable(),
-    signOutCommand: z.string().nullable(),
-    message: z.string().nullable(),
-  })
-  .openapi("ProviderExternalAuth");
-
 export const providerResponse = z
   .object({
     provider: z.string(),
     name: z.string(),
     configured: z.boolean(),
-    authMethods: z.array(loginMethod),
     credentialType: authType.nullable(),
     apiKey: secretStatusResponse,
     baseUrl: z.string().nullable(),
     requiresBaseUrl: z.boolean(),
-    activeLoginId: z.string().nullable(),
-    externalAuth: externalAuthResponse.nullable(),
   })
   .openapi("Provider");
 
 const usageTotals = {
   tokens: z.number(),
   cost: z.number().openapi({
-    description:
-      "US dollars. Zero for providers that bill by subscription, such as Claude Code.",
+    description: "US dollars. Zero for subscription-billed providers.",
   }),
 };
 
@@ -868,70 +846,6 @@ export const usageResponse = z
     }),
   })
   .openapi("Usage");
-
-export const loginPrompt = z.object({
-  id: z.string(),
-  type: z.enum(["text", "secret", "select", "manual_code"]),
-  message: z.string(),
-  placeholder: z.string().optional(),
-  options: z
-    .array(
-      z.object({
-        id: z.string(),
-        label: z.string(),
-        description: z.string().optional(),
-      }),
-    )
-    .optional(),
-});
-
-export const loginEvent = z
-  .discriminatedUnion("type", [
-    z.object({
-      type: z.literal("info"),
-      message: z.string(),
-      links: z
-        .array(z.object({ url: z.string(), label: z.string().optional() }))
-        .optional(),
-    }),
-    z.object({
-      type: z.literal("auth_url"),
-      url: z.string(),
-      instructions: z.string().optional(),
-    }),
-    z.object({
-      type: z.literal("device_code"),
-      userCode: z.string(),
-      verificationUri: z.string(),
-      intervalSeconds: z.number().optional(),
-      expiresInSeconds: z.number().optional(),
-    }),
-    z.object({ type: z.literal("progress"), message: z.string() }),
-  ])
-  .openapi("ProviderLoginEvent");
-
-export const loginSessionResponse = z
-  .object({
-    id: z.string(),
-    provider: z.string(),
-    method: authType,
-    status: z.enum(["pending", "succeeded", "failed", "cancelled", "expired"]),
-    createdAt: z.number(),
-    expiresAt: z.number(),
-    prompt: loginPrompt.nullable(),
-    events: z.array(loginEvent),
-    failure: z
-      .object({
-        code: z.enum([
-          "provider_failure",
-          "callback_unavailable",
-          "storage_failure",
-        ]),
-        message: z.string(),
-      })
-      .nullable(),
-  })
-  .openapi("ProviderLoginSession");
 
 export const modelResponse = z
   .object({
