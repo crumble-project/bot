@@ -29,7 +29,7 @@ Source files named below live in feature folders under `apps/server/src/`, such 
 
 ## Plugins
 
-- **Plugins (`plugins.ts`, `builtin-plugins.ts`, [ADR 0004](adr/0004-plugin-interfaces.md)):** Compiled-in modules. A plugin's fixed part (`builtinVendors`) contributes password managers and workspace backends, which exist before the account's services; its runtime part (`builtinPlugins`) contributes Pi AI providers, job kinds, and web search providers. 1Password, Railway, Microsandbox, Melious, Soma, Mixed, Exa, coding jobs, and desktop jobs are plugins. The server builds the model catalog, job extensions, job environments, and job-answer notifications from their contributions. Vendor IDs the contract and stored data key on live in `shared/vendors.ts`. A runtime part may declare settings, such as the Exa API key: `/v1/plugin-settings` lists and sets them, and the web app draws them with `PluginSettingRows` ([ADR 0009](adr/0009-plugin-settings.md)).
+- **Plugins (`plugins.ts`, `builtin-plugins.ts`, [ADR 0004](adr/0004-plugin-interfaces.md)):** Compiled-in modules. A plugin's fixed part (`builtinVendors`) contributes password managers and workspace backends, which exist before the account's services; its runtime part (`builtinPlugins`) contributes Pi AI providers, job kinds, and web search providers. 1Password, Railway, Microsandbox, Soma, Exa, coding jobs, and desktop jobs are plugins. The server builds the model catalog, job extensions, job environments, and job-answer notifications from their contributions. Vendor IDs the contract and stored data key on live in `shared/vendors.ts`. A runtime part may declare settings, such as the Exa API key: `/v1/plugin-settings` lists and sets them, and the web app draws them with `PluginSettingRows` ([ADR 0009](adr/0009-plugin-settings.md)).
 
 ## Bot messaging and schedules
 
@@ -63,7 +63,7 @@ Source files named below live in feature folders under `apps/server/src/`, such 
 `HistorySearch` (`history-search.ts`, `history-tools.ts`) provides `history_search` and `history_read` model tools over retained transcripts (including compacted messages):
 
 - Bots can search only their own bot chat, with access rechecked on every call.
-- Incrementally indexes authored messages into a per-process SQLite FTS5 index (`porter unicode61`, BM25-ranked snippets) with optional date-range, sender, and offset parameters, and reads surrounding context by plain entry number (`around`, `from`, `to`).
+- Incrementally indexes authored messages and tool activity across the bot's chat and past coding/desktop jobs into a per-process SQLite FTS5 index (`porter unicode61`, BM25-ranked snippets) with optional `scope`, `includeTools`, date-range, sender, and offset parameters, and reads surrounding context by stream and entry number (`around`, `from`, `to`).
 
 ## Learned skills
 

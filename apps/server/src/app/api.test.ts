@@ -895,7 +895,7 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     store.close();
   });
 
-  test("installed skills are read-only, and a bad repository location is the owner's to fix", async () => {
+  test("installed skills are read-only", async () => {
     const { app, store } = setup();
 
     const installed = store.createSkill({
@@ -926,18 +926,7 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       expect.objectContaining({
         id: installed.id,
         origin: expect.objectContaining({ repository: "acme/skills" }),
-        update: null,
       }),
-    );
-
-    const browse = await req(app, "/v1/skills/github/browse", {
-      method: "POST",
-      body: JSON.stringify({ location: "not a repository" }),
-    });
-
-    expect(browse.status).toBe(400);
-    expect((await browse.json()).error).toBe(
-      "Enter owner/repo or a github.com URL",
     );
     store.close();
   });

@@ -24,7 +24,6 @@ import type { ApiServices } from "./api";
 import { historyTools } from "../history/history-tools";
 import { BotSkills } from "../skills/skills";
 import { LearningReview, learningReviews } from "../learning/learning-review";
-import { skillUpdateChecks } from "../skills/skill-installer";
 import { DefaultSkills } from "../skills/default-skills";
 import { OwnerSkills } from "../skills/owner-skills";
 import {
@@ -280,7 +279,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const leaves = Layer.mergeAll(
     reviews,
-    skillUpdateChecks,
     jobAnswers,
     jobNeeds,
     jobQuestions,

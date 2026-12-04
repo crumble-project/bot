@@ -664,17 +664,6 @@ export const skillOriginResponse = z
       "Where an installed skill came from. Installed skills are read-only.",
   });
 
-export const skillUpdateResponse = z
-  .object({
-    commit: z.string(),
-    removed: z.boolean().openapi({
-      description: "The skill's folder is gone from the branch.",
-    }),
-  })
-  .openapi("SkillUpdate", {
-    description: "The newer upstream commit of an installed skill.",
-  });
-
 export const skillResponse = z
   .object({
     id: z.string(),
@@ -712,7 +701,6 @@ export const listedSkillResponse = z
       source: z.literal("shared"),
       description: z.string().optional(),
       origin: skillOriginResponse.nullable().optional(),
-      update: skillUpdateResponse.nullable().optional(),
     }),
     z.object({
       id: z.string(),

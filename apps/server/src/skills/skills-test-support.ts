@@ -6,7 +6,6 @@ import type { Runner } from "../shared/runner";
 import { DefaultSkills } from "./default-skills";
 import type { DefaultSkill } from "./default-skills";
 import { OwnerSkills } from "./owner-skills";
-import type { SkillInstaller } from "./skill-installer";
 import type { SkillRepository } from "./skill-repository";
 import { BotSkills } from "./skills";
 
@@ -31,11 +30,7 @@ export const standaloneSkills = (
     ),
   ).runSync(Effect.flatMap(BotSkills, Effect.succeed));
 
-type OwnerServices =
-  | AgentRepository
-  | ProductDatabase
-  | SkillInstaller
-  | SkillRepository;
+type OwnerServices = AgentRepository | ProductDatabase | SkillRepository;
 
 export const standaloneOwnerSkills = (
   store: { runtime: Runner<OwnerServices> },

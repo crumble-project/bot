@@ -3,7 +3,6 @@ import { WEB_SEARCH_PROVIDER_IDS } from "@crumble/server/contract/web-search";
 type WebSearchProviderId = (typeof WEB_SEARCH_PROVIDER_IDS)[number];
 
 const NAMES = {
-  mixed: "Mixed",
   exa: "Exa",
 } satisfies Record<WebSearchProviderId, string>;
 

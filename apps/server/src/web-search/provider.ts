@@ -18,7 +18,7 @@ export const DEFAULT_PROVIDER = "web-search:default-provider";
 
 export const defaultProvider = (settings: SettingsRepository["Service"]) =>
   Effect.map(settings.get(DEFAULT_PROVIDER), (stored) =>
-    z.enum(WEB_SEARCH_PROVIDER_IDS).catch("mixed").parse(stored),
+    z.enum(WEB_SEARCH_PROVIDER_IDS).catch("exa").parse(stored),
   );
 
 export const MAX_PAGE_CHARS = 20_000;

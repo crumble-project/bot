@@ -23,8 +23,6 @@ import { ChangeReverter } from "../learning/change-reverter";
 import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
 import { ReviewRepository } from "../learning/review-repository";
 import { SkillRepository } from "../skills/skill-repository";
-import { GitHubSkillReader } from "../skills/github-skills";
-import { SkillInstaller } from "../skills/skill-installer";
 import { credentialAuthorities } from "../credentials/schema";
 import { secrets } from "../secrets/schema";
 import { LoginRepository } from "../logins/login-repository";
@@ -81,7 +79,6 @@ export const productLayer = (dataDir: string) => {
   const repositories = Layer.mergeAll(
     ProviderCredentialRepository.layer,
     ChangeReverter.layer,
-    SkillInstaller.layer.pipe(Layer.provide(GitHubSkillReader.layer)),
     AgentRepository.layer,
   ).pipe(Layer.provideMerge(onChanges));
 

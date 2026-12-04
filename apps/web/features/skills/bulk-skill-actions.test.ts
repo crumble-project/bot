@@ -29,7 +29,6 @@ const skill: SelectableSkill = {
   instructions: "Read it",
   botId: "source",
   ownerName: "Source",
-  installed: false,
 };
 
 test("assignments make bounded progress across independent bots and observe every outcome", async () => {

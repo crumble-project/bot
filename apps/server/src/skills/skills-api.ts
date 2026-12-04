@@ -6,11 +6,10 @@ import type { Register } from "../contract/route";
 import type { BotLookup } from "../bot-ports/bot-lookup";
 import { skillInput, skillLifecycleInput } from "../contract/skills";
 import { OwnerSkills } from "./owner-skills";
-import { SkillInstaller } from "./skill-installer";
 import { SkillRepository } from "./skill-repository";
 
 type SkillRoutesOptions = {
-  register: Register<Env, OwnerSkills | SkillInstaller | SkillRepository>;
+  register: Register<Env, OwnerSkills | SkillRepository>;
   service: BotLookup;
 };
 
@@ -125,48 +124,6 @@ const registerSharedSkillRoutes = ({ register }: SkillRoutesOptions) => {
   });
 };
 
-const registerSkillInstallRoutes = (options: SkillRoutesOptions) => {
-  const { register, service } = options;
-
-  register(routes.browseSkillRepository, function* (c) {
-    const { location } = c.req.valid("json");
-    const installer = yield* SkillInstaller;
-
-    return c.json(yield* installer.browse(location), 200);
-  });
-  register(routes.installSkills, function* (c) {
-    const { botIds, ...request } = c.req.valid("json");
-    const bots = [...new Set(botIds)].map((botId) => service.agent(botId).id);
-    const installer = yield* SkillInstaller;
-    const ownerSkills = yield* OwnerSkills;
-
-    const installed = yield* installer.install(request);
-
-    yield* ownerSkills.shareWith(
-      bots,
-      installed.map((skill) => skill.id),
-    );
-
-    return c.json(installed, 201);
-  });
-  register(routes.checkSkillUpdates, function* (c) {
-    const installer = yield* SkillInstaller;
-
-    return c.json(yield* installer.check(), 200);
-  });
-  register(routes.pendingSkillUpdate, function* (c) {
-    const installer = yield* SkillInstaller;
-
-    return c.json(yield* installer.pending(c.req.param("id")), 200);
-  });
-  register(routes.applySkillUpdate, function* (c) {
-    const installer = yield* SkillInstaller;
-
-    return c.json(yield* installer.apply(c.req.param("id")), 200);
-  });
-};
-
 export function registerSkillRoutes(options: SkillRoutesOptions) {
   registerSharedSkillRoutes(options);
-  registerSkillInstallRoutes(options);
 }

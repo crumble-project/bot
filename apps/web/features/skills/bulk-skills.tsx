@@ -96,7 +96,6 @@ export function SelectSkills({
 }
 
 const ACTIONS: Array<{ action: BulkAction; label: string }> = [
-  { action: "update", label: "Update" },
   { action: "assign", label: "Assign to bots" },
   { action: "remove", label: "Remove from bots" },
   { action: "delete", label: "Delete" },
@@ -161,12 +160,7 @@ function BulkActionBar({
   onAction: (action: BulkAction) => void;
   onClear: () => void;
 }) {
-  const notInstalled = picked.filter((skill) => !skill.installed);
   const disabled = new Set<BulkAction>();
-
-  if (notInstalled.length === picked.length) {
-    disabled.add("update");
-  }
 
   if (!hasBots) {
     disabled.add("assign");
@@ -185,12 +179,6 @@ function BulkActionBar({
         onAction={onAction}
         onClear={onClear}
       />
-      {notInstalled.length > 0 && (
-        <p className="px-3 pb-1 text-xs text-muted-foreground">
-          Update skips skills not installed from GitHub:{" "}
-          {notInstalled.map(skillLabel).join(", ")}.
-        </p>
-      )}
       {busy && (
         <p role="status" className="px-3 pb-1 text-xs text-muted-foreground">
           Applying action…
@@ -300,12 +288,8 @@ function useBulkSkills(bots: Array<Bot>, skills: Array<SelectableSkill>) {
   };
 
   const start = (action: BulkAction) => {
-    if (action === "update") {
-      run(action);
-    } else {
-      setTargets(new Set());
-      setDialog(action);
-    }
+    setTargets(new Set());
+    setDialog(action);
   };
 
   return {

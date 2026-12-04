@@ -13,7 +13,6 @@ import type { AppError } from "../shared/errors";
 import { MAX_BOT_SKILLS } from "../shared/limits";
 import { atomic, ProductDatabase } from "../shared/product-database";
 import { DefaultSkills } from "./default-skills";
-import { SkillInstaller } from "./skill-installer";
 import { SkillRepository } from "./skill-repository";
 
 const tooManySkills = () =>
@@ -56,7 +55,6 @@ export class OwnerSkills extends Context.Service<
     Effect.gen(function* () {
       const skills = yield* SkillRepository;
       const agents = yield* AgentRepository;
-      const installer = yield* SkillInstaller;
       const defaults = yield* DefaultSkills;
       const transaction = atomic(yield* ProductDatabase);
 
@@ -64,8 +62,6 @@ export class OwnerSkills extends Context.Service<
         defaults.some((skill) => skill.id === skillId);
 
       const catalog = Effect.gen(function* () {
-        const updates = yield* installer.updates;
-
         return [
           ...defaults.map(
             ({ id, name, description, instructions, documents, path }) => ({
@@ -80,7 +76,6 @@ export class OwnerSkills extends Context.Service<
           ),
           ...(yield* skills.list(null)).map((skill) => ({
             ...skill,
-            update: updates.get(skill.id) ?? null,
             source: "shared" as const,
           })),
         ];

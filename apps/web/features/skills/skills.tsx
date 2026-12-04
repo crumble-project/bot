@@ -3,21 +3,16 @@ import type { ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import {
-  IconBrandGithub,
   IconChevronRight,
-  IconCopy,
-  IconEye,
   IconPencil,
   IconPin,
   IconPinnedOff,
-  IconRefresh,
   IconServer,
   IconTrash,
 } from "@tabler/icons-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertDialog } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -30,7 +25,6 @@ import { Textarea } from "@/components/ui/textarea";
 import type { Bot } from "@/features/bots/api";
 import {
   skillsQuery,
-  checkSkillUpdates,
   botSkillPath,
   botSkillsPath,
   botSkillsQuery,
@@ -60,12 +54,6 @@ import { BotAvatar } from "@/components/bot-avatar";
 import { cn } from "@/lib/utils";
 import { UsedByField, assignSharedSkill, botsUsing } from "./skill-assignment";
 import { invalidateSkills } from "./skill-cache";
-import {
-  InstallSkillsSheet,
-  InstalledSkillSheet,
-  SkillUpdateSheet,
-  copySkill,
-} from "./skill-install";
 
 import { BulkSkills, SelectSkills } from "./bulk-skills";
 import type { SelectableSkill } from "./bulk-skill-actions";
@@ -88,11 +76,6 @@ type SkillBot = Omit<Bot, "skills"> & { skills: Array<BotSkill> };
 function removePersonalSkill(botId: string, skillId: string) {
   return send<"deleteAgentSkill">(botSkillPath(botId, skillId), "DELETE");
 }
-
-type InstalledSheet =
-  | { kind: "install" }
-  | { kind: "view"; skill: SharedSkill }
-  | { kind: "update"; skill: SharedSkill };
 
 type Editing =
   | { kind: "new" }
@@ -120,12 +103,7 @@ function useRemoveSkills() {
     onSettled: invalidateSkills,
   });
 
-  const copy = useMutation({
-    mutationFn: copySkill,
-    onSettled: invalidateSkills,
-  });
-
-  return { shared, botSkill, pin, copy };
+  return { shared, botSkill, pin };
 }
 
 function SkillPills({
@@ -409,13 +387,11 @@ function SharedSkillsSection({
   bots,
   remove,
   onEdit,
-  onInstalled,
 }: {
   shared: Array<SharedSkill>;
   bots: Array<SkillBot>;
   remove: ReturnType<typeof useRemoveSkills>;
   onEdit: (editing: Editing) => void;
-  onInstalled: (sheet: InstalledSheet) => void;
 }) {
   return (
     <Section
@@ -432,27 +408,15 @@ function SharedSkillsSection({
       {shared.length === 0 && (
         <SectionEmpty>No shared skills yet.</SectionEmpty>
       )}
-      {shared.map((skill) =>
-        skill.origin ? (
-          <InstalledRow
-            key={skill.id}
-            skill={skill}
-            bots={bots}
-            onView={() => onInstalled({ kind: "view", skill })}
-            onUpdate={() => onInstalled({ kind: "update", skill })}
-            onCopy={() => remove.copy.mutate(skill)}
-            onDelete={() => remove.shared.mutate(skill)}
-          />
-        ) : (
-          <SharedRow
-            key={skill.id}
-            skill={skill}
-            bots={bots}
-            onEdit={() => onEdit({ kind: "shared", skill })}
-            onDelete={() => remove.shared.mutate(skill)}
-          />
-        ),
-      )}
+      {shared.map((skill) => (
+        <SharedRow
+          key={skill.id}
+          skill={skill}
+          bots={bots}
+          onEdit={() => onEdit({ kind: "shared", skill })}
+          onDelete={() => remove.shared.mutate(skill)}
+        />
+      ))}
     </Section>
   );
 }
@@ -477,7 +441,6 @@ function SkillSections({
   filter,
   remove,
   onEdit,
-  onInstalled,
   unavailable,
 }: {
   bots: Array<SkillBot>;
@@ -485,7 +448,6 @@ function SkillSections({
   filter: SkillFilter;
   remove: ReturnType<typeof useRemoveSkills>;
   onEdit: (editing: Editing) => void;
-  onInstalled: (sheet: InstalledSheet) => void;
   unavailable: Set<string>;
 }) {
   const bundled = skills.flatMap((skill) =>
@@ -509,7 +471,6 @@ function SkillSections({
           bots={bots}
           remove={remove}
           onEdit={onEdit}
-          onInstalled={onInstalled}
         />
       )}
       {ownScope && (
@@ -534,7 +495,6 @@ function SkillsBody({
   filter,
   remove,
   onEdit,
-  onInstalled,
 }: {
   bots: UseQueryResult<Array<Bot>>;
   skillBots: Array<SkillBot>;
@@ -544,7 +504,6 @@ function SkillsBody({
   filter: SkillFilter;
   remove: ReturnType<typeof useRemoveSkills>;
   onEdit: (editing: Editing) => void;
-  onInstalled: (sheet: InstalledSheet) => void;
 }) {
   if (skills.isPending || bots.isPending || botSkillsPending) {
     return <Skeleton className="h-40" />;
@@ -575,7 +534,6 @@ function SkillsBody({
         filter={filter}
         remove={remove}
         onEdit={onEdit}
-        onInstalled={onInstalled}
         unavailable={new Set(botSkillErrors.map(({ bot }) => bot.id))}
       />
     </>
@@ -599,85 +557,8 @@ function usePersonalSkills() {
   return { bots, refreshing, skillBots, botSkillsPending, botSkillErrors };
 }
 
-function useUpdateCheck() {
-  return useMutation({
-    mutationFn: checkSkillUpdates,
-    onSettled: invalidateSkills,
-  });
-}
-
-function UpdateCheckButton({
-  skills,
-  check,
-}: {
-  skills: Array<ListedSkill>;
-  check: ReturnType<typeof useUpdateCheck>;
-}) {
-  const installed = skills.some(
-    (skill) => skill.source === "shared" && skill.origin,
-  );
-
-  return installed ? (
-    <Button
-      variant="outline"
-      disabled={check.isPending}
-      onClick={() => check.mutate()}
-    >
-      <IconRefresh data-icon="inline-start" />
-      Check for updates
-    </Button>
-  ) : null;
-}
-
-function UpdateCheckFailures({
-  check,
-}: {
-  check: ReturnType<typeof useUpdateCheck>;
-}) {
-  const failures = [
-    ...(check.error ? [check.error.message] : []),
-    ...(check.data?.failed ?? []).map(
-      (failed) =>
-        `Couldn't check ${failed.repository} (${failed.branch}): ${failed.message}`,
-    ),
-  ];
-
-  return failures.length ? <ErrorAlert>{failures.join(" ")}</ErrorAlert> : null;
-}
-
-function InstalledSheets({
-  sheet,
-  bots,
-  onSheet,
-}: {
-  sheet: InstalledSheet;
-  bots: Array<SkillBot>;
-  onSheet: (sheet: InstalledSheet | null) => void;
-}) {
-  const close = () => onSheet(null);
-
-  switch (sheet.kind) {
-    case "install":
-      return <InstallSkillsSheet bots={bots} onClose={close} />;
-    case "view":
-      return (
-        <InstalledSkillSheet
-          skill={sheet.skill}
-          bots={bots}
-          onUpdate={() => onSheet({ kind: "update", skill: sheet.skill })}
-          onClose={close}
-        />
-      );
-    case "update":
-      return <SkillUpdateSheet skill={sheet.skill} onClose={close} />;
-  }
-}
-
 const firstError = (remove: ReturnType<typeof useRemoveSkills>) =>
-  remove.shared.error ??
-  remove.botSkill.error ??
-  remove.pin.error ??
-  remove.copy.error;
+  remove.shared.error ?? remove.botSkill.error ?? remove.pin.error;
 
 function selectionCatalog(
   skills: Array<ListedSkill>,
@@ -693,7 +574,6 @@ function selectionCatalog(
               instructions: skill.instructions,
               botId: null,
               ownerName: "Shared",
-              installed: Boolean(skill.origin),
             },
           ]
         : [],
@@ -705,7 +585,6 @@ function selectionCatalog(
         instructions: skill.instructions,
         botId: bot.id,
         ownerName: bot.name,
-        installed: false,
       })),
     ),
   ];
@@ -719,11 +598,9 @@ function useSkillsPage() {
 
   const unavailable = new Set(botSkillErrors.map(({ bot }) => bot.id));
   const [editing, setEditing] = useState<Editing | null>(null);
-  const [installed, setInstalled] = useState<InstalledSheet | null>(null);
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState(ALL);
   const remove = useRemoveSkills();
-  const check = useUpdateCheck();
   const failure = firstError(remove);
 
   const selectable = selectionCatalog(skills.data ?? [], skillBots);
@@ -747,14 +624,11 @@ function useSkillsPage() {
     unavailable,
     editing,
     setEditing,
-    installed,
-    setInstalled,
     search,
     setSearch,
     scope,
     setScope,
     remove,
-    check,
     failure,
     selectable,
     needle,
@@ -768,12 +642,10 @@ function SkillsToolbar({
     skills,
     unavailable,
     setEditing,
-    setInstalled,
     search,
     setSearch,
     scope,
     setScope,
-    check,
   },
 }: {
   page: ReturnType<typeof useSkillsPage>;
@@ -785,14 +657,6 @@ function SkillsToolbar({
         searchLabel="Search skills"
         onSearch={setSearch}
       >
-        <UpdateCheckButton skills={skills.data ?? []} check={check} />
-        <Button
-          variant="outline"
-          onClick={() => setInstalled({ kind: "install" })}
-        >
-          <IconBrandGithub data-icon="inline-start" />
-          Install from GitHub
-        </Button>
         <NewButton
           label="New skill"
           onClick={() => setEditing({ kind: "new" })}
@@ -811,7 +675,7 @@ function SkillsToolbar({
 
 export function SkillsPage() {
   const page = useSkillsPage();
-  const { skillBots, editing, installed, failure } = page;
+  const { skillBots, editing, failure } = page;
 
   return (
     <Page
@@ -821,7 +685,6 @@ export function SkillsPage() {
     >
       <SkillsToolbar page={page} />
       {failure && <ErrorAlert>{failure.message}</ErrorAlert>}
-      <UpdateCheckFailures check={page.check} />
       <BulkSkills
         bots={skillBots}
         skills={page.selectable}
@@ -836,7 +699,6 @@ export function SkillsPage() {
           filter={{ scope: page.scope, needle: page.needle }}
           remove={page.remove}
           onEdit={page.setEditing}
-          onInstalled={page.setInstalled}
         />
       </BulkSkills>
       {editing && (
@@ -844,13 +706,6 @@ export function SkillsPage() {
           bots={skillBots}
           editing={editing}
           onClose={() => page.setEditing(null)}
-        />
-      )}
-      {installed && (
-        <InstalledSheets
-          sheet={installed}
-          bots={skillBots}
-          onSheet={page.setInstalled}
         />
       )}
     </Page>
@@ -893,106 +748,6 @@ function SkillUsage({ bots, skillId }: { bots: Array<Bot>; skillId: string }) {
   const count = botsUsing(bots, skillId).size;
 
   return count ? <UsedBy count={count} className="shrink-0 text-xs" /> : null;
-}
-
-type InstalledRowProps = {
-  skill: SharedSkill;
-  bots: Array<Bot>;
-  onView: () => void;
-  onUpdate: () => void;
-  onCopy: () => void;
-  onDelete: () => void;
-};
-
-function InstalledRowActions({
-  skill,
-  bots,
-  onView,
-  onUpdate,
-  onCopy,
-  onDelete,
-}: InstalledRowProps) {
-  const [deleting, setDeleting] = useState(false);
-  const update = skill.update;
-
-  return (
-    <>
-      <SkillUsage bots={bots} skillId={skill.id} />
-      <RowMenu>
-        <DropdownMenuItem onClick={onView}>
-          <IconEye />
-          View
-        </DropdownMenuItem>
-        {update && !update.removed && (
-          <DropdownMenuItem onClick={onUpdate}>
-            <IconRefresh />
-            Update
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onClick={onCopy}>
-          <IconCopy />
-          Make a copy
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onClick={() => setDeleting(true)}
-        >
-          <IconTrash />
-          Uninstall
-        </DropdownMenuItem>
-      </RowMenu>
-      <AlertDialog open={deleting} onOpenChange={setDeleting}>
-        <ConfirmDeleteContent
-          title={`Uninstall ${skill.name}?`}
-          description="Every bot that uses it loses it. You can install it again from GitHub."
-          onConfirm={onDelete}
-        />
-      </AlertDialog>
-    </>
-  );
-}
-
-function InstalledRow({
-  skill,
-  bots,
-  onView,
-  onUpdate,
-  onCopy,
-  onDelete,
-}: InstalledRowProps) {
-  const update = skill.update;
-
-  return (
-    <SkillRow
-      name={skill.name}
-      selection={
-        <SelectSkills
-          ids={[skill.id]}
-          label={`Select ${skill.name} (Shared)`}
-        />
-      }
-      line={skill.description || glimpse(skill.instructions)}
-      badge={
-        update && (
-          <Badge variant={update.removed ? "outline" : "secondary"}>
-            {update.removed ? "Removed upstream" : "Update available"}
-          </Badge>
-        )
-      }
-      onOpen={onView}
-      actions={
-        <InstalledRowActions
-          skill={skill}
-          bots={bots}
-          onView={onView}
-          onUpdate={onUpdate}
-          onCopy={onCopy}
-          onDelete={onDelete}
-        />
-      }
-    />
-  );
 }
 
 function SharedRow({

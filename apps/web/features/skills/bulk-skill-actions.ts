@@ -1,8 +1,6 @@
 import type { Bot } from "@/features/bots/api";
-import type { ListedSkill, SkillCheck } from "./api";
-import { api, send } from "@/lib/api";
-import { invalidateSkill } from "./skill-cache";
-import { assignSkill, checkSkillUpdates, skillPath, botSkillPath } from "./api";
+import { send } from "@/lib/api";
+import { assignSkill, skillPath, botSkillPath } from "./api";
 
 export type SelectableSkill = {
   id: string;
@@ -10,66 +8,14 @@ export type SelectableSkill = {
   instructions: string;
   botId: string | null;
   ownerName: string;
-  installed: boolean;
 };
 
 export type BulkMessage = { id: string; text: string };
 
-export type BulkAction = "delete" | "update" | "assign" | "remove";
+export type BulkAction = "delete" | "assign" | "remove";
 
 export const skillLabel = (skill: SelectableSkill) =>
   `${skill.name} (${skill.ownerName})`;
-
-type UpdateCheck = {
-  catalog: Array<ListedSkill>;
-  check: SkillCheck;
-  error?: unknown;
-};
-
-async function checkUpdates(): Promise<UpdateCheck> {
-  try {
-    const check = await checkSkillUpdates();
-
-    return { check, catalog: await api("skills", "/v1/skills") };
-  } catch (error) {
-    return { catalog: [], check: { failed: [] }, error };
-  }
-}
-
-async function updateSkill(skill: SelectableSkill, updates: UpdateCheck) {
-  if (!skill.installed) {
-    return "not installed from GitHub";
-  }
-
-  if (updates.error) {
-    throw updates.error instanceof Error
-      ? updates.error
-      : new Error(String(updates.error));
-  }
-  const current = updates.catalog.find((each) => each.id === skill.id);
-
-  if (!current || current.source !== "shared" || !current.origin) {
-    throw new Error("Installed skill no longer exists.");
-  }
-
-  const failure = updates.check.failed.find(
-    (each) =>
-      each.repository === current.origin?.repository &&
-      each.branch === current.origin?.branch,
-  );
-
-  if (failure) {
-    throw new Error(failure.message);
-  }
-
-  if (!current.update) {
-    return "already up to date";
-  }
-  await send<"applySkillUpdate">(`${skillPath(skill.id)}/update`, "POST");
-  await invalidateSkill(skill.id);
-
-  return null;
-}
 
 async function assignBot(skill: SelectableSkill, bot: Bot, assigned: boolean) {
   const label = `${skillLabel(skill)} → ${bot.name}`;
@@ -132,21 +78,6 @@ async function deleteSkill(skill: SelectableSkill) {
   return false;
 }
 
-function updater(updates: UpdateCheck, messages: Array<BulkMessage>) {
-  return async (skill: SelectableSkill) => {
-    const skipped = await updateSkill(skill, updates);
-
-    if (skipped) {
-      messages.push({
-        id: `skipped:${skill.id}`,
-        text: `Skipped ${skillLabel(skill)}: ${skipped}.`,
-      });
-    }
-
-    return false;
-  };
-}
-
 export async function applyBulkAction(
   action: BulkAction,
   picked: Array<SelectableSkill>,
@@ -155,18 +86,11 @@ export async function applyBulkAction(
   const failed = new Set<string>();
   const messages: Array<BulkMessage> = [];
 
-  const assigner = (skill: SelectableSkill) =>
-    assignBots(skill, bots, action === "assign", messages);
-
-  let apply = assigner;
-
-  if (action === "delete") {
-    apply = deleteSkill;
-  }
-
-  if (action === "update") {
-    apply = updater(await checkUpdates(), messages);
-  }
+  const apply =
+    action === "delete"
+      ? deleteSkill
+      : (skill: SelectableSkill) =>
+          assignBots(skill, bots, action === "assign", messages);
 
   for (const skill of picked) {
     try {

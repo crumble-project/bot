@@ -412,28 +412,6 @@ test("bulk selection spans sections and filters; delete confirms names and keeps
   );
 });
 
-test("bulk update applies selected GitHub skills, reports skipped skills, and clears selection", async () => {
-  await fixture(async ({ container, select, click, requests }) => {
-    await select("Select all results");
-    expect(container.textContent).toContain("3 selected");
-    expect(container.textContent).toContain(
-      "Update skips skills not installed from GitHub: Shared (Shared), Own (Alpha)",
-    );
-    await click("Update");
-    await waitFor(
-      shows(container, "Skipped Shared (Shared): not installed from GitHub"),
-    );
-    expect(requests).toEqual([
-      "POST /v1/skills/updates/check",
-      "POST /v1/skills/github/update",
-    ]);
-    expect(container.textContent).toContain(
-      "Skipped Own (Alpha): not installed from GitHub",
-    );
-    expect(container.textContent).not.toContain("3 selected");
-  });
-});
-
 test("bulk assign and remove pick several bots, refresh usage, and name per-bot failures", async () => {
   await fixture(async ({ container, select, click, requests, fail }) => {
     await select("Select Shared (Shared)");
@@ -465,8 +443,8 @@ test("bulk assign and remove pick several bots, refresh usage, and name per-bot 
   });
 });
 
-test("section select-all is mixed when partly selected; failed updates can be retried without touching unselected skills", async () => {
-  await fixture(async ({ container, select, click, requests, fail }) => {
+test("section select-all is mixed when partly selected", async () => {
+  await fixture(async ({ container, select }) => {
     await select("Select all shared skills");
     await select("Select Shared (Shared)");
     expect(
@@ -475,33 +453,6 @@ test("section select-all is mixed when partly selected; failed updates can be re
       )?.indeterminate,
     ).toBe(true);
     expect(container.textContent).toContain("1 selected");
-    fail.add("/v1/skills/github/update");
-    await click("Update");
-    await waitFor(shows(container, "Failed GitHub (Shared): Denied by test"));
-    expect(
-      container.querySelector<HTMLInputElement>(
-        '[aria-label="Select GitHub (Shared)"]',
-      )?.checked,
-    ).toBe(true);
-    fail.clear();
-    await click("Update");
-    await waitFor(() => !shows(container, "1 selected")());
-    await select("Select GitHub (Shared)");
-    await click("Update");
-    await waitFor(
-      shows(container, "Skipped GitHub (Shared): already up to date"),
-    );
-    expect(requests.filter((request) => request.endsWith("/update"))).toEqual([
-      "POST /v1/skills/github/update",
-      "POST /v1/skills/github/update",
-    ]);
-    await select("Select Shared (Shared)");
-
-    const update = [
-      ...container.querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent === "Update");
-
-    expect(update?.disabled).toBe(true);
   });
 });
 

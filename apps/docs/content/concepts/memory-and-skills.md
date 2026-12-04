@@ -61,9 +61,6 @@ can do with them:
 
 - **Delete** asks once and lists every selected skill. Deleting a source skill
   keeps any bot-specific copies already made from it.
-- **Update** checks GitHub and applies available updates to selected installed
-  skills. It reports skills skipped because they aren't installed from GitHub or
-  are already up to date. You can still review updates individually first.
 - **Assign to bots** enables shared skills for the bots you choose. For a bot's
   own skill it copies the instructions, description, and reference documents.
   Copies are editable and remember their source by ID. Assigning again skips an
@@ -78,30 +75,6 @@ skills and bots with the reason, and keep failed skills selected so you can
 retry. Successful and skipped skills are deselected. A copy whose source was
 deleted remains an independent editable skill; manage it directly in its bot's
 section.
-
-### Installing Skills from GitHub
-
-To add skills someone published on GitHub, select **Install from GitHub** on
-the **Skills** page and enter `owner/repo`, or a github.com link to a folder.
-Crumble lists every folder with a `SKILL.md`. Check the skills you want and
-the bots that should use them, then select **Install**.
-
-- **Only public repositories.** Crumble reads them without signing in.
-- **Only the instructions.** Each skill imports its `SKILL.md` and the
-  Markdown documents in `references/`. The list shows which other files, such
-  as scripts, are left out, so a skill that depends on them may not work.
-- **Installed skills are shared and read-only.** Nobody can edit them, not
-  you, not a bot. To change one, select **Make a copy**, which creates a
-  normal shared skill that doesn't get updates.
-- **One name, one skill.** A skill whose name a shared skill already has
-  can't be installed until you rename or delete the other one. An installed
-  skill can have the same name as a default skill, and replaces it.
-
-Crumble checks each installed skill's branch once a day, or when you select
-**Check for updates**. A skill whose files changed shows **Update available**.
-Updates never install on their own: open the skill, review the changes, and
-select **Update**. The update is recorded on the **Activity** page, so you can
-revert it.
 
 ## Learned Changes
 

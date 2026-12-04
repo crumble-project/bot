@@ -17,6 +17,7 @@ import {
   parseEntryId,
   parseMessageIndex,
 } from "../shared/entry-ids";
+import { clip } from "../shared/limits";
 
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_SEARCH_LIMIT = 50;
@@ -24,17 +25,31 @@ const DEFAULT_READ_LIMIT = 30;
 const MAX_READ_LIMIT = 50;
 const WINDOW_CHARACTERS = 20_000;
 const MAX_QUERY_CHARS = 500;
+const MAX_TOOL_TEXT_CHARS = 4000;
 const SNIPPET_TOKENS = 32;
+const CHAT_STREAM = "chat";
 
 export type HistoryContext = { agentId: string };
 
 export type HistoryChat = { id: string; name: string };
+
+export type HistoryJob = {
+  id: string;
+  kind: "coding" | "desktop";
+  name: string;
+};
 
 export type HistorySource = {
   chat(context: HistoryContext): Promise<HistoryChat | null>;
   page(
     context: HistoryContext,
     chat: HistoryChat,
+    before?: string,
+  ): Promise<TranscriptPage>;
+  jobs?(context: HistoryContext): Promise<Array<HistoryJob>>;
+  jobPage?(
+    context: HistoryContext,
+    job: HistoryJob,
     before?: string,
   ): Promise<TranscriptPage>;
 };
@@ -46,8 +61,12 @@ export type HistorySender = {
   origin?: MessageOrigin;
 };
 
+export type HistoryScope = "chat" | "jobs" | "all";
+
 export type HistorySearchArgs = {
   query: string;
+  scope?: HistoryScope | undefined;
+  includeTools?: boolean | undefined;
   from?: string | number | undefined;
   to?: string | number | undefined;
   sender?: "owner" | "bot" | undefined;
@@ -56,11 +75,13 @@ export type HistorySearchArgs = {
 };
 
 export type HistorySearchMatch = {
+  stream: string;
   entry: number;
   entryId: string;
   messageId: string;
   sender: HistorySender;
   timestamp: number | null;
+  isTool: boolean;
   snippet: string;
 };
 
@@ -72,6 +93,8 @@ export type HistorySearchResult = {
 };
 
 export type HistoryReadArgs = {
+  stream?: string | undefined;
+  includeTools?: boolean | undefined;
   around?: number | undefined;
   from?: number | undefined;
   to?: number | undefined;
@@ -79,16 +102,19 @@ export type HistoryReadArgs = {
 };
 
 export type HistoryReadMessage = {
+  stream: string;
   entry: number;
   entryId: string;
   messageId: string;
   sender: HistorySender;
   timestamp: number | null;
+  isTool: boolean;
   text: string;
   truncated: boolean;
 };
 
 export type HistoryReadResult = {
+  stream: string;
   messages: Array<HistoryReadMessage>;
   firstEntry: number | null;
   lastEntry: number | null;
@@ -98,21 +124,25 @@ export type HistoryReadResult = {
 };
 
 type IndexedMessageRow = {
+  stream_id: string;
   entry: number;
   msg_index: number;
   entry_id: string;
   message_id: string;
   sender_json: string;
   timestamp: number | null;
+  is_tool: number;
   body: string;
 };
 
 type SearchMatchRow = {
+  stream_id: string;
   entry: number;
   entry_id: string;
   message_id: string;
   sender_json: string;
   timestamp: number | null;
+  is_tool: number;
   snippet: string;
 };
 
@@ -124,6 +154,7 @@ type PreparedMessage = {
   role: string;
   senderJson: string;
   timestamp: number | null;
+  isTool: number;
   body: string;
 };
 
@@ -183,6 +214,32 @@ function bodyOf(message: TranscriptMessage): string | null {
   }
 
   return isConversational(message) ? textOf(message) : null;
+}
+
+function toolBodyOf(message: TranscriptMessage): string | null {
+  if (message.role === "toolResult") {
+    const label = message.toolName ?? "tool";
+    const text = message.content.trim();
+
+    return text
+      ? `[tool_result ${label}] ${clip(text, MAX_TOOL_TEXT_CHARS)}`
+      : null;
+  }
+
+  if (message.kind === ASSISTANT_ENTRY) {
+    const calls = toolCalls(message);
+
+    if (calls.length > 0) {
+      const parts = calls.map(
+        (call) =>
+          `[tool_call ${call.name}] ${clip(JSON.stringify(call.arguments), 1000)}`,
+      );
+
+      return clip(parts.join("\n"), MAX_TOOL_TEXT_CHARS);
+    }
+  }
+
+  return null;
 }
 
 function timestampOf(message: TranscriptMessage): number | null {
@@ -331,23 +388,26 @@ function createIndexDb(): Database {
     CREATE TABLE messages (
       rowid INTEGER PRIMARY KEY,
       agent_id TEXT NOT NULL,
+      stream_id TEXT NOT NULL,
       entry INTEGER NOT NULL,
       msg_index INTEGER NOT NULL,
+      is_tool INTEGER NOT NULL DEFAULT 0,
       entry_id TEXT NOT NULL,
       message_id TEXT NOT NULL,
       role TEXT NOT NULL,
       sender_json TEXT NOT NULL,
       timestamp INTEGER,
       body TEXT NOT NULL,
-      UNIQUE(agent_id, entry, msg_index)
+      UNIQUE(agent_id, stream_id, entry, msg_index, is_tool)
     );
-    CREATE INDEX idx_messages_agent_entry ON messages(agent_id, entry, msg_index);
+    CREATE INDEX idx_messages_stream_entry ON messages(agent_id, stream_id, is_tool, entry, msg_index);
     CREATE INDEX idx_messages_agent_ts ON messages(agent_id, timestamp);
 
     CREATE TABLE tool_entries (
       agent_id TEXT NOT NULL,
+      stream_id TEXT NOT NULL,
       entry INTEGER NOT NULL,
-      PRIMARY KEY(agent_id, entry)
+      PRIMARY KEY(agent_id, stream_id, entry)
     );
 
     CREATE VIRTUAL TABLE messages_fts USING fts5(
@@ -381,11 +441,13 @@ function applyCharacterBudget(
     remaining -= text.length;
 
     result.push({
+      stream: row.stream_id,
       entry: row.entry,
       entryId: row.entry_id,
       messageId: row.message_id,
       sender: parseSender(row.sender_json),
       timestamp: row.timestamp,
+      isTool: row.is_tool === 1,
       text,
       truncated,
     });
@@ -400,12 +462,12 @@ export class HistorySearch {
 
   private readonly insertMessage = this.db.query(`
     INSERT OR IGNORE INTO messages
-      (agent_id, entry, msg_index, entry_id, message_id, role, sender_json, timestamp, body)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (agent_id, stream_id, entry, msg_index, is_tool, entry_id, message_id, role, sender_json, timestamp, body)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   private readonly insertToolEntry = this.db.query(`
-    INSERT OR IGNORE INTO tool_entries (agent_id, entry) VALUES (?, ?)
+    INSERT OR IGNORE INTO tool_entries (agent_id, stream_id, entry) VALUES (?, ?, ?)
   `);
 
   constructor(private readonly source: HistorySource) {}
@@ -414,21 +476,20 @@ export class HistorySearch {
     this.db.close();
   }
 
-  private async sync(context: HistoryContext): Promise<HistoryChat> {
-    const chat = await this.source.chat(context);
-
-    if (!chat || chat.id !== context.agentId) {
-      throw new Error("History chat is unavailable or access is denied");
-    }
-
-    const highWater = this.syncedThrough.get(chat.id) ?? 0;
+  private async syncStream(
+    chat: HistoryChat,
+    streamId: string,
+    fetchPage: (before?: string) => Promise<TranscriptPage>,
+  ): Promise<void> {
+    const syncKey = `${chat.id}:${streamId}`;
+    const highWater = this.syncedThrough.get(syncKey) ?? 0;
     const messages: Array<PreparedMessage> = [];
     const toolEntries: Array<number> = [];
     let maxSeen = highWater;
     let before: string | undefined;
 
     for (;;) {
-      const page = await this.source.page(context, chat, before);
+      const page = await fetchPage(before);
 
       for (const message of page.messages) {
         const entry = entryNumber(chat.id, message.entryId);
@@ -438,8 +499,26 @@ export class HistorySearch {
           maxSeen = entry;
         }
 
+        const senderJson = JSON.stringify(senderOf(chat, message));
+        const ts = timestampOf(message);
+
         if (toolActivityOf(message)) {
           toolEntries.push(entry);
+          const toolText = toolBodyOf(message);
+
+          if (toolText) {
+            messages.push({
+              entry,
+              index,
+              entryId: message.entryId,
+              messageId: message.id,
+              role: message.role,
+              senderJson,
+              timestamp: ts,
+              isTool: 1,
+              body: toolText,
+            });
+          }
         }
 
         const body = bodyOf(message);
@@ -451,8 +530,9 @@ export class HistorySearch {
             entryId: message.entryId,
             messageId: message.id,
             role: message.role,
-            senderJson: JSON.stringify(senderOf(chat, message)),
-            timestamp: timestampOf(message),
+            senderJson,
+            timestamp: ts,
+            isTool: 0,
             body,
           });
         }
@@ -488,8 +568,10 @@ export class HistorySearch {
         for (const row of messages) {
           this.insertMessage.run(
             chat.id,
+            streamId,
             row.entry,
             row.index,
+            row.isTool,
             row.entryId,
             row.messageId,
             row.role,
@@ -500,7 +582,7 @@ export class HistorySearch {
         }
 
         for (const entry of toolEntries) {
-          this.insertToolEntry.run(chat.id, entry);
+          this.insertToolEntry.run(chat.id, streamId, entry);
         }
       });
 
@@ -508,7 +590,55 @@ export class HistorySearch {
     }
 
     if (maxSeen > highWater) {
-      this.syncedThrough.set(chat.id, maxSeen);
+      this.syncedThrough.set(syncKey, maxSeen);
+    }
+  }
+
+  private async sync(
+    context: HistoryContext,
+    scope: HistoryScope,
+    targetStream?: string,
+  ): Promise<HistoryChat> {
+    const chat = await this.source.chat(context);
+
+    if (!chat || chat.id !== context.agentId) {
+      throw new Error("History chat is unavailable or access is denied");
+    }
+
+    if (
+      targetStream === CHAT_STREAM ||
+      (targetStream === undefined && scope !== "jobs")
+    ) {
+      await this.syncStream(chat, CHAT_STREAM, (before) =>
+        this.source.page(context, chat, before),
+      );
+    }
+
+    if (
+      this.source.jobs &&
+      this.source.jobPage &&
+      ((targetStream !== undefined && targetStream !== CHAT_STREAM) ||
+        (targetStream === undefined && scope !== "chat"))
+    ) {
+      const allJobs = await this.source.jobs(context);
+      const jobs =
+        targetStream !== undefined
+          ? allJobs.filter((job) => job.id === targetStream)
+          : allJobs;
+
+      if (targetStream !== undefined && jobs.length === 0) {
+        throw new Error(`History stream "${targetStream}" not found`);
+      }
+
+      const fetchJob = this.source.jobPage.bind(this.source);
+
+      for (const job of jobs) {
+        await this.syncStream(chat, job.id, (before) =>
+          fetchJob(context, job, before),
+        );
+      }
+    } else if (targetStream !== undefined && targetStream !== CHAT_STREAM) {
+      throw new Error(`History stream "${targetStream}" not found`);
     }
 
     return chat;
@@ -519,6 +649,13 @@ export class HistorySearch {
     args: HistorySearchArgs,
   ): Promise<HistorySearchResult> {
     const ftsQuery = buildFtsQuery(args.query);
+    const scope: HistoryScope = args.scope ?? "chat";
+
+    if (scope !== "chat" && scope !== "jobs" && scope !== "all") {
+      throw new Error("scope must be 'chat', 'jobs', or 'all'");
+    }
+
+    const includeTools = args.includeTools ?? scope === "jobs";
     const fromTs = parseTimestampBound(args.from, "from");
     const toTs = parseTimestampBound(args.to, "to");
     const limit = clampInt(
@@ -544,10 +681,22 @@ export class HistorySearch {
       throw new Error("sender must be 'owner' or 'bot'");
     }
 
-    const chat = await this.sync(context);
+    const chat = await this.sync(context, scope);
 
     const clauses = ["messages_fts MATCH ?", "m.agent_id = ?"];
     const params: Array<string | number> = [ftsQuery, chat.id];
+
+    if (scope === "chat") {
+      clauses.push("m.stream_id = ?");
+      params.push(CHAT_STREAM);
+    } else if (scope === "jobs") {
+      clauses.push("m.stream_id != ?");
+      params.push(CHAT_STREAM);
+    }
+
+    if (!includeTools) {
+      clauses.push("m.is_tool = 0");
+    }
 
     if (fromTs !== null) {
       clauses.push("m.timestamp IS NOT NULL AND m.timestamp >= ?");
@@ -584,11 +733,13 @@ export class HistorySearch {
           ? this.db
               .query<SearchMatchRow, Array<string | number>>(
                 `SELECT
+               m.stream_id,
                m.entry,
                m.entry_id,
                m.message_id,
                m.sender_json,
                m.timestamp,
+               m.is_tool,
                snippet(messages_fts, 0, '[', ']', '…', ${SNIPPET_TOKENS}) AS snippet
              FROM messages_fts
              JOIN messages m ON m.rowid = messages_fts.rowid
@@ -604,11 +755,13 @@ export class HistorySearch {
 
       return {
         matches: rows.map((row) => ({
+          stream: row.stream_id,
           entry: row.entry,
           entryId: row.entry_id,
           messageId: row.message_id,
           sender: parseSender(row.sender_json),
           timestamp: row.timestamp,
+          isTool: row.is_tool === 1,
           snippet: row.snippet,
         })),
         total,
@@ -624,6 +777,8 @@ export class HistorySearch {
     context: HistoryContext,
     args: HistoryReadArgs = {},
   ): Promise<HistoryReadResult> {
+    const stream = args.stream ?? CHAT_STREAM;
+    const includeTools = args.includeTools ?? false;
     const around = validEntryBound(args.around, "around");
     const from = validEntryBound(args.from, "from");
     const to = validEntryBound(args.to, "to");
@@ -643,77 +798,83 @@ export class HistorySearch {
       throw new Error("from must be less than or equal to to");
     }
 
-    const chat = await this.sync(context);
+    const chat = await this.sync(
+      context,
+      stream === CHAT_STREAM ? "chat" : "jobs",
+      stream,
+    );
+
+    const toolFilter = includeTools ? "" : " AND is_tool = 0";
     let rows: Array<IndexedMessageRow>;
 
     if (around !== null) {
       const beforeLimit = Math.floor(limit / 2);
 
       const older = this.db
-        .query<IndexedMessageRow, [string, number, number]>(
-          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+        .query<IndexedMessageRow, [string, string, number, number]>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
            FROM messages
-           WHERE agent_id = ? AND entry < ?
-           ORDER BY entry DESC, msg_index DESC
+           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry < ?
+           ORDER BY entry DESC, msg_index DESC, is_tool DESC
            LIMIT ?`,
         )
-        .all(chat.id, around, beforeLimit)
+        .all(chat.id, stream, around, beforeLimit)
         .reverse();
 
       const afterLimit = limit - older.length;
 
       const newer = this.db
-        .query<IndexedMessageRow, [string, number, number]>(
-          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+        .query<IndexedMessageRow, [string, string, number, number]>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
            FROM messages
-           WHERE agent_id = ? AND entry >= ?
-           ORDER BY entry ASC, msg_index ASC
+           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ?
+           ORDER BY entry ASC, msg_index ASC, is_tool ASC
            LIMIT ?`,
         )
-        .all(chat.id, around, afterLimit);
+        .all(chat.id, stream, around, afterLimit);
 
       rows = [...older, ...newer];
     } else if (from !== null && to !== null) {
       rows = this.db
-        .query<IndexedMessageRow, [string, number, number, number]>(
-          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+        .query<IndexedMessageRow, [string, string, number, number, number]>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
            FROM messages
-           WHERE agent_id = ? AND entry >= ? AND entry <= ?
-           ORDER BY entry ASC, msg_index ASC
+           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ? AND entry <= ?
+           ORDER BY entry ASC, msg_index ASC, is_tool ASC
            LIMIT ?`,
         )
-        .all(chat.id, from, to, limit);
+        .all(chat.id, stream, from, to, limit);
     } else if (from !== null) {
       rows = this.db
-        .query<IndexedMessageRow, [string, number, number]>(
-          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+        .query<IndexedMessageRow, [string, string, number, number]>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
            FROM messages
-           WHERE agent_id = ? AND entry >= ?
-           ORDER BY entry ASC, msg_index ASC
+           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ?
+           ORDER BY entry ASC, msg_index ASC, is_tool ASC
            LIMIT ?`,
         )
-        .all(chat.id, from, limit);
+        .all(chat.id, stream, from, limit);
     } else if (to !== null) {
       rows = this.db
-        .query<IndexedMessageRow, [string, number, number]>(
-          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+        .query<IndexedMessageRow, [string, string, number, number]>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
            FROM messages
-           WHERE agent_id = ? AND entry <= ?
-           ORDER BY entry DESC, msg_index DESC
+           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry <= ?
+           ORDER BY entry DESC, msg_index DESC, is_tool DESC
            LIMIT ?`,
         )
-        .all(chat.id, to, limit)
+        .all(chat.id, stream, to, limit)
         .reverse();
     } else {
       rows = this.db
-        .query<IndexedMessageRow, [string, number]>(
-          `SELECT entry, msg_index, entry_id, message_id, sender_json, timestamp, body
+        .query<IndexedMessageRow, [string, string, number]>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
            FROM messages
-           WHERE agent_id = ?
-           ORDER BY entry DESC, msg_index DESC
+           WHERE agent_id = ? AND stream_id = ?${toolFilter}
+           ORDER BY entry DESC, msg_index DESC, is_tool DESC
            LIMIT ?`,
         )
-        .all(chat.id, limit)
+        .all(chat.id, stream, limit)
         .reverse();
     }
 
@@ -723,13 +884,15 @@ export class HistorySearch {
 
     if (!first || !last) {
       const hasAnyTool =
+        !includeTools &&
         this.db
-          .query<{ found: number }, [string]>(
-            `SELECT 1 AS found FROM tool_entries WHERE agent_id = ? LIMIT 1`,
+          .query<{ found: number }, [string, string]>(
+            `SELECT 1 AS found FROM tool_entries WHERE agent_id = ? AND stream_id = ? LIMIT 1`,
           )
-          .get(chat.id) !== null;
+          .get(chat.id, stream) !== null;
 
       return {
+        stream,
         messages: [],
         firstEntry: null,
         lastEntry: null,
@@ -741,35 +904,40 @@ export class HistorySearch {
 
     const hasBefore =
       this.db
-        .query<{ found: number }, [string, number, number, number]>(
+        .query<{ found: number }, [string, string, number, number, number]>(
           `SELECT 1 AS found FROM messages
-           WHERE agent_id = ? AND (entry < ? OR (entry = ? AND msg_index < ?))
+           WHERE agent_id = ? AND stream_id = ?${toolFilter}
+             AND (entry < ? OR (entry = ? AND msg_index < ?))
            LIMIT 1`,
         )
-        .get(chat.id, first.entry, first.entry, first.msg_index) !== null;
+        .get(chat.id, stream, first.entry, first.entry, first.msg_index) !==
+      null;
 
     const hasAfter =
       this.db
-        .query<{ found: number }, [string, number, number, number]>(
+        .query<{ found: number }, [string, string, number, number, number]>(
           `SELECT 1 AS found FROM messages
-           WHERE agent_id = ? AND (entry > ? OR (entry = ? AND msg_index > ?))
+           WHERE agent_id = ? AND stream_id = ?${toolFilter}
+             AND (entry > ? OR (entry = ? AND msg_index > ?))
            LIMIT 1`,
         )
-        .get(chat.id, last.entry, last.entry, last.msg_index) !== null;
+        .get(chat.id, stream, last.entry, last.entry, last.msg_index) !== null;
 
     const toolStart = hasBefore ? first.entry : 0;
     const toolEnd = hasAfter ? last.entry : Number.MAX_SAFE_INTEGER;
 
     const omittedToolActivity =
+      !includeTools &&
       this.db
-        .query<{ found: number }, [string, number, number]>(
+        .query<{ found: number }, [string, string, number, number]>(
           `SELECT 1 AS found FROM tool_entries
-           WHERE agent_id = ? AND entry >= ? AND entry <= ?
+           WHERE agent_id = ? AND stream_id = ? AND entry >= ? AND entry <= ?
            LIMIT 1`,
         )
-        .get(chat.id, toolStart, toolEnd) !== null;
+        .get(chat.id, stream, toolStart, toolEnd) !== null;
 
     return {
+      stream,
       messages,
       firstEntry: first.entry,
       lastEntry: last.entry,

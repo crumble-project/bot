@@ -545,6 +545,20 @@ function ProviderField({
   providers: Array<Provider>;
   selection: ReturnType<typeof useBotModel>;
 }) {
+  const configured = providers.some((each) => each.configured);
+
+  if (providers.length <= 1) {
+    return configured ? null : (
+      <FieldDescription>
+        Soma is not connected yet.{" "}
+        <Link to="/settings/providers" className="underline">
+          Connect it in Settings
+        </Link>
+        .
+      </FieldDescription>
+    );
+  }
+
   return (
     <Field>
       <FieldLabel htmlFor="provider">Provider</FieldLabel>
@@ -558,7 +572,7 @@ function ProviderField({
           setModel("");
         }}
       />
-      {!providers.some((each) => each.configured) && (
+      {!configured && (
         <FieldDescription>
           No provider is set up yet.{" "}
           <Link to="/settings/providers" className="underline">
