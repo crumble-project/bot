@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import type { Dirent } from "node:fs";
 import { logWarning } from "../shared/process-log";
 import { join, relative, resolve } from "node:path";
 import { Context, Effect, Layer } from "effect";
@@ -84,6 +85,20 @@ function parseSkill(
   };
 }
 
+const isDirectoryEntry = (root: string, entry: Dirent) => {
+  if (entry.isDirectory()) {
+    return true;
+  }
+
+  if (!entry.isSymbolicLink()) {
+    return false;
+  }
+
+  const target = join(root, entry.name);
+
+  return existsSync(target) && statSync(target).isDirectory();
+};
+
 export function loadDefaultSkills(root: string): Array<DefaultSkill> {
   const resolved = resolve(root);
 
@@ -92,7 +107,7 @@ export function loadDefaultSkills(root: string): Array<DefaultSkill> {
   }
 
   const entries = readdirSync(resolved, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => isDirectoryEntry(resolved, entry))
     .sort((a, b) => a.name.localeCompare(b.name));
 
   if (entries.length > MAX_SKILLS) {
@@ -112,8 +127,12 @@ export function loadDefaultSkills(root: string): Array<DefaultSkill> {
 
 export class DefaultSkills extends Context.Service<
   DefaultSkills,
-  Array<DefaultSkill>
+  { readonly list: Effect.Effect<Array<DefaultSkill>> }
 >()("crumble/skills/DefaultSkills") {
+  static fixed(skills: Array<DefaultSkill>) {
+    return DefaultSkills.of({ list: Effect.succeed(skills) });
+  }
+
   static layer(root: string, explicit: boolean) {
     return Layer.effect(
       DefaultSkills,
@@ -130,7 +149,22 @@ export class DefaultSkills extends Context.Service<
           );
         }
 
-        return loadDefaultSkills(root);
+        let cached = loadDefaultSkills(root);
+
+        return DefaultSkills.of({
+          list: Effect.sync(() => {
+            try {
+              cached = loadDefaultSkills(root);
+            } catch (error) {
+              logWarning(
+                `Failed to reload common skills from ${root}; keeping previous snapshot`,
+                error,
+              );
+            }
+
+            return cached;
+          }),
+        });
       }),
     );
   }

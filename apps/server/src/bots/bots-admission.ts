@@ -6,7 +6,6 @@ import { errorText } from "../shared/errors";
 import { parseRequestId } from "../shared/request-ids";
 import type { InputOrigin } from "../transcript/origins";
 import { frameInput } from "./input-framing";
-import { isChatTurn } from "./bots-context";
 import type { BotsContext } from "./bots-context";
 import type { BotsLookup } from "./bots-lookup";
 import type { BotsNotifications } from "./bots-notifications";
@@ -19,7 +18,6 @@ type AdmissionDeps = {
     execution: Execution,
     submissionId: string,
     owner: Agent,
-    legacy?: boolean,
   ) => Effect.Effect<void>;
 };
 
@@ -62,19 +60,16 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
     execution: Execution,
     owner: Agent,
   ) {
-    const attachments = yield* executions.attachments(execution.id);
-    const legacy = attachments.kind === "legacy" && isChatTurn(execution);
-
     if (execution.submissionId) {
-      return { submissionId: execution.submissionId, legacy };
+      return execution.submissionId;
     }
 
+    const attachmentIds = yield* executions.attachments(execution.id);
     const origin = yield* deps.origin(execution);
 
-    const files =
-      attachments.kind === "files" && attachments.ids.length
-        ? yield* runtime.resolveFiles(owner.id, attachments.ids)
-        : [];
+    const files = attachmentIds.length
+      ? yield* runtime.resolveFiles(owner.id, attachmentIds)
+      : [];
 
     const event = yield* eventInput(execution);
     const call = yield* callNote(execution);
@@ -98,36 +93,19 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
       },
     );
 
-    const submissionId = yield* pi(() =>
+    return yield* pi(() =>
       runtime.submit(
         owner,
         execution.conversationId,
         execution.prompt,
         execution.requestId,
         {
-          input: legacy
-            ? {
-                ...prepared,
-                data: {
-                  ...prepared.data,
-                  files:
-                    attachments.kind === "legacy"
-                      ? attachments.attachments.map((_, index) => ({
-                          id: `legacy:${execution.id}:${index}`,
-                          deleted: true,
-                        }))
-                      : [],
-                },
-                modelContent: `${modelContent}\n\nFiles attached before the update didn't survive. Ask the owner to send them again if you need them.`,
-              }
-            : { ...prepared, modelContent },
+          input: { ...prepared, modelContent },
           origin,
           files,
         },
       ),
     );
-
-    return { submissionId, legacy };
   });
 
   const cancelled = Effect.fnUntraced(function* (
@@ -148,7 +126,7 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
 
   const run = (execution: Execution, owner: Agent) =>
     Effect.gen(function* () {
-      const { submissionId, legacy } = yield* submit(execution, owner);
+      const submissionId = yield* submit(execution, owner);
 
       yield* executions.update(execution.id, {
         submissionId,
@@ -158,7 +136,7 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
       yield* FiberMap.run(
         monitors,
         execution.id,
-        deps.monitor(execution, submissionId, owner, legacy),
+        deps.monitor(execution, submissionId, owner),
         { onlyIfMissing: true },
       );
     }).pipe(Effect.onError((cause) => failed(execution, cause)));

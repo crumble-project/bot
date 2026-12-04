@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { loadDefaultSkills } from "./default-skills";
+import { Effect } from "effect";
+import { DefaultSkills, loadDefaultSkills } from "./default-skills";
 
 test("loads frontmatter and body skills in deterministic directory order", async () => {
   const root = mkdtempSync(join(tmpdir(), "crumble-default-skills-"));
@@ -42,5 +43,51 @@ test("rejects malformed or empty skill documents and tolerates an empty catalog"
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("reloads added, symlinked, and removed skills live and keeps last good snapshot on error", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crumble-default-skills-"));
+  const external = mkdtempSync(join(tmpdir(), "crumble-external-skill-"));
+
+  try {
+    const list = await Effect.runPromise(
+      Effect.gen(function* () {
+        const service = yield* DefaultSkills;
+
+        return () => Effect.runPromise(service.list);
+      }).pipe(Effect.provide(DefaultSkills.layer(root, true))),
+    );
+
+    expect(await list()).toEqual([]);
+
+    mkdirSync(join(root, "local"));
+    await Bun.write(
+      join(root, "local", "SKILL.md"),
+      "---\nname: Local\ndescription: Local skill\n---\nLocal steps",
+    );
+    expect((await list()).map((skill) => skill.name)).toEqual(["Local"]);
+
+    await Bun.write(
+      join(external, "SKILL.md"),
+      "---\nname: Linked\ndescription: Linked skill\n---\nLinked steps",
+    );
+    symlinkSync(external, join(root, "linked"));
+    expect((await list()).map((skill) => skill.name)).toEqual([
+      "Linked",
+      "Local",
+    ]);
+
+    await Bun.write(join(root, "local", "SKILL.md"), "---\nname: Broken\n");
+    expect((await list()).map((skill) => skill.name)).toEqual([
+      "Linked",
+      "Local",
+    ]);
+
+    rmSync(join(root, "local"), { recursive: true, force: true });
+    expect((await list()).map((skill) => skill.name)).toEqual(["Linked"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(external, { recursive: true, force: true });
   }
 });

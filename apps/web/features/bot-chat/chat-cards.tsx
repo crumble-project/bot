@@ -2,7 +2,6 @@ import { botRequestResult } from "@/features/bot-requests/bot-request-card";
 import { callRequestResult } from "@/features/call-requests/call-request-card";
 import { desktopScreenshotResult } from "@/features/bot-desktop/desktop-screenshot";
 import { credentialRequestResult } from "@/features/credentials/credential-request";
-import { heldActionEvent } from "@/features/bot-desktop/held-action";
 import { jobFailureEvent, jobResult } from "@/features/jobs/job-card";
 import { jobQuestionEvent } from "@/features/jobs/job-question";
 import { loginRequestResult } from "@/features/logins/login-request";
@@ -25,7 +24,6 @@ const TOOL_RESULTS: Array<MessageCard> = [
 
 const EVENTS: Array<MessageCard> = [
   jobQuestionEvent,
-  heldActionEvent,
   jobFailureEvent,
   callEvent,
 ];

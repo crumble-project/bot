@@ -16,7 +16,6 @@ export type ChatReference = z.infer<typeof chatReference>;
 export const replySurface = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("text") }),
   z.object({ kind: z.literal("tool-card"), toolCallId: z.string().min(1) }),
-  z.object({ kind: z.literal("held-action"), actionId: z.string().min(1) }),
 ]);
 
 export type ReplySurface = z.infer<typeof replySurface>;

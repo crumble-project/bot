@@ -11,9 +11,6 @@ import {
   CHANGE_TARGETS,
   CONTROL_HOLDERS,
   EXECUTION_STATUSES,
-  HELD_ACTION_STATUSES,
-  MEMORY_SOURCE_KINDS,
-  OWNER_MESSAGE_SOURCES,
   SCRIPT_RUN_STATUSES,
   SIGN_IN_METHODS,
 } from "../shared/domain";
@@ -21,7 +18,6 @@ import { agentInput, THINKING_LEVELS } from "./agents";
 import { PLUGIN_CONTRIBUTIONS } from "./plugins";
 import { loginFieldInput } from "./secrets";
 import { SCHEDULE_KINDS } from "./schedules";
-import { SKILL_STATES } from "./skills";
 import { avatarDefinitionSchema } from "./avatar";
 import { replyEvent } from "./reply-event";
 import { replyReference } from "./push";
@@ -102,6 +98,7 @@ export const agentResponse = z
     }),
     description: z.string(),
     instructions: z.string(),
+    memory: z.string(),
     provider: z.string(),
     model: z.string(),
     webSearchProvider: z.enum(WEB_SEARCH_PROVIDER_IDS).nullable().optional(),
@@ -109,12 +106,6 @@ export const agentResponse = z
     tools: strings.openapi({
       description:
         "The bot's tools; always includes `schedule` and `codemode`.",
-    }),
-    skills: z.array(z.object({ name: z.string(), instructions: z.string() })),
-    sharedSkills: strings.optional(),
-    sharedMemory: z.boolean().optional().openapi({
-      description:
-        "True whenever `tools` includes `memory`; the server ignores it in input.",
     }),
     mcpServers: strings,
     delegates: strings.openapi({
@@ -128,25 +119,6 @@ export const agentResponse = z
       .openapi({
         description:
           "The model for this bot's desktop jobs; unset, they use the bot's own model.",
-      }),
-    review: z
-      .object({
-        enabled: z.boolean(),
-        skillThreshold: z.number().int(),
-        memoryThreshold: z.number().int(),
-        maxInputTokens: z.number().int().optional(),
-      })
-      .optional()
-      .openapi({
-        description:
-          "How the bot reviews its turns to learn: whether at all, after how many tool-activity rounds for skills and memory, and how much of a turn a review reads. Unset means enabled with thresholds of 10.",
-      }),
-    reviewModel: z
-      .object({ provider: z.string(), model: z.string() })
-      .optional()
-      .openapi({
-        description:
-          "The model that runs this bot's reviews; unset, they use the bot's own model.",
       }),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -277,13 +249,6 @@ const message = z
       .openapi({
         description:
           "On a `job-question` event: the job that asked the owner the question in `content`. Whether it still waits is the job's `question` in its listing.",
-      }),
-    heldAction: z
-      .object({ id: z.string(), job: z.string() })
-      .optional()
-      .openapi({
-        description:
-          "On a `held-action` event: the desktop job action waiting for the owner. Its state is under `/v1/agents/{id}/held-actions`.",
       }),
     call: z
       .object({
@@ -533,20 +498,6 @@ export const scheduleRunResponse = z
   })
   .openapi("ScheduleRun");
 
-const memorySourceResponse = z
-  .object({
-    kind: z.enum(MEMORY_SOURCE_KINDS),
-    name: z.string().optional().openapi({
-      description: "The task or bot, as named when the memory was saved.",
-    }),
-    scheduleId: z.string().optional().openapi({ description: "For `task`." }),
-    agentId: z.string().optional().openapi({ description: "For `bot`." }),
-  })
-  .openapi("MemorySource", {
-    description:
-      "Where the memory was saved: the owner's bot chat, the owner directly, a scheduled task, or another bot's request.",
-  });
-
 export const credentialResponse = z
   .object({
     name: z.string(),
@@ -637,83 +588,6 @@ export const loginRequestResponse = z
   })
   .openapi("LoginRequest");
 
-export const heldActionResponse = z
-  .object({
-    id: z.string(),
-    job: z.string().openapi({ description: "The desktop job's name." }),
-    action: z.string().openapi({ description: "The action in plain words." }),
-    page: z.string().nullable().openapi({
-      description: "The URL of the page the job read last.",
-    }),
-    ownerMessages: z
-      .array(
-        z.object({
-          requestId: z.string(),
-          text: z.string(),
-          from: z.enum(OWNER_MESSAGE_SOURCES),
-        }),
-      )
-      .openapi({
-        description: "The owner messages the action was checked against.",
-      }),
-    reason: z
-      .string()
-      .openapi({ description: "Why the intent check held it." }),
-    status: z.enum(HELD_ACTION_STATUSES),
-    declineReason: z.string().nullable(),
-    heldAt: z.string(),
-    decidedAt: z.string().nullable(),
-  })
-  .openapi("HeldAction");
-
-const judgeChoice = z
-  .object({
-    provider: z.string(),
-    model: z.string(),
-    name: z.string(),
-    kind: z.enum(["classifier", "chat"]),
-  })
-  .openapi("JudgeChoice");
-
-export const judgeModelResponse = z
-  .object({
-    judgeModel: z
-      .object({ provider: z.string(), model: z.string() })
-      .nullable()
-      .openapi({
-        description:
-          "The owner's classifier; null uses the default, GPT-6 Luna through OpenAI Decisions.",
-      }),
-    effective: judgeChoice.nullable().openapi({
-      description:
-        "The model that judges now: a classifier, or a small chat model when no key reaches one. Null when no model is available; then only commit points are held.",
-    }),
-    choices: z.array(judgeChoice).openapi({
-      description: "The classifier models the account's provider keys reach.",
-    }),
-  })
-  .openapi("JudgeModel");
-
-const visionChoice = z
-  .object({ provider: z.string(), model: z.string(), name: z.string() })
-  .openapi("VisionChoice");
-
-export const visionModelResponse = z
-  .object({
-    visionModel: z
-      .object({ provider: z.string(), model: z.string() })
-      .nullable()
-      .openapi({
-        description:
-          "The model that describes images for bots whose model can't read them. Null when off: such bots refuse images in their chat.",
-      }),
-    choices: z.array(visionChoice).openapi({
-      description:
-        "The chat models that read images and that the account's provider keys reach.",
-    }),
-  })
-  .openapi("VisionModel");
-
 export const loginsResponse = z
   .object({
     logins: z.array(loginResponse),
@@ -747,59 +621,9 @@ export const botRequestResponse = z
   })
   .openapi("BotRequest");
 
-export const memoryResponse = z
-  .object({
-    id: z.string(),
-    agentId: z.string().nullable(),
-    content: z.string(),
-    source: z.union([memorySourceResponse, z.null()]),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-  })
-  .openapi("Memory");
-
 export const skillDocumentResponse = z
   .object({ path: z.string(), content: z.string() })
   .openapi("SkillDocument");
-
-export const skillOriginResponse = z
-  .object({
-    repository: z.string().openapi({ description: "`owner/repo`." }),
-    branch: z.string(),
-    path: z
-      .string()
-      .openapi({ description: "The skill's folder; empty for the root." }),
-    commit: z.string(),
-    digest: z.string().openapi({
-      description:
-        "Fingerprint of the imported files; an update is available when upstream's differs.",
-    }),
-  })
-  .openapi("SkillOrigin", {
-    description:
-      "Where an installed skill came from. Installed skills are read-only.",
-  });
-
-export const skillUpdateResponse = z
-  .object({
-    commit: z.string(),
-    removed: z.boolean().openapi({
-      description: "The skill's folder is gone from the branch.",
-    }),
-  })
-  .openapi("SkillUpdate", {
-    description: "The newer upstream commit of an installed skill.",
-  });
-
-export const skillResponse = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    instructions: z.string(),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-  })
-  .openapi("Skill");
 
 export const skillPackageResponse = z
   .object({
@@ -815,30 +639,19 @@ export const skillPackageResponse = z
     sourceExecutionId: z.string().nullable(),
     useCount: z.number().int(),
     lastUsedAt: z.string().nullable(),
-    state: z.enum(SKILL_STATES),
     pinned: z.boolean(),
-    copiedFromSkillId: z.uuid().nullable().optional(),
-    origin: skillOriginResponse.nullable().optional(),
   })
   .openapi("SkillPackage");
 
 export const listedSkillResponse = z
-  .discriminatedUnion("source", [
-    skillResponse.extend({
-      source: z.literal("shared"),
-      description: z.string().optional(),
-      origin: skillOriginResponse.nullable().optional(),
-      update: skillUpdateResponse.nullable().optional(),
-    }),
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      description: z.string().optional(),
-      instructions: z.string(),
-      path: z.string(),
-      source: z.literal("bundled"),
-    }),
-  ])
+  .object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().optional(),
+    instructions: z.string(),
+    path: z.string(),
+    source: z.literal("bundled"),
+  })
   .openapi("ListedSkill");
 
 const changeSourceResponse = z
@@ -856,22 +669,13 @@ export const learnedChangeResponse = z
     target: z.enum(CHANGE_TARGETS),
     targetId: z.string(),
     action: z.enum(CHANGE_ACTIONS),
-    before: z.union([skillPackageResponse, memoryResponse, z.null()]),
-    after: z.union([skillPackageResponse, memoryResponse, z.null()]),
+    before: z.union([skillPackageResponse, z.null()]),
+    after: z.union([skillPackageResponse, z.null()]),
     source: z.union([changeSourceResponse, z.null()]),
     revertsId: z.string().nullable(),
     createdAt: z.string(),
   })
   .openapi("LearnedChange");
-
-export const reviewResultResponse = z
-  .object({
-    executionId: z.string(),
-    agentId: z.string(),
-    createdAt: z.string(),
-    changes: z.array(learnedChangeResponse),
-  })
-  .openapi("ReviewResult");
 
 export const scheduleResponse = z
   .object({
@@ -933,44 +737,22 @@ export const activityFeedResponse = z
 
 const authType = z.enum(SIGN_IN_METHODS);
 
-export const loginMethod = z
-  .object({
-    type: authType,
-    label: z.string(),
-    subscription: z.boolean(),
-  })
-  .openapi("ProviderLoginMethod");
-
-export const externalAuthResponse = z
-  .object({
-    status: z.enum(["signed_in", "signed_out", "cli_missing", "error"]),
-    cliVersion: z.string().nullable(),
-    signInCommand: z.string().nullable(),
-    signOutCommand: z.string().nullable(),
-    message: z.string().nullable(),
-  })
-  .openapi("ProviderExternalAuth");
-
 export const providerResponse = z
   .object({
     provider: z.string(),
     name: z.string(),
     configured: z.boolean(),
-    authMethods: z.array(loginMethod),
     credentialType: authType.nullable(),
     apiKey: secretStatusResponse,
     baseUrl: z.string().nullable(),
     requiresBaseUrl: z.boolean(),
-    activeLoginId: z.string().nullable(),
-    externalAuth: externalAuthResponse.nullable(),
   })
   .openapi("Provider");
 
 const usageTotals = {
   tokens: z.number(),
   cost: z.number().openapi({
-    description:
-      "US dollars. Zero for providers that bill by subscription, such as Claude Code.",
+    description: "US dollars. Zero for subscription-billed providers.",
   }),
 };
 
@@ -980,75 +762,10 @@ export const usageResponse = z
       z.object({ provider: z.string(), model: z.string(), ...usageTotals }),
     ),
     tools: z.array(z.object({ name: z.string(), ...usageTotals })).openapi({
-      description:
-        "Tools that call a model of their own, such as vision questions and intent checks.",
+      description: "Tools that call a model of their own.",
     }),
   })
   .openapi("Usage");
-
-export const loginPrompt = z.object({
-  id: z.string(),
-  type: z.enum(["text", "secret", "select", "manual_code"]),
-  message: z.string(),
-  placeholder: z.string().optional(),
-  options: z
-    .array(
-      z.object({
-        id: z.string(),
-        label: z.string(),
-        description: z.string().optional(),
-      }),
-    )
-    .optional(),
-});
-
-export const loginEvent = z
-  .discriminatedUnion("type", [
-    z.object({
-      type: z.literal("info"),
-      message: z.string(),
-      links: z
-        .array(z.object({ url: z.string(), label: z.string().optional() }))
-        .optional(),
-    }),
-    z.object({
-      type: z.literal("auth_url"),
-      url: z.string(),
-      instructions: z.string().optional(),
-    }),
-    z.object({
-      type: z.literal("device_code"),
-      userCode: z.string(),
-      verificationUri: z.string(),
-      intervalSeconds: z.number().optional(),
-      expiresInSeconds: z.number().optional(),
-    }),
-    z.object({ type: z.literal("progress"), message: z.string() }),
-  ])
-  .openapi("ProviderLoginEvent");
-
-export const loginSessionResponse = z
-  .object({
-    id: z.string(),
-    provider: z.string(),
-    method: authType,
-    status: z.enum(["pending", "succeeded", "failed", "cancelled", "expired"]),
-    createdAt: z.number(),
-    expiresAt: z.number(),
-    prompt: loginPrompt.nullable(),
-    events: z.array(loginEvent),
-    failure: z
-      .object({
-        code: z.enum([
-          "provider_failure",
-          "callback_unavailable",
-          "storage_failure",
-        ]),
-        message: z.string(),
-      })
-      .nullable(),
-  })
-  .openapi("ProviderLoginSession");
 
 export const modelResponse = z
   .object({
@@ -1172,27 +889,6 @@ export const botStatusEvent = z
       "A bot's status changed, sent as the `bot-status` event on /v1/events. Every bot's status is sent on connect.",
   });
 
-export const learnedEvent = z
-  .object({
-    type: z.literal("learned"),
-    agentId: z.string(),
-    agentName: z.string(),
-    executionId: z.string(),
-    changes: z.array(
-      z.object({
-        changeId: z.string(),
-        target: z.enum(CHANGE_TARGETS),
-        action: z.enum(CHANGE_ACTIONS),
-        name: z.string(),
-      }),
-    ),
-    createdAt: z.string(),
-  })
-  .openapi("LearnedEvent", {
-    description:
-      "A bot's review of one of its turns changed its skills or memory, sent as the `learned` event on /v1/events. Clients show a short notice in the bot chat and link to the change record.",
-  });
-
 export const activityEvent = z
   .discriminatedUnion("type", [replyEvent, chatPreviewEvent])
   .openapi("ActivityEvent");
@@ -1222,11 +918,6 @@ export const eventSchemas: Array<{
     schema: activityEvent,
     component: "ActivityEvent",
     artifact: "activity-event.schema.json",
-  },
-  {
-    schema: learnedEvent,
-    component: "LearnedEvent",
-    artifact: "learned-event.schema.json",
   },
   {
     schema: pinsEvent,

@@ -50,7 +50,6 @@ import { HarnessFiles } from "../shared/harness-files";
 import { isCallOnly } from "../shared/chat-only";
 import type { defineAnchorTask } from "../shared/anchor-task";
 import { ProviderModels } from "../providers/providers";
-import { BotMemory } from "../memory/bot-memory";
 import { memoryExtension } from "../memory/memory-tool";
 import type { MemoryStore } from "../memory/memory-tool";
 import { SettingsRepository } from "../shared/settings-repository";
@@ -90,13 +89,7 @@ import type {
   TranscriptPage,
 } from "../transcript/transcript";
 import { InvalidInput, NotFound } from "../shared/errors";
-import {
-  chosenVisionModel,
-  describesImages,
-  readsImages,
-  visionExtension,
-} from "../vision/vision";
-import type { VisionModelRef } from "../vision/vision";
+import { readsImages } from "../shared/attachment-rules";
 
 export const OWNER_TIMEZONE = "owner-timezone";
 
@@ -118,7 +111,6 @@ export type RuntimeCallbacks = MemoryStore & {
     agentId: string,
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<Set<string>>;
-  visionModel: () => VisionModelRef | undefined;
   extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
   jobExtensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
   conversationKinds: () => Array<ConversationKind>;
@@ -149,8 +141,6 @@ export type SnapshotOptions = {
 
 export type RuntimeWatch = (snapshot: RuntimeSnapshot) => void | Promise<void>;
 
-type OpenedHarness = { harness?: Harness | undefined };
-
 type HarnessRecord = {
   harness: Harness;
   models: Models;
@@ -162,8 +152,6 @@ type HarnessRecord = {
   memoryExtension: Extension;
   skillExtension: Extension;
   libraryExtension: Extension;
-  visionExtension: Extension;
-  askAboutImage: BotTool;
   kinds: Array<ConversationKind>;
   jobKnowledgeExtension: Extension;
   registry: ReturnType<typeof createRegistry>;
@@ -323,19 +311,14 @@ async function ensureModel(
 type ModelBlocks = ReturnType<typeof modelBlocks>;
 
 export const unreadableImages = (agent: Pick<Agent, "name" | "model">) =>
-  `${agent.name}'s model (${agent.model}) can't read images. Choose a model that accepts images in ${agent.name}'s profile, or set a vision model in Settings to describe images for it.`;
+  `${agent.name}'s model (${agent.model}) can't read images. Choose a model that accepts images in ${agent.name}'s profile.`;
 
 function assertImageSupport(
   agent: Agent,
   model: { input?: ReadonlyArray<string> } | undefined,
   blocks: ModelBlocks,
-  vision: VisionModelRef | undefined,
 ) {
-  if (
-    blocks.some((item) => item.type === "image") &&
-    !readsImages(model) &&
-    !vision
-  ) {
+  if (blocks.some((item) => item.type === "image") && !readsImages(model)) {
     throw new InvalidInput({ message: unreadableImages(agent) });
   }
 }
@@ -564,7 +547,7 @@ export class AgentRuntime {
             return jobKnowledge(
               current.instructions,
               await this.availableSkills(current),
-              await this.callbacks.listMemory(current.id),
+              await this.callbacks.readMemory(current.id),
             );
           },
         },
@@ -602,14 +585,6 @@ export class AgentRuntime {
     const tools = this.toolExtensions(agent);
     const { registry } = tools;
 
-    const opened: OpenedHarness = {};
-
-    const vision = visionExtension({
-      harness: () => opened.harness,
-      visionModel: () => this.callbacks.visionModel(),
-    });
-
-    registry.install(vision.extension);
     const kinds = this.callbacks.conversationKinds();
 
     for (const kind of kinds) {
@@ -636,8 +611,6 @@ export class AgentRuntime {
       choices,
     });
 
-    opened.harness = harness;
-
     if (agent.enabled) {
       harness.resume();
     }
@@ -647,8 +620,6 @@ export class AgentRuntime {
       harness,
       models,
       choices,
-      visionExtension: vision.extension,
-      askAboutImage: vision.ask,
       jobKnowledgeExtension,
       kinds,
       extensions,
@@ -687,13 +658,9 @@ export class AgentRuntime {
       skill: skillCount > 0 ? [record.skill] : [],
       skillManage: record.skillManage,
       library: record.library,
-      vision: this.describesImagesFor(record, agent)
-        ? [record.askAboutImage]
-        : [],
       memoryExtension: record.memoryExtension,
       skillExtension: record.skillExtension,
       libraryExtension: record.libraryExtension,
-      visionExtension: record.visionExtension,
       offered,
     };
   }
@@ -745,7 +712,7 @@ export class AgentRuntime {
     if (!conversation) {
       throw new Error("Conversation not found");
     }
-    const memory = await this.callbacks.listMemory(agent.id);
+    const memory = await this.callbacks.readMemory(agent.id);
     const clock = clockInstructions(this.callbacks.ownerTimezone);
 
     await conversation.configure(
@@ -842,21 +809,11 @@ export class AgentRuntime {
     return { conversation, entry: status.entry };
   }
 
-  private describesImagesFor(record: HarnessRecord, agent: Agent) {
-    return describesImages(
-      this.callbacks.visionModel(),
-      record.models.getModel(agent.provider, agent.model),
-    );
-  }
-
   async acceptsImages(agent: Agent) {
     const { models } = await this.open(agent);
     await ensureModel(models, agent);
 
-    return (
-      readsImages(models.getModel(agent.provider, agent.model)) ||
-      this.callbacks.visionModel() !== undefined
-    );
+    return readsImages(models.getModel(agent.provider, agent.model));
   }
 
   async complete(
@@ -931,7 +888,7 @@ export class AgentRuntime {
     const conversation = await this.configure(record, agent, conversationId);
     const model = record.models.getModel(agent.provider, agent.model);
 
-    assertImageSupport(agent, model, blocks, this.callbacks.visionModel());
+    assertImageSupport(agent, model, blocks);
 
     const draft = {
       type: "input" as const,
@@ -1323,7 +1280,6 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
       Effect.gen(function* () {
         const agents = yield* AgentRepository;
         const settings = yield* SettingsRepository;
-        const memory = yield* BotMemory;
         const extensions = yield* BotExtensions;
         const models = yield* ProviderModels;
         const skillLibrary = yield* BotSkills;
@@ -1357,25 +1313,15 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
 
                   return Predicate.isString(timezone) ? timezone : undefined;
                 },
-                visionModel: () =>
-                  Effect.runSync(
-                    chosenVisionModel.pipe(
-                      Effect.provideService(SettingsRepository, settings),
-                    ),
-                  ),
                 extensions: (agent) => extensions.forAgent(agent),
-                listMemory: (agentId) =>
-                  Effect.runPromise(memory.list(agentId)),
-                createMemory: (agentId, content, shared, context) =>
+                readMemory: (agentId) =>
                   Effect.runPromise(
-                    memory.create(agentId, content, shared, context),
+                    agents
+                      .get(agentId)
+                      .pipe(Effect.map((agent) => agent?.memory ?? "")),
                   ),
-                updateMemory: (agentId, id, content, context) =>
-                  Effect.runPromise(
-                    memory.update(agentId, id, content, context),
-                  ),
-                deleteMemory: (agentId, id, context) =>
-                  Effect.runPromise(memory.delete(agentId, id, context)),
+                writeMemory: (agentId, content) =>
+                  Effect.runPromise(agents.setMemory(agentId, content)),
               }),
           ),
           (runtime) => Effect.promise(() => runtime.close()),

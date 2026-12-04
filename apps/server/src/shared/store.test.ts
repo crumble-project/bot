@@ -58,19 +58,25 @@ describe("Store", () => {
       DROP TABLE delegation_receipts;
       DROP TABLE bot_message_requests;
       ALTER TABLE conversations DROP COLUMN chat;
+      ALTER TABLE agents DROP COLUMN memory;
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
-      ALTER TABLE skills DROP COLUMN copied_from_skill_id;
+      ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
+      ALTER TABLE agents ADD COLUMN review_model text;
+      ALTER TABLE agents ADD COLUMN review text;
+      ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
+      ALTER TABLE skills ADD COLUMN origin text;
+      CREATE TABLE review_results (execution_id text PRIMARY KEY, agent_id text NOT NULL, change_ids text NOT NULL, created_at text NOT NULL);
+      CREATE TABLE pending_reviews (execution_id text PRIMARY KEY, agent_id text NOT NULL, conversation_id text NOT NULL, created_at text NOT NULL);
+      CREATE TABLE review_counters (agent_id text PRIMARY KEY, skill_rounds integer NOT NULL DEFAULT 0, memory_rounds integer NOT NULL DEFAULT 0);
+      CREATE TABLE skill_updates (skill_id text PRIMARY KEY, "commit" text NOT NULL, digest text, checked_at text NOT NULL);
       DELETE FROM __drizzle_migrations WHERE name >= '20261102093803_skill_copy_provenance'`,
     );
     db.close();
     const reopened = new Store(dir);
 
-    expect(reopened.getSkill(skill.id)).toEqual({
-      ...skill,
-      copiedFromSkillId: null,
-    });
+    expect(reopened.getSkill(skill.id)).toEqual(skill);
     reopened.close();
   });
 
@@ -84,10 +90,11 @@ describe("Store", () => {
       title: "Chat",
     });
 
-    first.createMemory({ agentId: agent.id, content: "fact" });
+    first.updateAgent(agent.id, { memory: "- fact" });
     first.close();
     const reopened = new Store(dir);
     expect(reopened.getAgent(agent.id)?.name).toBe("Test");
+    expect(reopened.getAgent(agent.id)?.memory).toBe("- fact");
     expect(reopened.listConversations(agent.id).map(({ id }) => id)).toEqual([
       convo.id,
     ]);
@@ -216,9 +223,16 @@ describe("Store", () => {
       DROP TABLE delegation_receipts;
       DROP TABLE bot_message_requests;
       ALTER TABLE conversations DROP COLUMN chat;
+      ALTER TABLE agents DROP COLUMN memory;
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
+      ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
+      ALTER TABLE agents ADD COLUMN review_model text;
+      ALTER TABLE agents ADD COLUMN review text;
+      ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
+      ALTER TABLE skills ADD COLUMN copied_from_skill_id text;
+      ALTER TABLE skills ADD COLUMN origin text;
       DELETE FROM __drizzle_migrations WHERE name >= '20261105191327_drop_unused_agent_columns'`);
     db.query("INSERT INTO settings (key, value) VALUES (?, ?)").run(
       `chat:${agent.id}`,
@@ -242,69 +256,6 @@ describe("Store", () => {
       ),
     ).toBeUndefined();
     reopened.close();
-  });
-
-  test("keeps a skill's package when the bot's inline skills are written", () => {
-    const store = new Store(make());
-
-    store.createAgent(
-      {
-        ...input,
-        skills: [{ name: "Research", instructions: "Check sources" }],
-      },
-      "legacy",
-    );
-    store.createSkill({
-      agentId: null,
-      name: "Shared",
-      description: "",
-      instructions: "Shared rules",
-      documents: [],
-    });
-    const [research] = store.listSkills("legacy");
-    expect(research).toMatchObject({
-      agentId: "legacy",
-      name: "Research",
-      description: "",
-      documents: [],
-      createdBy: "owner",
-      useCount: 0,
-      state: "active",
-      pinned: false,
-    });
-    expect(store.listSkills(null).map((skill) => skill.name)).toEqual([
-      "Shared",
-    ]);
-
-    store.updateSkill(research!.id, {
-      description: "Find sources",
-      documents: [{ path: "references/sources.md", content: "Primary first" }],
-      createdBy: "bot",
-    });
-    store.recordSkillUse(research!.id);
-    store.updateAgent("legacy", {
-      skills: [
-        { name: "Research", instructions: "Check primary sources" },
-        { name: "Writing", instructions: "Short sentences" },
-      ],
-    });
-    const after = store.listSkills("legacy");
-    expect(after.map((skill) => skill.name)).toEqual(["Research", "Writing"]);
-    expect(after[0]).toMatchObject({
-      id: research!.id,
-      instructions: "Check primary sources",
-      description: "Find sources",
-      documents: [{ path: "references/sources.md", content: "Primary first" }],
-      createdBy: "bot",
-      useCount: 1,
-    });
-    expect(after[0]!.lastUsedAt).not.toBeNull();
-    store.updateAgent("legacy", { skills: [] });
-    expect(store.listSkills("legacy")).toEqual([]);
-    expect(store.getSkill(research!.id)).toBeNull();
-    const copy = store.duplicateAgent("legacy");
-    expect(copy?.skills).toEqual([]);
-    store.close();
   });
 
   test("records skill and memory changes and reverts them one at a time", () => {
@@ -332,32 +283,25 @@ describe("Store", () => {
     );
     store.deleteSkill(skill.id);
 
-    const memory = store.createMemory(
-      { agentId: agent.id, content: "fact", source: { kind: "chat" } },
-      undefined,
-      { actor: "bot" },
-    );
-
     const changes = store.listChanges(agent.id);
     expect(
       changes.map((change) => [change.actor, change.target, change.action]),
     ).toEqual([
-      ["bot", "memory", "create"],
       ["owner", "skill", "delete"],
       ["review", "skill", "update"],
       ["bot", "skill", "create"],
     ]);
-    expect(changes[2]!.source).toEqual({ executionId: "exec-2" });
+    expect(changes[1]!.source).toEqual({ executionId: "exec-2" });
     expect(store.listChanges(agent.id, { limit: 2 })).toHaveLength(2);
     expect(
-      store.listChanges(agent.id, { limit: 2, before: changes[1]!.id }),
-    ).toEqual(changes.slice(2));
+      store.listChanges(agent.id, { limit: 2, before: changes[0]!.id }),
+    ).toEqual(changes.slice(1));
     expect(store.listChanges(null)).toEqual([]);
 
-    const undelete = store.revertChange(changes[1]!.id, { actor: "owner" });
+    const undelete = store.revertChange(changes[0]!.id, { actor: "owner" });
     expect(undelete).toMatchObject({
       action: "revert",
-      revertsId: changes[1]!.id,
+      revertsId: changes[0]!.id,
       actor: "owner",
     });
     expect(store.getSkill(skill.id)).toMatchObject({
@@ -366,19 +310,16 @@ describe("Store", () => {
       sourceExecutionId: "exec-1",
     });
 
-    store.revertChange(changes[2]!.id, { actor: "owner" });
+    store.revertChange(changes[1]!.id, { actor: "owner" });
     expect(store.getSkill(skill.id)?.instructions).toBe("Check sources");
 
-    store.revertChange(changes[3]!.id, { actor: "owner" });
+    store.revertChange(changes[2]!.id, { actor: "owner" });
     expect(store.getSkill(skill.id)).toBeNull();
-
-    store.revertChange(changes[0]!.id, { actor: "owner" });
-    expect(store.getMemory(memory.id)).toBeNull();
 
     expect(store.revertChange("missing", { actor: "owner" })).toBeNull();
     expect(store.listChanges(agent.id)[0]).toMatchObject({
       action: "revert",
-      target: "memory",
+      target: "skill",
     });
 
     const kept = store.createSkill({
@@ -389,29 +330,18 @@ describe("Store", () => {
       documents: [{ path: "references/depth.md", content: "Depth" }],
       createdBy: "bot",
       sourceExecutionId: "exec-3",
-      state: "stale",
       pinned: true,
     });
 
-    store.createSkill({
-      agentId: agent.id,
-      name: "Gone",
-      description: "",
-      instructions: "Archived",
-      documents: [],
-      state: "archived",
-    });
-
     const copy = store.duplicateAgent(agent.id)!;
-    expect(copy.skills).toEqual([
-      { name: "Kept", instructions: "Whole package" },
-    ]);
+    expect(store.listSkills(copy.id)).toHaveLength(1);
     expect(store.listSkills(copy.id)[0]).toMatchObject({
+      name: "Kept",
+      instructions: "Whole package",
       description: "Keep me",
       documents: [{ path: "references/depth.md", content: "Depth" }],
       createdBy: "bot",
       sourceExecutionId: null,
-      state: "stale",
       pinned: true,
     });
     expect(store.listSkills(copy.id)[0]!.id).not.toBe(kept.id);
@@ -470,32 +400,6 @@ describe("Store", () => {
     );
     expect(reopened.restoreConversation(conversation.id)?.archived).toBe(false);
     expect(reopened.listConversations(agent.id)).toHaveLength(1);
-    reopened.close();
-  });
-});
-
-describe("Store memory sources", () => {
-  test("keeps a memory's source and reports older memories without one", () => {
-    const dir = make();
-    const first = new Store(dir);
-    const agent = first.createAgent(input);
-    const older = first.createMemory({ agentId: agent.id, content: "older" });
-
-    const sourced = first.createMemory({
-      agentId: agent.id,
-      content: "Leaves Friday",
-      source: { kind: "bot", agentId: agent.id, name: "Ada" },
-    });
-
-    first.close();
-
-    const reopened = new Store(dir);
-    expect(reopened.getMemory(older.id)?.source).toBeNull();
-    expect(reopened.getMemory(sourced.id)?.source).toEqual({
-      kind: "bot",
-      agentId: agent.id,
-      name: "Ada",
-    });
     reopened.close();
   });
 });

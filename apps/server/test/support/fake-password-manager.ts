@@ -116,10 +116,11 @@ const fakeRead =
 export const fakeVendor = (
   state: FakePasswordManager,
 ): PasswordManagerVendor => ({
-  ...onePassword,
   id: "1password",
   name: "Fake",
   reference: Schema.String,
+  itemFields: (item) => onePassword.itemFields(item),
+  isVolatile: (reference) => onePassword.isVolatile(reference),
   signIn: (token) =>
     Effect.suspend(() => {
       if (Redacted.value(token) !== FAKE_TOKEN) {

@@ -3,8 +3,6 @@ import type { PromptSection } from "@earendil-works/pi-durable";
 import { computerUseTool } from "./computer-use";
 import type { DesktopFills } from "./computer-use-login";
 import type { DesktopControlAccess } from "./desktop-control";
-import { desktopIntentGate, gateCallOf } from "./desktop-intent";
-import type { DesktopIntent } from "./desktop-intent";
 import type { Agent } from "../contract/agents";
 import { jobLoginSection, loginExtension, loginFill } from "../logins/logins";
 import type { LoginsAccess } from "../logins/logins";
@@ -33,7 +31,6 @@ const DESKTOP_JOBS = {
     "Use capture_after=true on actions whose effect you need to check. Omit parameters you don't use.",
     "When an action's effect is unverifiable, look at the screen before you rely on it; check that boxes and choices are set before you submit a form.",
     "If something is the owner's to do or decide (a login, a captcha, a payment, a choice the task didn't settle), stop and say exactly what you need instead of guessing.",
-    "An action that submits, sends, buys, or deletes may wait for the owner's approval. If one returns REFUSED, don't retry it or work around it; report back.",
     "You can't send images: when the owner wants to see something, leave it on screen and say so in your report, and the bot shows the owner a screenshot.",
     "Finish with a short report: what you did, what you saw, and what is left. When testing, list each check as passed or failed with what you saw, quoting error messages exactly.",
   ].join(" "),
@@ -51,11 +48,10 @@ type DesktopJobs = {
   tools: Map<string, ComputerUseTool>;
   control: DesktopControlAccess;
   logins: DesktopLogins;
-  intent: DesktopIntent;
 };
 
 function toolFor(jobs: DesktopJobs, agentId: string) {
-  const { desktop, control, logins, intent } = jobs;
+  const { control, logins } = jobs;
   let tool = jobs.tools.get(agentId);
 
   if (!tool) {
@@ -65,8 +61,6 @@ function toolFor(jobs: DesktopJobs, agentId: string) {
       }),
       logins: loginFill(logins.access, agentId),
       fills: logins.fills(agentId),
-      intentFor: (api) =>
-        desktopIntentGate(intent, agentId, gateCallOf(api, desktop.request)),
     });
     jobs.tools.set(agentId, tool);
   }
@@ -112,7 +106,6 @@ export const desktopPlugin = (
   workspaces: Workspaces | undefined,
   control: DesktopControlAccess,
   logins: DesktopLogins,
-  intent: DesktopIntent,
 ): CrumblePlugin => {
   const desktop = defineJobKind(JOB_KINDS.desktop);
 
@@ -121,7 +114,6 @@ export const desktopPlugin = (
     tools: new Map(),
     control,
     logins,
-    intent,
   };
 
   return {

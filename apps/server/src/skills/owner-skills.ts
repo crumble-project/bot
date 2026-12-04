@@ -1,101 +1,43 @@
 import { Context, Effect, Layer } from "effect";
 import type { z } from "zod";
-import { AgentRepository } from "../bot-store/agent-repository";
-import type { Agent } from "../contract/agents";
 import type { listedSkillResponse } from "../contract/api-responses";
-import type {
-  Skill,
-  SkillInput,
-  skillLifecycleInput,
-} from "../contract/skills";
-import { InvalidInput, NotFound, ReadOnly } from "../shared/errors";
-import type { AppError } from "../shared/errors";
-import { MAX_BOT_SKILLS } from "../shared/limits";
-import { atomic, ProductDatabase } from "../shared/product-database";
+import type { Skill, skillLifecycleInput } from "../contract/skills";
+import { NotFound } from "../shared/errors";
 import { DefaultSkills } from "./default-skills";
-import { SkillInstaller } from "./skill-installer";
 import { SkillRepository } from "./skill-repository";
-
-const tooManySkills = () =>
-  new InvalidInput({
-    message: `A bot can use at most ${MAX_BOT_SKILLS} shared skills`,
-  });
-
-const readOnly = () =>
-  new ReadOnly({ message: "Bundled skills are read-only" });
 
 export class OwnerSkills extends Context.Service<
   OwnerSkills,
   {
     readonly catalog: Effect.Effect<Array<z.infer<typeof listedSkillResponse>>>;
-    readonly shared: (skillId: string) => Effect.Effect<Skill, NotFound>;
     readonly own: (
       agentId: string,
       skillId: string,
     ) => Effect.Effect<Skill, NotFound>;
-    readonly editable: (skillId: string) => Effect.Effect<Skill, AppError>;
     readonly updateOwn: (
       skillId: string,
-      input: SkillInput,
       lifecycle: z.output<typeof skillLifecycleInput>,
     ) => Effect.Effect<Skill | null>;
-    readonly removeShared: (skillId: string) => Effect.Effect<void, AppError>;
-    readonly assign: (
-      skillId: string,
-      target: Agent,
-      assigned: boolean,
-    ) => Effect.Effect<boolean, AppError>;
-    readonly shareWith: (
-      botIds: Array<string>,
-      skillIds: Array<string>,
-    ) => Effect.Effect<void, InvalidInput>;
   }
 >()("crumble/skills/OwnerSkills") {
   static readonly layer = Layer.effect(
     OwnerSkills,
     Effect.gen(function* () {
       const skills = yield* SkillRepository;
-      const agents = yield* AgentRepository;
-      const installer = yield* SkillInstaller;
       const defaults = yield* DefaultSkills;
-      const transaction = atomic(yield* ProductDatabase);
-
-      const isDefault = (skillId: string) =>
-        defaults.some((skill) => skill.id === skillId);
 
       const catalog = Effect.gen(function* () {
-        const updates = yield* installer.updates;
-
-        return [
-          ...defaults.map(
-            ({ id, name, description, instructions, documents, path }) => ({
-              id,
-              name,
-              description,
-              instructions,
-              documents,
-              path,
-              source: "bundled" as const,
-            }),
-          ),
-          ...(yield* skills.list(null)).map((skill) => ({
-            ...skill,
-            update: updates.get(skill.id) ?? null,
-            source: "shared" as const,
-          })),
-        ];
-      });
-
-      const shared = Effect.fn("OwnerSkills.shared")(function* (
-        skillId: string,
-      ) {
-        const skill = yield* skills.get(skillId);
-
-        if (!skill || skill.agentId) {
-          return yield* new NotFound({ message: "Skill not found" });
-        }
-
-        return skill;
+        return (yield* defaults.list).map(
+          ({ id, name, description, instructions, documents, path }) => ({
+            id,
+            name,
+            description,
+            instructions,
+            documents,
+            path,
+            source: "bundled" as const,
+          }),
+        );
       });
 
       const own = Effect.fn("OwnerSkills.own")(function* (
@@ -111,175 +53,18 @@ export class OwnerSkills extends Context.Service<
         return skill;
       });
 
-      const editable = Effect.fn("OwnerSkills.editable")(function* (
-        skillId: string,
-      ) {
-        if (isDefault(skillId)) {
-          return yield* readOnly();
-        }
-
-        const skill = yield* shared(skillId);
-
-        if (skill.origin) {
-          return yield* new ReadOnly({
-            message:
-              "Installed skills are read-only. Make a copy to change one.",
-          });
-        }
-
-        return skill;
-      });
-
       const updateOwn = (
         skillId: string,
-        input: SkillInput,
         lifecycle: z.output<typeof skillLifecycleInput>,
       ) =>
         skills.update(skillId, {
-          ...input,
-          ...(lifecycle.state && { state: lifecycle.state }),
           ...(lifecycle.pinned !== undefined && { pinned: lifecycle.pinned }),
         });
 
-      const removeShared = Effect.fn("OwnerSkills.removeShared")(function* (
-        skillId: string,
-      ) {
-        if (isDefault(skillId)) {
-          return yield* readOnly();
-        }
-
-        yield* transaction(
-          Effect.gen(function* () {
-            const skill = yield* skills.get(skillId);
-
-            if (skill?.agentId || !(yield* skills.delete(skillId))) {
-              return yield* new NotFound({ message: "Skill not found" });
-            }
-
-            for (const agent of yield* agents.list) {
-              const sharedSkills = agent.sharedSkills ?? [];
-
-              if (sharedSkills.includes(skillId)) {
-                yield* agents.update(agent.id, {
-                  sharedSkills: sharedSkills.filter((id) => id !== skillId),
-                });
-              }
-            }
-          }),
-        );
-      });
-
-      const assignShared = Effect.fnUntraced(function* (
-        source: Skill,
-        target: Agent,
-        assigned: boolean,
-      ) {
-        const current = target.sharedSkills ?? [];
-        const already = current.includes(source.id);
-
-        if (assigned && !already && current.length >= MAX_BOT_SKILLS) {
-          return yield* tooManySkills();
-        }
-
-        if (assigned !== already) {
-          yield* agents.update(target.id, {
-            sharedSkills: (assigned
-              ? [...current, source.id]
-              : current.filter((id) => id !== source.id)
-            ).toSorted(),
-          });
-        }
-
-        return assigned === already;
-      });
-
-      const assignOwn = Effect.fnUntraced(function* (
-        source: Skill,
-        target: Agent,
-        assigned: boolean,
-      ) {
-        if (source.agentId === target.id) {
-          return true;
-        }
-
-        const copies = (yield* skills.list(target.id)).filter(
-          (skill) => skill.copiedFromSkillId === source.id,
-        );
-
-        if (assigned && !copies.length) {
-          yield* skills.create({
-            agentId: target.id,
-            name: source.name,
-            description: source.description,
-            instructions: source.instructions,
-            documents: source.documents,
-            copiedFromSkillId: source.id,
-          });
-        }
-
-        if (!assigned) {
-          for (const copy of copies) {
-            yield* skills.delete(copy.id);
-          }
-        }
-
-        return assigned ? copies.length > 0 : copies.length === 0;
-      });
-
-      const assign = Effect.fn("OwnerSkills.assign")(function* (
-        skillId: string,
-        target: Agent,
-        assigned: boolean,
-      ) {
-        if (isDefault(skillId)) {
-          return yield* new ReadOnly({
-            message: "Default skills cannot be assigned",
-          });
-        }
-
-        const source = yield* skills.get(skillId);
-
-        if (!source) {
-          return yield* new NotFound({ message: "Skill not found" });
-        }
-
-        return yield* source.agentId
-          ? assignOwn(source, target, assigned)
-          : assignShared(source, target, assigned);
-      });
-
-      const shareWith = (botIds: Array<string>, skillIds: Array<string>) =>
-        transaction(
-          Effect.gen(function* () {
-            for (const botId of botIds) {
-              const agent = yield* agents.get(botId);
-
-              if (!agent) {
-                continue;
-              }
-
-              const sharedSkills = [
-                ...new Set([...(agent.sharedSkills ?? []), ...skillIds]),
-              ].toSorted();
-
-              if (sharedSkills.length > MAX_BOT_SKILLS) {
-                return yield* tooManySkills();
-              }
-
-              yield* agents.update(agent.id, { sharedSkills });
-            }
-          }),
-        );
-
       return OwnerSkills.of({
         catalog,
-        shared,
         own,
-        editable,
         updateOwn,
-        removeShared,
-        assign,
-        shareWith,
       });
     }),
   );

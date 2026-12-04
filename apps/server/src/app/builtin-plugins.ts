@@ -1,19 +1,14 @@
-import { claudeCodePlugin } from "../providers/claude-code/plugin";
 import { codingPlugin } from "../jobs/coding";
 import type { CredentialsAccess } from "../credentials/credentials";
 import { desktopPlugin } from "../bot-desktop/desktop-jobs";
 import type { DesktopLogins } from "../bot-desktop/desktop-jobs";
-import type { DesktopIntent } from "../bot-desktop/desktop-intent";
 import type { DesktopControlAccess } from "../bot-desktop/desktop-control";
 import type { CrumblePlugin, PluginVendors } from "../plugins/plugins";
-import { bitwarden } from "../password-managers/bitwarden";
 import { onePassword } from "../password-managers/one-password";
 import { microsandboxWorkspacesFromEnv } from "../workspaces/microsandbox-workspaces";
 import { railwayWorkspacesFromEnv } from "../workspaces/railway/railway-workspaces";
-import { meliousPlugin } from "../providers/melious";
 import { somaPlugin } from "../providers/soma/plugin";
 import type { Workspaces } from "../workspaces/workspace";
-import { webSearchPlugin } from "../web-search/mixed";
 import { exaPlugin } from "../web-search/exa";
 import { discordPlugin } from "../message-gateway/discord/plugin";
 import { doorstepPlugin } from "../event-sources/plugin";
@@ -22,7 +17,6 @@ import type { SecretUnavailable } from "../secrets/secret-values";
 
 export const builtinVendors: Array<PluginVendors> = [
   { id: "1password", passwordManagers: [onePassword] },
-  { id: "bitwarden", passwordManagers: [bitwarden] },
 
   { id: "railway", workspaceBackends: [railwayWorkspacesFromEnv] },
   { id: "microsandbox", workspaceBackends: [microsandboxWorkspacesFromEnv] },
@@ -36,17 +30,13 @@ export type PluginHost = {
   desktopControl: DesktopControlAccess;
   credentials: CredentialsAccess;
   logins: DesktopLogins;
-  intent: DesktopIntent;
   questionGraceMs: () => number;
 };
 
 export const builtinPlugins = (host: PluginHost): Array<CrumblePlugin> => [
-  meliousPlugin(),
   somaPlugin(host.env),
-  claudeCodePlugin(host.dataDir, host.env),
   codingPlugin(host.workspaces, host.questionGraceMs, host.credentials),
-  desktopPlugin(host.workspaces, host.desktopControl, host.logins, host.intent),
-  webSearchPlugin(),
+  desktopPlugin(host.workspaces, host.desktopControl, host.logins),
   exaPlugin(host.secret),
   discordPlugin(),
   doorstepPlugin(),

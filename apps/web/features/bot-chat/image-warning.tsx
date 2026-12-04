@@ -6,7 +6,7 @@ import {
 } from "@crumble/server/contract/limits";
 import type { Bot } from "@/features/bots/api";
 import type { Upload } from "@/features/chat/composer";
-import { modelsQuery, visionModelQuery } from "@/features/providers/api";
+import { modelsQuery } from "@/features/providers/api";
 
 type ImageBot = Pick<Bot, "id" | "name" | "provider" | "model">;
 
@@ -16,14 +16,13 @@ const sentAsImage = (upload: Upload) =>
 
 function useReadsImages(bot: ImageBot) {
   const models = useQuery(modelsQuery(bot.provider));
-  const vision = useQuery(visionModelQuery);
   const model = models.data?.find((each) => each.id === bot.model);
 
-  if (!model || !vision.data) {
+  if (!model) {
     return true;
   }
 
-  return model.images || vision.data.visionModel !== null;
+  return model.images;
 }
 
 export function ImageWarning({
@@ -50,11 +49,7 @@ export function ImageWarning({
       >
         {bot.name}&apos;s profile
       </Link>
-      , or set a{" "}
-      <Link to="/settings/vision-model" className="underline">
-        vision model
-      </Link>{" "}
-      to describe images for it.
+      .
     </p>
   );
 }

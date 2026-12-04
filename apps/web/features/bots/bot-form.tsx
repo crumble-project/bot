@@ -146,6 +146,7 @@ function inputOf(bot: Bot): BotInput {
     name: bot.name,
     description: bot.description,
     instructions: bot.instructions,
+    memory: bot.memory,
     provider: bot.provider,
     model: bot.model,
     enabled: bot.enabled,

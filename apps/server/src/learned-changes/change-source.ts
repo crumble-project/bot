@@ -4,7 +4,6 @@ import type { ChangeBy, ChangeSource } from "../shared/domain";
 
 export type ChangeContext = {
   submissionIds: Array<string>;
-  reviewOf: string | null;
 };
 
 export const newestExecution = Effect.fnUntraced(function* (
@@ -36,13 +35,6 @@ export const changeByOf = Effect.fnUntraced(function* (
   agentId: string,
   context: ChangeContext,
 ) {
-  if (context.reviewOf) {
-    return {
-      actor: "review",
-      source: { executionId: context.reviewOf },
-    } satisfies ChangeBy;
-  }
-
   return {
     actor: "bot",
     source: yield* changeSourceOf(agentId, context),

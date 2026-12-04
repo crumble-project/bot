@@ -17,9 +17,9 @@ afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
-const RESULT = { url: "https://mixed.test", title: "Mixed", excerpt: "" };
+const RESULT = { url: "https://exa.test", title: "Exa", excerpt: "" };
 
-test("a stored default this server doesn't know searches with Mixed, as Settings shows", async () => {
+test("a stored default this server doesn't know searches with Exa, as Settings shows", async () => {
   const dir = mkdtempSync(join(tmpdir(), "crumble-web-search-"));
   dirs.push(dir);
 
@@ -38,7 +38,7 @@ test("a stored default this server doesn't know searches with Mixed, as Settings
         {
           id: "offline",
           webSearchProviders: [
-            { id: "mixed", search: () => Effect.succeed([RESULT]) },
+            { id: "exa", search: () => Effect.succeed([RESULT]) },
           ],
         },
       ]),

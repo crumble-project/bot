@@ -61,9 +61,6 @@ export class Store {
   createExecution = this.bots.createExecution;
   updateExecution = this.bots.updateExecution;
 
-  getMemory = this.learning.getMemory;
-  createMemory = this.learning.createMemory;
-
   listSkills = this.learning.listSkills;
   getSkill = this.learning.getSkill;
   createSkill = this.learning.createSkill;
@@ -71,14 +68,9 @@ export class Store {
   recordSkillUse = this.learning.recordSkillUse;
   deleteSkill = this.learning.deleteSkill;
 
-  reviewCounters = this.learning.reviewCounters;
-  listPendingReviews = this.learning.listPendingReviews;
-  addPendingReview = this.learning.addPendingReview;
-
   listChanges = this.learning.listChanges;
   getChange = this.learning.getChange;
   listChangesOfExecution = this.learning.listChangesOfExecution;
-  listReviewResults = this.learning.listReviewResults;
   revertChange = this.learning.revertChange;
 
   getSetting = this.configuration.getSetting;

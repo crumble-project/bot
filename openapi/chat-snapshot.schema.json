@@ -84,24 +84,6 @@
                         "toolCallId"
                       ],
                       "additionalProperties": true
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "kind": {
-                          "type": "string",
-                          "const": "held-action"
-                        },
-                        "actionId": {
-                          "type": "string",
-                          "minLength": 1
-                        }
-                      },
-                      "required": [
-                        "kind",
-                        "actionId"
-                      ],
-                      "additionalProperties": true
                     }
                   ]
                 }
@@ -200,22 +182,6 @@
             "required": [
               "id",
               "kind",
-              "job"
-            ],
-            "additionalProperties": true
-          },
-          "heldAction": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "job": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
               "job"
             ],
             "additionalProperties": true

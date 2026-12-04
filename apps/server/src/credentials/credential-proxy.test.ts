@@ -52,7 +52,6 @@ describe("credentialProxy", () => {
       model: "chat",
       enabled: true,
       tools: ["coding"],
-      skills: [],
       mcpServers: [],
       delegates: [],
     };
@@ -390,7 +389,6 @@ test("the signing host is answered by the proxy, for a bot with a machine accoun
     model: "chat",
     enabled: true,
     tools: ["coding"],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });

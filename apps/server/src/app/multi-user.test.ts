@@ -119,54 +119,36 @@ test.serial(
         ).status,
       ).toBe(404);
 
-      const memory = await fetch(new URL("/v1/memories", running.server.url), {
-        method: "POST",
-        headers: json(first),
-        body: JSON.stringify({ content: "first secret" }),
-      });
-
-      expect(memory.status).toBe(201);
-
-      const memoryId = ((await memory.json()) as { id: string }).id;
-      expect(
-        (
-          await fetch(new URL(`/v1/memories/${memoryId}`, running.server.url), {
-            headers: second,
-          })
-        ).status,
-      ).toBe(404);
-      expect(
-        (
-          await fetch(new URL(`/v1/memories/${memoryId}`, running.server.url), {
-            method: "PATCH",
-            headers: json(second),
-            body: JSON.stringify({ content: "hijacked" }),
-          })
-        ).status,
-      ).toBe(404);
-      expect(
-        (
-          await fetch(new URL(`/v1/memories/${memoryId}`, running.server.url), {
-            method: "DELETE",
-            headers: second,
-          })
-        ).status,
-      ).toBe(404);
-
-      const skill = await fetch(
-        new URL(`/v1/agents/${agent.id}/skills`, running.server.url),
+      const memoryPatch = await fetch(
+        new URL(`/v1/agents/${agent.id}`, running.server.url),
         {
-          method: "POST",
+          method: "PATCH",
           headers: json(first),
-          body: JSON.stringify({
-            name: "private-skill",
-            description: "private",
-            instructions: "Keep this private",
-          }),
+          body: JSON.stringify({ memory: "first secret" }),
         },
       );
 
-      expect(skill.status).toBe(201);
+      expect(memoryPatch.status).toBe(200);
+      expect(
+        (
+          await fetch(new URL(`/v1/agents/${agent.id}`, running.server.url), {
+            method: "PATCH",
+            headers: json(second),
+            body: JSON.stringify({ memory: "hijacked" }),
+          })
+        ).status,
+      ).toBe(404);
+
+      expect(
+        (
+          await fetch(
+            new URL(`/v1/agents/${agent.id}/skills`, running.server.url),
+            {
+              headers: first,
+            },
+          )
+        ).status,
+      ).toBe(200);
       expect(
         (
           await fetch(
@@ -197,23 +179,6 @@ test.serial(
         ).json(),
       ).toEqual([]);
 
-      const schedule = await fetch(
-        new URL("/v1/schedules", running.server.url),
-        {
-          method: "POST",
-          headers: json(first),
-          body: JSON.stringify({
-            agentId: agent.id,
-            name: "private schedule",
-            prompt: "private",
-            cron: "0 0 * * *",
-            timezone: "UTC",
-            enabled: false,
-          }),
-        },
-      );
-
-      expect(schedule.status).toBe(201);
       expect(
         await (
           await fetch(new URL("/v1/schedules", running.server.url), {
@@ -223,11 +188,14 @@ test.serial(
       ).toEqual([]);
 
       const configured = await fetch(
-        new URL("/v1/providers/openai", running.server.url),
+        new URL("/v1/providers/soma", running.server.url),
         {
           method: "PUT",
           headers: json(first),
-          body: JSON.stringify({ value: "first-provider-secret" }),
+          body: JSON.stringify({
+            baseUrl: "http://127.0.0.1:7662",
+            value: "first-provider-secret",
+          }),
         },
       );
 
@@ -240,8 +208,7 @@ test.serial(
       ).json()) as Array<{ provider: string; configured: boolean }>;
 
       expect(
-        providers.find((provider) => provider.provider === "openai")
-          ?.configured,
+        providers.find((provider) => provider.provider === "soma")?.configured,
       ).toBe(false);
 
       const events = await fetch(

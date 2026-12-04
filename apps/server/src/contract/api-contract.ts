@@ -1,12 +1,8 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Predicate } from "effect";
 import { WEB_SEARCH_PROVIDER_IDS } from "../shared/vendors";
-import {
-  ACTIVITY_KINDS,
-  CONTROL_HOLDERS,
-  SIGN_IN_METHODS,
-} from "../shared/domain";
-import { agentInput, judgeModelInput, visionModelInput } from "./agents";
+import { ACTIVITY_KINDS, CONTROL_HOLDERS } from "../shared/domain";
+import { agentInput } from "./agents";
 import {
   credentialSaveInput,
   loginSaveInput,
@@ -15,18 +11,9 @@ import {
   secretInput,
 } from "./secrets";
 import { reasoningPreviewInput, reasoningPreviewResponse } from "./reasoning";
-import { scheduleInput } from "./schedules";
-import {
-  schedulePreviewInput,
-  schedulePreviewResponse,
-} from "./schedule-preview";
-import { skillInput, skillLifecycleInput } from "./skills";
+import { skillLifecycleInput } from "./skills";
 import { MAX_ATTACHMENTS } from "../shared/attachment-rules";
-import {
-  MAX_MEMORY_CHARS,
-  MAX_MESSAGE_CHARS,
-  MAX_SECRET_CHARS,
-} from "../shared/limits";
+import { MAX_MESSAGE_CHARS, MAX_SECRET_CHARS } from "../shared/limits";
 import { MAX_MCP_SERVER_NAME_CHARS } from "./limits";
 import {
   activityFeedResponse,
@@ -48,19 +35,15 @@ import {
   eventSchemas,
   executionResponse,
   healthResponse,
-  heldActionResponse,
   historyResponse,
   jobHistoryResponse,
-  judgeModelResponse,
   learnedChangeResponse,
   libraryFileResponse,
   listedSkillResponse,
   loginResponse,
-  loginSessionResponse,
   loginUseResponse,
   loginsResponse,
   mcpServerResponse,
-  memoryResponse,
   modelResponse,
   oauthStartResponse,
   passwordManagerResponse,
@@ -69,17 +52,14 @@ import {
   pluginSettingsResponse,
   providerConfiguredResponse,
   providerResponse,
-  reviewResultResponse,
   scheduleResponse,
   scheduleRunResponse,
   scriptRunResponse,
   skillPackageResponse,
-  skillResponse,
   uploadFileResponse,
   usageResponse,
-  visionModelResponse,
 } from "./api-responses";
-import { body, define, defineVoiceGateway, empty, error, json } from "./route";
+import { body, define, defineVoiceGateway, empty, json } from "./route";
 import { isZodSchema } from "../shared/zod-guards";
 import { pushRoutes } from "./push";
 import { adminRoutes } from "./admin";
@@ -121,24 +101,11 @@ import {
   githubAccountResponse,
   githubAccountsResponse,
 } from "./github-apps";
-import {
-  pendingSkillUpdateResponse,
-  skillCheckResponse,
-  skillAssignmentInput,
-  skillInstallInput,
-  skillListingResponse,
-  skillLocationInput,
-} from "./skill-install";
-
 export type BotInput = z.input<typeof agentInput>;
 
 export const jobAnswerInput = z.object({
   questionId: z.string().min(1),
   text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
-});
-
-export const memoryInput = z.object({
-  content: z.string().trim().min(1).max(MAX_MEMORY_CHARS),
 });
 
 const filePageInput = z.object({
@@ -191,10 +158,6 @@ const voiceLineEventsInput = chatEventsInput.extend({
   }),
 });
 
-export const heldActionDeclineInput = z.object({
-  reason: z.string().trim().max(2000).optional(),
-});
-
 export const desktopControlInput = z.object({
   holder: z.enum(CONTROL_HOLDERS),
 });
@@ -230,11 +193,7 @@ export const scriptRunsInput = credentialUsesInput.extend({
 });
 
 export const changesInput = credentialUsesInput.extend({
-  agentId: z.union([z.uuid(), z.literal("shared")]).optional(),
-});
-
-export const reviewsInput = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
+  agentId: z.uuid().optional(),
 });
 
 export const activityInput = z.object({
@@ -253,22 +212,6 @@ const passwordManagerParams = z.object({ id: passwordManagerIdInput });
 const pluginSettingParams = z.object({
   pluginId: z.string().min(1).max(200),
   key: z.string().min(1).max(200),
-});
-
-const MAX_LOGIN_VALUE = 16_384;
-
-export const providerLoginInput = z.object({
-  method: z.enum(SIGN_IN_METHODS),
-});
-
-export const providerLoginAnswerInput = z.object({
-  promptId: z.string().min(1).max(200),
-  value: z
-    .string()
-    .refine(
-      (value) => Array.from(value).length <= MAX_LOGIN_VALUE,
-      `Use at most ${MAX_LOGIN_VALUE} characters`,
-    ),
 });
 
 export const oauthInput = z.object({
@@ -309,10 +252,8 @@ export const attachmentIndex = z.coerce
   .max(MAX_ATTACHMENTS - 1);
 
 const id = z.object({ id: z.string() });
-const memoryParams = id.extend({ memoryId: z.string() });
 
 const credentialParams = id.extend({ name: z.string() });
-const heldActionParams = id.extend({ actionId: z.string() });
 const skillParams = id.extend({ skillId: z.string() });
 
 const isDefaultField = (
@@ -337,8 +278,6 @@ export function patchInput(schema: z.ZodObject<Record<string, z.ZodType>>) {
 }
 
 export const botRequestApproval = z.object({ proposal: agentInput.optional() });
-
-const gone = json(error, "Login session ended or was lost on restart");
 
 export const routes = {
   health: createRoute({
@@ -719,38 +658,6 @@ export const routes = {
       ),
     },
   }),
-  getJudgeModel: define({
-    method: "get",
-    path: "/v1/judge-model",
-    operationId: "getJudgeModel",
-    description:
-      "The account's judge model for desktop jobs' intent checks, and the models the account's provider keys reach.",
-    responses: { 200: json(judgeModelResponse) },
-  }),
-  updateJudgeModel: define({
-    method: "put",
-    path: "/v1/judge-model",
-    operationId: "updateJudgeModel",
-    request: { body: body(judgeModelInput) },
-    responses: { 200: json(judgeModelResponse) },
-  }),
-  getVisionModel: define({
-    method: "get",
-    path: "/v1/vision-model",
-    operationId: "getVisionModel",
-    description:
-      "The account's vision model, which describes images for bots whose model can't read them, and the models that read images the account's provider keys reach.",
-    responses: { 200: json(visionModelResponse) },
-  }),
-  updateVisionModel: define({
-    method: "put",
-    path: "/v1/vision-model",
-    operationId: "updateVisionModel",
-    description:
-      "Choose the account's vision model, or turn it off with null. It must be one of the choices `getVisionModel` lists.",
-    request: { body: body(visionModelInput) },
-    responses: { 200: json(visionModelResponse) },
-  }),
   listAgents: define({
     method: "get",
     path: "/v1/agents",
@@ -1002,13 +909,12 @@ export const routes = {
     operationId: "streamActivityEvents",
     "x-sse-events": {
       activity: { $ref: "#/components/schemas/ActivityEvent" },
-      learned: { $ref: "#/components/schemas/LearnedEvent" },
       pins: { $ref: "#/components/schemas/PinsEvent" },
       "bot-status": { $ref: "#/components/schemas/BotStatusEvent" },
       heartbeat: { $ref: "#/components/schemas/HeartbeatEvent" },
     },
     description:
-      "Server-sent events. Each activity event carries a ReplyEvent or ChatPreviewEvent JSON object in data. Each learned event carries a LearnedEvent: what a bot's review of one turn changed; GET /v1/agents/{id}/reviews lists them durably. Each pins event carries a PinsEvent: the account's pinned conversations after a change, which the session also returns. Each bot-status event carries a BotStatusEvent: what a bot is doing or needs from the owner. Current chat previews and bot statuses replay on connection; finished replies, learned events, and pins events are not replayed. Heartbeat events carry {} every 15 seconds. Authenticate with the Authorization header. No Last-Event-ID replay.",
+      "Server-sent events. Each activity event carries a ReplyEvent or ChatPreviewEvent JSON object in data. Each pins event carries a PinsEvent: the account's pinned conversations after a change, which the session also returns. Each bot-status event carries a BotStatusEvent: what a bot is doing or needs from the owner. Current chat previews and bot statuses replay on connection; finished replies and pins events are not replayed. Heartbeat events carry {} every 15 seconds. Authenticate with the Authorization header. No Last-Event-ID replay.",
     responses: {
       200: {
         description: "SSE stream, not a JSON array",
@@ -1187,113 +1093,22 @@ export const routes = {
     request: { params: credentialParams, query: credentialUsesInput },
     responses: { 200: json(z.array(loginUseResponse)) },
   }),
-  agentHeldActions: define({
-    method: "get",
-    path: "/v1/agents/{id}/held-actions",
-    operationId: "listAgentHeldActions",
-    description:
-      "Desktop job actions an intent check held for the owner, newest first, pending and decided.",
-    request: { params: id },
-    responses: { 200: json(z.array(heldActionResponse)) },
-  }),
-  approveAgentHeldAction: define({
-    method: "post",
-    path: "/v1/agents/{id}/held-actions/{actionId}/approve",
-    operationId: "approveAgentHeldAction",
-    description:
-      "Runs the held action; the job continues where it stopped. Fails with 409 once the action was decided.",
-    request: { params: heldActionParams },
-    responses: { 200: json(heldActionResponse) },
-  }),
-  declineAgentHeldAction: define({
-    method: "post",
-    path: "/v1/agents/{id}/held-actions/{actionId}/decline",
-    operationId: "declineAgentHeldAction",
-    description:
-      "Refuses the held action with an optional reason; the job reports back. Fails with 409 once the action was decided.",
-    request: { params: heldActionParams, body: body(heldActionDeclineInput) },
-    responses: { 200: json(heldActionResponse) },
-  }),
-  agentMemories: define({
-    method: "get",
-    path: "/v1/agents/{id}/memories",
-    operationId: "listAgentMemories",
-    request: { params: id },
-    responses: { 200: json(z.array(memoryResponse)) },
-  }),
-  createAgentMemory: define({
-    method: "post",
-    path: "/v1/agents/{id}/memories",
-    operationId: "createAgentMemory",
-    request: { params: id, body: body(memoryInput) },
-    responses: { 201: json(memoryResponse) },
-  }),
-  updateAgentMemory: define({
-    method: "patch",
-    path: "/v1/agents/{id}/memories/{memoryId}",
-    operationId: "updateAgentMemory",
-    request: { params: memoryParams, body: body(memoryInput) },
-    responses: { 200: json(z.union([memoryResponse, z.null()])) },
-  }),
-  deleteAgentMemory: define({
-    method: "delete",
-    path: "/v1/agents/{id}/memories/{memoryId}",
-    operationId: "deleteAgentMemory",
-    request: { params: memoryParams },
-    responses: { 204: empty },
-  }),
-  memories: define({
-    method: "get",
-    path: "/v1/memories",
-    operationId: "listSharedMemories",
-    responses: { 200: json(z.array(memoryResponse)) },
-  }),
-  createMemory: define({
-    method: "post",
-    path: "/v1/memories",
-    operationId: "createSharedMemory",
-    request: { body: body(memoryInput) },
-    responses: { 201: json(memoryResponse) },
-  }),
-  updateMemory: define({
-    method: "patch",
-    path: "/v1/memories/{id}",
-    operationId: "updateSharedMemory",
-    request: { params: id, body: body(memoryInput) },
-    responses: { 200: json(z.union([memoryResponse, z.null()])) },
-  }),
-  deleteMemory: define({
-    method: "delete",
-    path: "/v1/memories/{id}",
-    operationId: "deleteSharedMemory",
-    request: { params: id },
-    responses: { 204: empty },
-  }),
   agentSkills: define({
     method: "get",
     path: "/v1/agents/{id}/skills",
     operationId: "listAgentSkills",
-    description:
-      "The bot's own skill packages, including stale and archived ones. The agent's inline `skills` field lists the same skills by name and instructions.",
+    description: "The bot's own skill packages.",
     request: { params: id },
     responses: { 200: json(z.array(skillPackageResponse)) },
-  }),
-  createAgentSkill: define({
-    method: "post",
-    path: "/v1/agents/{id}/skills",
-    operationId: "createAgentSkill",
-    request: { params: id, body: body(skillInput) },
-    responses: { 201: json(skillPackageResponse) },
   }),
   updateAgentSkill: define({
     method: "patch",
     path: "/v1/agents/{id}/skills/{skillId}",
     operationId: "updateAgentSkill",
-    description:
-      "Changes a skill's content, restores an archived skill by setting state to active, or pins it so the curator never marks it stale or archives it.",
+    description: "Pins or unpins a skill so bots cannot change or delete it.",
     request: {
       params: skillParams,
-      body: body(patchInput(skillInput).extend(skillLifecycleInput.shape)),
+      body: body(skillLifecycleInput),
     },
     responses: {
       200: json(z.union([skillPackageResponse, z.null()])),
@@ -1305,27 +1120,6 @@ export const routes = {
     operationId: "deleteAgentSkill",
     request: { params: skillParams },
     responses: { 204: empty },
-  }),
-  assignSkillBot: define({
-    method: "post",
-    path: "/v1/skills/{id}/assignment",
-    operationId: "assignSkillBot",
-    description:
-      "Turns a shared skill on or off for one bot. For a bot-owned skill, assignment copies the full package and records its source ID; an existing linked copy is left unchanged. Removal deletes only direct linked copies, never name matches or the source. Source deletion leaves copies and their provenance intact. Default skills cannot be assigned. Each request is independent, so clients can report partial failures and retry safely.",
-    request: {
-      params: id,
-      body: body(skillAssignmentInput),
-    },
-    responses: { 200: json(z.object({ skipped: z.boolean() })) },
-  }),
-  agentReviews: define({
-    method: "get",
-    path: "/v1/agents/{id}/reviews",
-    operationId: "listAgentReviews",
-    description:
-      "What the bot's reviews changed, newest first, one entry per reviewed execution with its changes. Clients show these as notices in the bot chat, also after reconnecting.",
-    request: { params: id, query: reviewsInput },
-    responses: { 200: json(z.array(reviewResultResponse)) },
   }),
   changes: define({
     method: "get",
@@ -1351,84 +1145,6 @@ export const routes = {
     operationId: "listSkills",
     responses: { 200: json(z.array(listedSkillResponse)) },
   }),
-  getSkill: define({
-    method: "get",
-    path: "/v1/skills/{id}",
-    operationId: "getSkill",
-    description:
-      "One shared skill as a full package. GET /v1/skills keeps its earlier item shapes; the full records are here and in the create and update responses.",
-    request: { params: id },
-    responses: { 200: json(skillPackageResponse) },
-  }),
-  createSkill: define({
-    method: "post",
-    path: "/v1/skills",
-    operationId: "createSkill",
-    request: { body: body(skillInput) },
-    responses: { 201: json(skillResponse) },
-  }),
-  updateSkill: define({
-    method: "patch",
-    path: "/v1/skills/{id}",
-    operationId: "updateSkill",
-    request: { params: id, body: body(patchInput(skillInput)) },
-    responses: {
-      200: json(z.union([skillResponse, z.null()])),
-    },
-  }),
-  deleteSkill: define({
-    method: "delete",
-    path: "/v1/skills/{id}",
-    operationId: "deleteSkill",
-    request: { params: id },
-    responses: { 204: empty },
-  }),
-  browseSkillRepository: define({
-    method: "post",
-    path: "/v1/skills/github/browse",
-    operationId: "browseSkillRepository",
-    description:
-      "Lists the skills in a public GitHub repository: every folder with a SKILL.md, and whether each can be installed.",
-    request: { body: body(skillLocationInput) },
-    responses: { 200: json(skillListingResponse) },
-  }),
-  installSkills: define({
-    method: "post",
-    path: "/v1/skills/github/install",
-    operationId: "installSkills",
-    description:
-      "Installs skills from one commit of a public GitHub repository as read-only shared skills, all or none, and turns them on for `botIds`.",
-    request: { body: body(skillInstallInput) },
-    responses: {
-      201: json(z.array(skillPackageResponse)),
-      409: json(error, "A skill is already installed or its name is taken"),
-    },
-  }),
-  checkSkillUpdates: define({
-    method: "post",
-    path: "/v1/skills/updates/check",
-    operationId: "checkSkillUpdates",
-    description:
-      "Checks every installed skill's branch for changes now. The server also checks daily; GET /v1/skills shows the results as `update`.",
-    responses: { 200: json(skillCheckResponse) },
-  }),
-  pendingSkillUpdate: define({
-    method: "get",
-    path: "/v1/skills/{id}/update",
-    operationId: "getPendingSkillUpdate",
-    description: "The upstream version an installed skill would update to.",
-    request: { params: id },
-    responses: { 200: json(pendingSkillUpdateResponse) },
-  }),
-  applySkillUpdate: define({
-    method: "post",
-    path: "/v1/skills/{id}/update",
-    operationId: "applySkillUpdate",
-    description:
-      "Replaces an installed skill with its upstream version, recorded as a change the owner can revert.",
-    request: { params: id },
-    responses: { 200: json(skillPackageResponse) },
-  }),
   schedules: define({
     method: "get",
     path: "/v1/schedules",
@@ -1436,40 +1152,17 @@ export const routes = {
     request: { query: z.object({ agentId: z.string().optional() }) },
     responses: { 200: json(z.array(scheduleResponse)) },
   }),
-  previewSchedule: define({
-    method: "post",
-    path: "/v1/schedules/preview",
-    operationId: "previewSchedule",
-    request: { body: body(schedulePreviewInput) },
-    responses: { 200: json(schedulePreviewResponse) },
-  }),
-  createSchedule: define({
-    method: "post",
-    path: "/v1/schedules",
-    operationId: "createSchedule",
-    request: { body: body(scheduleInput) },
-    responses: {
-      201: json(scheduleResponse),
-      403: json(
-        error,
-        "Script tasks need coding jobs and must stay with their creator",
-      ),
-    },
-  }),
   updateSchedule: define({
     method: "patch",
     path: "/v1/schedules/{id}",
     operationId: "updateSchedule",
+    description: "Pauses or resumes an automation.",
     request: {
       params: id,
-      body: body(patchInput(z.object(scheduleInput.shape))),
+      body: body(z.object({ enabled: z.boolean() })),
     },
     responses: {
       200: json(z.union([scheduleResponse, z.null()])),
-      403: json(
-        error,
-        "Script tasks need coding jobs and must stay with their creator",
-      ),
     },
   }),
   deleteSchedule: define({
@@ -1555,41 +1248,9 @@ export const routes = {
     method: "delete",
     path: "/v1/providers/{provider}",
     operationId: "deleteProviderKey",
-    description:
-      "Remove the provider's saved credential. 409 for a provider that signs in outside Crumble; the message names its sign-out command.",
+    description: "Remove the provider's saved credential.",
     request: { params: z.object({ provider: z.string() }) },
     responses: { 204: empty },
-  }),
-  startProviderLogin: define({
-    method: "post",
-    path: "/v1/providers/{provider}/login",
-    operationId: "startProviderLogin",
-    request: {
-      params: z.object({ provider: z.string() }),
-      body: body(providerLoginInput),
-    },
-    responses: { 202: json(loginSessionResponse) },
-  }),
-  getProviderLogin: define({
-    method: "get",
-    path: "/v1/provider-logins/{id}",
-    operationId: "getProviderLogin",
-    request: { params: id },
-    responses: { 200: json(loginSessionResponse), 410: gone },
-  }),
-  answerProviderLogin: define({
-    method: "post",
-    path: "/v1/provider-logins/{id}/responses",
-    operationId: "answerProviderLogin",
-    request: { params: id, body: body(providerLoginAnswerInput) },
-    responses: { 200: json(loginSessionResponse), 410: gone },
-  }),
-  cancelProviderLogin: define({
-    method: "delete",
-    path: "/v1/provider-logins/{id}",
-    operationId: "cancelProviderLogin",
-    request: { params: id },
-    responses: { 200: json(loginSessionResponse), 410: gone },
   }),
   passwordManagers: define({
     method: "get",

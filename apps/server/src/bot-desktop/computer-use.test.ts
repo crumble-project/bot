@@ -820,36 +820,6 @@ const UNCHECKED: ComputerUseArgs[] = [
   { action: "focus_window", window_id: 101 },
 ];
 
-test("the intent check hears acting calls and no others", async () => {
-  const asked = async (args: ComputerUseArgs) => {
-    let heard = false;
-
-    const { shell } = scriptedGuest({
-      list_windows: [windows, windows, windows],
-      get_window_state: [
-        { snapshot_id: "s1", tree_markdown: '- [2] entry "Name"' },
-      ],
-    });
-
-    const tool = createComputerUse(shell);
-
-    await tool.run({ action: "capture" }, BACKGROUND_CONTEXT);
-    await tool.run(args, BACKGROUND_CONTEXT, async () => {
-      heard = true;
-
-      return { refusal: "REFUSED" };
-    });
-
-    return heard;
-  };
-
-  for (const args of ACTS)
-    expect([args, await asked(args)]).toEqual([args, true]);
-
-  for (const args of [...OBSERVES, ...UNCHECKED])
-    expect([args, await asked(args)]).toEqual([args, false]);
-});
-
 test("after a change of control only observing calls go ahead, and an action the table lacks counts as acting", async () => {
   const stale = async (args: ComputerUseArgs) => {
     const gate = new FakeGate();

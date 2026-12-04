@@ -288,12 +288,6 @@ const createSkill = Effect.fnUntraced(function* (
 });
 
 const deleteSkill = Effect.fnUntraced(function* (batch: Batch, skill: Skill) {
-  if (batch.context.reviewOf) {
-    return yield* refuse(
-      "A review never deletes a skill; patch it, or mention the overlap in your reply",
-    );
-  }
-
   yield* batch.library.remove(skill.id, batch.context);
   batch.touched.delete(skill.id);
   batch.applied.push({ action: "delete", name: skill.name });

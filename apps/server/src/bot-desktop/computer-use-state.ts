@@ -6,7 +6,6 @@ import type {
 import type { LoginFill } from "../logins/login-fill";
 import type { DesktopFills } from "./computer-use-login";
 import type { PageBinding, SemanticSnapshot } from "./computer-use-page";
-import type { IntentTarget } from "./intent-check";
 
 export type PageLoad = { pollMs: number; timeoutMs: number };
 
@@ -17,7 +16,6 @@ export type ComputerUseState = {
   gate: ControlGate | undefined;
   lastChanges: number | undefined;
   snapshots: Map<number, string>;
-  elements: Map<string, Map<number, IntentTarget>>;
   queried: Set<number>;
   lastRead: { page: PageBinding; read: SemanticSnapshot } | undefined;
   pageLoad: PageLoad;
@@ -50,7 +48,6 @@ export function computerUseState(
     fills,
     lastChanges: undefined,
     snapshots: new Map(),
-    elements: new Map(),
     queried: new Set(),
     lastRead: undefined,
     pageLoad,
@@ -60,7 +57,6 @@ export function computerUseState(
 
 export function forgetScreen(state: ComputerUseState) {
   state.snapshots.clear();
-  state.elements.clear();
   state.queried.clear();
   state.lastRead = undefined;
 }

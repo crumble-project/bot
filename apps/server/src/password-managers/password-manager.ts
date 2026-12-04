@@ -69,6 +69,22 @@ export interface PasswordManagerVendor {
   ): Effect.Effect<PasswordManagerClient, PasswordManagerError>;
 }
 
+export abstract class PasswordManagerProvider implements PasswordManagerVendor {
+  abstract readonly id: PasswordManagerId;
+  abstract readonly name: string;
+  abstract readonly reference: Schema.Decoder<string>;
+
+  itemFields?(item: string): Record<LoginField, string>;
+
+  isVolatile(_reference: string): boolean {
+    return false;
+  }
+
+  abstract signIn(
+    token: Redacted.Redacted,
+  ): Effect.Effect<PasswordManagerClient, PasswordManagerError>;
+}
+
 const timed = <A, E>(effect: Effect.Effect<A, E>) =>
   effect.pipe(
     Effect.timeoutOrElse({

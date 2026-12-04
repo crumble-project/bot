@@ -88,7 +88,6 @@ describe("crash recovery", () => {
           model: "crash-model",
           enabled: true,
           tools: [],
-          skills: [],
           mcpServers: [],
           delegates: [],
         },

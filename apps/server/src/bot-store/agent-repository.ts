@@ -6,13 +6,12 @@ import type { Agent, AgentInput } from "../contract/agents";
 import { ProductDatabase } from "../shared/product-database";
 import { required } from "../shared/required";
 import { nowIso } from "../shared/time";
-import { AgentSkills } from "./agent-skills";
 import { agents } from "./schema";
 import {
   avatarDefinitionSchema,
   defaultAvatarDefinition,
 } from "../contract/avatar";
-import { BOT_TOOL, STANDARD_TOOLS } from "../contract/tools";
+import { STANDARD_TOOLS } from "../contract/tools";
 
 export type AgentPatch = Partial<
   Omit<AgentInput, "id" | "createdAt" | "updatedAt">
@@ -22,17 +21,15 @@ const columns = (input: AgentPatch & AgentInput) => ({
   name: input.name,
   description: input.description,
   instructions: input.instructions,
+  memory: input.memory ?? "",
   provider: input.provider,
   model: input.model,
   webSearchProvider: input.webSearchProvider ?? null,
   enabled: input.enabled,
   tools: JSON.stringify(input.tools),
-  sharedSkills: JSON.stringify(input.sharedSkills ?? []),
   mcpServers: JSON.stringify(input.mcpServers),
   inference: JSON.stringify(input.inference ?? {}),
   desktopModel: input.desktopModel ? JSON.stringify(input.desktopModel) : null,
-  reviewModel: input.reviewModel ? JSON.stringify(input.reviewModel) : null,
-  review: input.review ? JSON.stringify(input.review) : null,
 });
 
 export class AgentRepository extends Context.Service<
@@ -48,6 +45,10 @@ export class AgentRepository extends Context.Service<
       agentId: string,
       patch: AgentPatch,
     ) => Effect.Effect<Agent | null>;
+    readonly setMemory: (
+      agentId: string,
+      memory: string,
+    ) => Effect.Effect<void>;
     readonly delete: (agentId: string) => Effect.Effect<boolean>;
   }
 >()("crumble/bot-store/AgentRepository") {
@@ -55,7 +56,6 @@ export class AgentRepository extends Context.Service<
     AgentRepository,
     Effect.gen(function* () {
       const db = yield* ProductDatabase;
-      const skillLibrary = yield* AgentSkills;
 
       const stringList = z.array(z.string());
 
@@ -75,22 +75,18 @@ export class AgentRepository extends Context.Service<
           .where(ne(agents.id, row.id))
           .orderBy(asc(agents.createdAt));
 
-        const skills = yield* skillLibrary.list(row.id);
-
         const agent: Agent = {
           id: row.id,
           name: row.name,
           avatar: avatarDefinitionSchema.parse(JSON.parse(row.avatar)),
           description: row.description,
           instructions: row.instructions,
+          memory: row.memory,
           provider: row.provider,
           model: row.model,
           webSearchProvider: row.webSearchProvider,
           enabled: row.enabled,
           tools,
-          skills,
-          sharedSkills: stringList.parse(JSON.parse(row.sharedSkills)),
-          sharedMemory: tools.includes(BOT_TOOL.memory),
           mcpServers: stringList.parse(JSON.parse(row.mcpServers)),
           delegates: others.map((other) => other.id),
           inference: agentInput.shape.inference.parse(
@@ -98,12 +94,6 @@ export class AgentRepository extends Context.Service<
           ),
           ...(row.desktopModel && {
             desktopModel: modelRef.parse(JSON.parse(row.desktopModel)),
-          }),
-          ...(row.reviewModel && {
-            reviewModel: modelRef.parse(JSON.parse(row.reviewModel)),
-          }),
-          ...(row.review && {
-            review: agentInput.shape.review.parse(JSON.parse(row.review)),
           }),
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
@@ -147,7 +137,6 @@ export class AgentRepository extends Context.Service<
           createdAt: at,
           updatedAt: at,
         });
-        yield* skillLibrary.replace(agentId, input.skills);
 
         return required(yield* get(agentId), "The agent was not stored");
       }, Effect.orDie);
@@ -176,11 +165,17 @@ export class AgentRepository extends Context.Service<
           })
           .where(eq(agents.id, agentId));
 
-        if (patch.skills) {
-          yield* skillLibrary.replace(agentId, patch.skills);
-        }
-
         return yield* get(agentId);
+      }, Effect.orDie);
+
+      const setMemory = Effect.fn("AgentRepository.setMemory")(function* (
+        agentId: string,
+        memory: string,
+      ) {
+        yield* db
+          .update(agents)
+          .set({ memory, updatedAt: yield* nowIso })
+          .where(eq(agents.id, agentId));
       }, Effect.orDie);
 
       const remove = Effect.fn("AgentRepository.delete")(function* (
@@ -199,6 +194,7 @@ export class AgentRepository extends Context.Service<
         get,
         create,
         update,
+        setMemory,
         delete: remove,
       });
     }),

@@ -31,14 +31,11 @@ failed".
 When the web app loses its connection to the server, the sidebar shows
 **Reconnecting…** or **Disconnected** below the header.
 
-Memory, theme, and sign-out live in **Settings**:
+Theme and sign-out live in **Settings**:
 
-- **Settings** > **General** > **Appearance** sets the theme to System, Light,
+- **Settings** > **Account** > **Appearance** sets the theme to System, Light,
   or Dark. The choice is saved to your account, so your other devices use it
   too.
-- **Settings** > **Memory** shows every bot's memories and your shared
-  memories. Edit or delete them there. The old `/memory` address redirects to
-  it.
 
 On a computer, press `⌘K` or `Ctrl+K` to open the command palette. On a phone,
 select **Search** in the sidebar header. The palette jumps to a bot, workspace

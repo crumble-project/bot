@@ -53,7 +53,6 @@ describe("HTTP/runtime persistence", () => {
         model: "test-model",
         enabled: true,
         tools: [],
-        skills: [],
         mcpServers: [],
         delegates: [],
       });

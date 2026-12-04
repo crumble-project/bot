@@ -5,7 +5,7 @@ import {
   EMULATE_MODEL_IDS,
   emulateDirectoriesOverlap,
 } from "./emulate-profile";
-import { meliousProvider } from "./melious";
+import { somaProvider } from "./soma/plugin";
 import { accountModels } from "./providers";
 
 test("local data rejects filesystem roots, ordinary data and overlapping directories", () => {
@@ -39,7 +39,7 @@ const credentials: CredentialStore = {
 
 test("local accounts expose only configured Emulate models without reading credentials", async () => {
   for (const store of [undefined, credentials]) {
-    const models = accountModels(store, [{ provider: meliousProvider() }], {
+    const models = accountModels(store, [{ provider: somaProvider({}) }], {
       baseUrl,
     });
 
@@ -60,7 +60,7 @@ test("local accounts expose only configured Emulate models without reading crede
       auth: { apiKey: "emulate-local" },
       source: "emulate-local",
     });
-    expect(await models.getAuth("melious")).toBeUndefined();
+    expect(await models.getAuth("soma")).toBeUndefined();
     expect(await models.getAuth("openai")).toBeUndefined();
   }
 });

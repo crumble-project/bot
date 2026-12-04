@@ -7,6 +7,7 @@ export const agents = sqliteTable("agents", {
   avatar: text("avatar").notNull(),
   description: text("description").notNull(),
   instructions: text("instructions").notNull(),
+  memory: text("memory").notNull().default(""),
   provider: text("provider").notNull(),
   model: text("model").notNull(),
   webSearchProvider: text("web_search_provider", {
@@ -18,10 +19,7 @@ export const agents = sqliteTable("agents", {
   inference: text("inference").notNull().default("{}"),
   createdAt: text("created_at").notNull(),
   updatedAt: text("updated_at").notNull(),
-  sharedSkills: text("shared_skills").notNull().default("[]"),
   desktopModel: text("desktop_model"),
-  reviewModel: text("review_model"),
-  review: text("review"),
 });
 
 export const conversations = sqliteTable("conversations", {

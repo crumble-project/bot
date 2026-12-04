@@ -273,3 +273,72 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
     Object.defineProperties(globalThis, globals);
   }
 });
+
+function EmptyModelHarness() {
+  const { selection } = useBotFields({
+    provider: "emulate",
+    model: "",
+    name: "Bot",
+  });
+
+  return (
+    <output>{`${selection.options.length}:${selection.previewReady}`}</output>
+  );
+}
+
+test("empty model does not request reasoning preview or show reasoning options", async () => {
+  const window = new Window({ url: "http://localhost" });
+  const globals = Object.getOwnPropertyDescriptors(globalThis);
+  Object.defineProperties(globalThis, {
+    window: { configurable: true, value: window },
+    document: { configurable: true, value: window.document },
+    HTMLElement: { configurable: true, value: window.HTMLElement },
+    IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
+  });
+  let previewRequests = 0;
+
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL) => {
+        const path = z.string().parse(input);
+
+        if (path === "/v1/reasoning/preview") {
+          previewRequests++;
+
+          return Response.json({ options, effectiveLevel: "off" });
+        }
+
+        return Response.json([]);
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  const { createRoot } = await import("react-dom/client");
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  try {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <EmptyModelHarness />
+        </QueryClientProvider>,
+      );
+    });
+    await waitForIdle(client);
+    expect(previewRequests).toBe(0);
+    expect(container.textContent).toBe("0:false");
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    fetch.mockRestore();
+    await window.happyDOM.abort();
+    Object.defineProperties(globalThis, globals);
+  }
+});

@@ -1,58 +1,27 @@
 import { Type } from "@earendil-works/pi-ai";
-import {
-  defineExtension,
-  defineTool,
-  LiveDoc,
-} from "@earendil-works/pi-durable";
-import {
-  BOT_TOOL,
-  MEMORY_TOOL_NAME,
-  MEMORY_WRITE_ACTIONS,
-} from "../contract/tools";
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { BOT_TOOL, MEMORY_TOOL_NAME } from "../contract/tools";
 import type { Agent } from "../contract/agents";
 import { MAX_MEMORY_CHARS } from "../shared/limits";
-import type { ChangeContext } from "../learned-changes/change-source";
-import { reviewOf } from "../learned-changes/review-conversation";
-
-export type MemoryRecord = {
-  id: string;
-  content: string;
-  shared?: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-};
-
-export type MemoryContext = ChangeContext;
 
 export type MemoryStore = {
-  listMemory: (
-    agentId: string,
-  ) => Array<MemoryRecord> | Promise<Array<MemoryRecord>>;
-  createMemory: (
-    agentId: string,
-    content: string,
-    shared: boolean,
-    context: MemoryContext,
-  ) => MemoryRecord | Promise<MemoryRecord>;
-  updateMemory: (
-    agentId: string,
-    id: string,
-    content: string,
-    context: MemoryContext,
-  ) => MemoryRecord | Promise<MemoryRecord>;
-  deleteMemory: (
-    agentId: string,
-    id: string,
-    context: MemoryContext,
-  ) => void | Promise<void>;
+  readMemory: (agentId: string) => string | Promise<string>;
+  writeMemory: (agentId: string, content: string) => void | Promise<void>;
+};
+
+export type MemoryMatch = {
+  line: number;
+  snippet: string;
 };
 
 type MemoryArgs = {
-  action: "list" | (typeof MEMORY_WRITE_ACTIONS)[number];
-  id?: string | undefined;
+  action: "read" | "search" | "write" | "append";
+  query?: string | undefined;
   content?: string | undefined;
-  shared?: boolean | undefined;
 };
+
+const CONTEXT_LINES = 1;
+const MAX_MATCHES = 20;
 
 function assertMemoryEnabled(agent: Agent | null | undefined) {
   if (!agent?.enabled || !agent.tools.includes(BOT_TOOL.memory)) {
@@ -60,70 +29,93 @@ function assertMemoryEnabled(agent: Agent | null | undefined) {
   }
 }
 
-function createMemoryAction(
-  store: MemoryStore,
-  agentId: string,
-  args: MemoryArgs,
-  context: MemoryContext,
-) {
-  if (!args.content?.trim()) {
-    throw new Error("Memory content is required");
+export function searchMemoryNote(
+  note: string,
+  query: string,
+): Array<MemoryMatch> {
+  const needle = query.trim().toLowerCase();
+
+  if (!needle || !note) {
+    return [];
   }
 
-  return store.createMemory(
-    agentId,
-    args.content,
-    args.shared === true,
-    context,
-  );
-}
+  const lines = note.split("\n");
+  const hits: Array<number> = [];
 
-function updateMemoryAction(
-  store: MemoryStore,
-  agentId: string,
-  args: MemoryArgs,
-  context: MemoryContext,
-) {
-  if (!args.id || !args.content?.trim()) {
-    throw new Error("Memory ID and content are required");
+  for (const [i, line] of lines.entries()) {
+    if (line.toLowerCase().includes(needle)) {
+      hits.push(i);
+    }
   }
 
-  return store.updateMemory(agentId, args.id, args.content, context);
-}
+  const matches: Array<MemoryMatch> = [];
 
-async function deleteMemoryAction(
-  store: MemoryStore,
-  agentId: string,
-  args: MemoryArgs,
-  context: MemoryContext,
-) {
-  if (!args.id) {
-    throw new Error("Memory ID is required");
+  for (const index of hits) {
+    if (matches.length >= MAX_MATCHES) {
+      break;
+    }
+
+    const start = Math.max(0, index - CONTEXT_LINES);
+    const end = Math.min(lines.length - 1, index + CONTEXT_LINES);
+
+    matches.push({
+      line: index + 1,
+      snippet: lines.slice(start, end + 1).join("\n"),
+    });
   }
-  await store.deleteMemory(agentId, args.id, context);
 
-  return { deleted: true as const };
+  return matches;
 }
 
 async function runMemoryAction(
   store: MemoryStore,
   agentId: string,
   args: MemoryArgs,
-  context: MemoryContext,
-): Promise<Array<MemoryRecord> | MemoryRecord | { deleted: true }> {
-  if (args.action === "list") {
-    return store.listMemory(agentId);
+) {
+  if (args.action === "read") {
+    return { content: await store.readMemory(agentId) };
   }
 
-  if (args.action === "create") {
-    return createMemoryAction(store, agentId, args, context);
+  if (args.action === "search") {
+    if (!args.query?.trim()) {
+      throw new Error("Search query is required");
+    }
+
+    const note = await store.readMemory(agentId);
+
+    return { matches: searchMemoryNote(note, args.query) };
   }
 
-  if (args.action === "update") {
-    return updateMemoryAction(store, agentId, args, context);
+  if (args.action === "append") {
+    if (!args.content?.trim()) {
+      throw new Error("Memory content is required");
+    }
+
+    const current = await store.readMemory(agentId);
+    const next = current.trim()
+      ? `${current.trimEnd()}\n${args.content}`
+      : args.content;
+
+    if (next.length > MAX_MEMORY_CHARS) {
+      throw new Error(
+        `Memory note cannot exceed ${MAX_MEMORY_CHARS} characters`,
+      );
+    }
+
+    await store.writeMemory(agentId, next);
+
+    return { saved: true as const };
   }
 
-  return deleteMemoryAction(store, agentId, args, context);
+  const next = args.content ?? "";
+
+  if (next.length > MAX_MEMORY_CHARS) {
+    throw new Error(`Memory note cannot exceed ${MAX_MEMORY_CHARS} characters`);
+  }
+
+  await store.writeMemory(agentId, next);
+
+  return { saved: true as const };
 }
 
 export function memoryExtension(
@@ -134,32 +126,21 @@ export function memoryExtension(
   const tool = defineTool({
     name: MEMORY_TOOL_NAME,
     description:
-      "Read and manage this bot’s persistent memory. When the bot uses shared memory, `list` also returns shared memories (marked `shared`), which other bots see too; create one with `shared: true` only for what every bot should know.",
+      "Read, search, append to, or replace this bot's persistent markdown memory note. Use `search` with `query` to find matching lines, `append` to add new notes, or `write` to replace the whole note (pass empty `content` to clear it).",
     parameters: Type.Object({
       action: Type.Union([
-        Type.Literal("list"),
-        ...MEMORY_WRITE_ACTIONS.map((action) => Type.Literal(action)),
+        Type.Literal("read"),
+        Type.Literal("search"),
+        Type.Literal("write"),
+        Type.Literal("append"),
       ]),
-      id: Type.Optional(Type.String({ minLength: 1 })),
-      content: Type.Optional(
-        Type.String({ minLength: 1, maxLength: MAX_MEMORY_CHARS }),
-      ),
-      shared: Type.Optional(Type.Boolean()),
+      query: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+      content: Type.Optional(Type.String({ maxLength: MAX_MEMORY_CHARS })),
     }),
     replay: "unsafe",
-    execute: async (args, api, callContext) => {
-      const live = await api.snapshot(LiveDoc, api.conversationId, callContext);
-
-      const review = await reviewOf(api, api.conversationId, callContext);
-
-      const context: MemoryContext = {
-        submissionIds: (live?.run?.inputs ?? []).map(String),
-        reviewOf: review?.executionId ?? null,
-      };
-
+    execute: async (args) => {
       assertMemoryEnabled(current(agent));
-
-      const result = await runMemoryAction(store, agent.id, args, context);
+      const result = await runMemoryAction(store, agent.id, args);
 
       return { output: [{ type: "text", text: JSON.stringify(result) }] };
     },

@@ -2,9 +2,7 @@ import { Context, Effect, Layer } from "effect";
 import type { ChangeBy } from "../shared/domain";
 import type { LearnedChange } from "../contract/skills";
 import { ProductDatabase } from "../shared/product-database";
-import { MemoryRepository } from "../memory/memory-repository";
 import {
-  isMemorySnapshot,
   isSkillSnapshot,
   LearnedChangeRepository,
 } from "../learned-changes/learned-change-repository";
@@ -25,7 +23,6 @@ export class ChangeReverter extends Context.Service<
       const db = yield* ProductDatabase;
       const changes = yield* LearnedChangeRepository;
       const skills = yield* SkillRepository;
-      const memories = yield* MemoryRepository;
 
       const revert = Effect.fn("ChangeReverter.revert")(function* (
         changeId: string,
@@ -39,35 +36,17 @@ export class ChangeReverter extends Context.Service<
 
         return yield* db.transaction(() =>
           Effect.gen(function* () {
-            const current =
-              change.target === "skill"
-                ? yield* skills.get(change.targetId)
-                : yield* memories.get(change.targetId);
+            const current = yield* skills.get(change.targetId);
+            const before = isSkillSnapshot(change.before)
+              ? change.before
+              : null;
 
-            if (change.target === "skill") {
-              const before = isSkillSnapshot(change.before)
-                ? change.before
-                : null;
+            if (current) {
+              yield* skills.discard(change.targetId);
+            }
 
-              if (current) {
-                yield* skills.discard(change.targetId);
-              }
-
-              if (before) {
-                yield* skills.restore(before);
-              }
-            } else {
-              const before = isMemorySnapshot(change.before)
-                ? change.before
-                : null;
-
-              if (current) {
-                yield* memories.discard(change.targetId);
-              }
-
-              if (before) {
-                yield* memories.restore(before);
-              }
+            if (before) {
+              yield* skills.restore(before);
             }
 
             const revertId = yield* changes.record(

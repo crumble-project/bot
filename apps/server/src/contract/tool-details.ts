@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { botRequestResponse } from "./api-responses";
-import { parsedChartLayout } from "./chart";
 import { webSource } from "./web-search";
 
 const usageTotals = z.looseObject({
@@ -53,11 +52,6 @@ export const displayDetails = z.discriminatedUnion("kind", [
     title,
     columns: z.array(z.string()),
     rows: z.array(z.array(z.union([z.string(), z.number()]))),
-  }),
-  z.object({
-    kind: z.literal("chart"),
-    title,
-    layouts: z.array(parsedChartLayout),
   }),
 ]);
 

@@ -9,10 +9,8 @@ export const MAX_PROVIDER_ID_CHARS = 80;
 export const MAX_MODEL_ID_CHARS = 200;
 export const MAX_TOOL_ID_CHARS = 200;
 export const MAX_BOT_TOOLS = 100;
-export const MAX_BOT_SKILLS = 100;
 export const MAX_BOT_MCP_SERVERS = 30;
 export const MAX_REQUEST_REASON_CHARS = 1000;
-export const DEFAULT_REVIEW_THRESHOLD = 10;
 
 export const MAX_SCHEDULE_NAME_CHARS = 200;
 export const MAX_SCHEDULE_COMMAND_CHARS = 8000;
@@ -39,7 +37,5 @@ export const MAX_SECRET_CHARS = 16_000;
 
 export const clip = (text: string, max: number) =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
-
-export const CHART_SERIES_COLORS = 8;
 
 export const MAX_WAIT_SECONDS = 60;

@@ -49,6 +49,7 @@ import {
   MAX_BOT_DESCRIPTION_CHARS,
   MAX_BOT_NAME_CHARS,
   MAX_INSTRUCTIONS_CHARS,
+  MAX_MEMORY_CHARS,
 } from "@crumble/server/contract/limits";
 import { DEFAULT_BOT_INSTRUCTIONS } from "@crumble/server/contract/agents";
 
@@ -251,6 +252,7 @@ function initialDetails(
     description = "",
     enabled = true,
     instructions = DEFAULT_INSTRUCTIONS,
+    memory = "",
   }: Partial<BotInput> = {},
   botId?: string,
 ) {
@@ -260,6 +262,7 @@ function initialDetails(
     description,
     enabled,
     instructions,
+    memory,
   };
 }
 
@@ -542,6 +545,20 @@ function ProviderField({
   providers: Array<Provider>;
   selection: ReturnType<typeof useBotModel>;
 }) {
+  const configured = providers.some((each) => each.configured);
+
+  if (providers.length <= 1) {
+    return configured ? null : (
+      <FieldDescription>
+        Soma is not connected yet.{" "}
+        <Link to="/settings/providers" className="underline">
+          Connect it in Settings
+        </Link>
+        .
+      </FieldDescription>
+    );
+  }
+
   return (
     <Field>
       <FieldLabel htmlFor="provider">Provider</FieldLabel>
@@ -555,7 +572,7 @@ function ProviderField({
           setModel("");
         }}
       />
-      {!providers.some((each) => each.configured) && (
+      {!configured && (
         <FieldDescription>
           No provider is set up yet.{" "}
           <Link to="/settings/providers" className="underline">
@@ -692,7 +709,7 @@ function botInput(
   selection: ReturnType<typeof useBotModel>,
   access: ReturnType<typeof useBotAccess>,
 ): BotInput {
-  const { avatar, name, description, instructions, enabled } = details;
+  const { avatar, name, description, instructions, memory, enabled } = details;
 
   const { provider, model, level } = selection;
   const { tools, mcpServers, desktopProvider, desktopModel } = access;
@@ -701,6 +718,7 @@ function botInput(
     name: name.trim(),
     description,
     instructions,
+    memory,
     avatar,
     enabled,
     provider,
@@ -794,6 +812,32 @@ function InstructionsField({
   );
 }
 
+function MemoryField({
+  formId,
+  details,
+}: {
+  formId: string;
+  details: ReturnType<typeof useBotDetails>;
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={`${formId}-memory`}>Memory</FieldLabel>
+      <Textarea
+        id={`${formId}-memory`}
+        className="min-h-32 font-mono text-sm"
+        maxLength={MAX_MEMORY_CHARS}
+        placeholder="Markdown notes this bot remembers across chats."
+        value={details.memory}
+        onChange={(event) => details.change({ memory: event.target.value })}
+      />
+      <FieldDescription>
+        A markdown note loaded into the bot&apos;s prompt. When Memory is on,
+        the bot can update it itself.
+      </FieldDescription>
+    </Field>
+  );
+}
+
 function WebSearchProviderField({
   formId,
   access,
@@ -857,6 +901,7 @@ function BotFieldSections({
       <BotIdentityFields botId={botId} details={details} failed={failed} />
       <ModelSettings providers={providers} selection={selection} />
       <InstructionsField formId={formId} details={details} />
+      <MemoryField formId={formId} details={details} />
       <div className="flex flex-col divide-y rounded-lg border">
         <CapabilitiesSection
           initial={initial}

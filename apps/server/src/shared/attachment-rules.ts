@@ -1,5 +1,3 @@
-import { z } from "zod";
-
 export const MAX_ATTACHMENTS = 8;
 export const MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -25,17 +23,6 @@ const TEXT_TYPES = new Set([
   "application/sql",
 ]);
 
-export const attachmentInput = z.object({
-  name: z.string().trim().min(1).max(200),
-  mimeType: z.string().trim().toLowerCase().min(1).max(100),
-  data: z
-    .string()
-    .min(1)
-    .regex(/^[A-Za-z0-9+/]*={0,2}$/, "Attachment data must be base64"),
-});
-
-export type AttachmentInput = z.infer<typeof attachmentInput>;
-
 export const ATTACHMENT_KINDS = ["image", "text"] as const;
 
 export type AttachmentInfo = {
@@ -58,3 +45,7 @@ export function attachmentKind(
 
   return null;
 }
+
+export const readsImages = (
+  model: { input?: ReadonlyArray<string> } | undefined,
+) => !model?.input || model.input.includes("image");

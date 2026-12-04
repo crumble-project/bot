@@ -50,14 +50,7 @@ export class BotSkills extends Context.Service<
       ): Effect.Effect<ChangeBy> =>
         changeByOf(agentId, context).pipe(Effect.provideContext(sources));
 
-      const own = (agentId: string) =>
-        skills
-          .list(agentId)
-          .pipe(
-            Effect.map((list) =>
-              list.filter((skill) => skill.state !== "archived"),
-            ),
-          );
+      const own = (agentId: string) => skills.list(agentId);
 
       const ownedBy = Effect.fnUntraced(function* (skillId: string) {
         const skill = yield* skills.get(skillId);
@@ -85,21 +78,12 @@ export class BotSkills extends Context.Service<
 
       return BotSkills.of({
         available: Effect.fn("BotSkills.available")(function* (agent: Agent) {
-          const shared = yield* Effect.forEach(agent.sharedSkills ?? [], (id) =>
-            skills.get(id),
-          );
-
           return [
-            ...defaultSkills.map((skill) => ({
+            ...(yield* defaultSkills.list).map((skill) => ({
               ...skill,
               description: skill.description ?? "",
               scope: "default" as const,
             })),
-            ...shared.flatMap((skill) =>
-              skill && skill.agentId === null && skill.state !== "archived"
-                ? [{ ...skill, scope: "shared" as const }]
-                : [],
-            ),
             ...(yield* own(agent.id)).map((skill) => ({
               ...skill,
               scope: "own" as const,

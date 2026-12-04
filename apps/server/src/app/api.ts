@@ -15,15 +15,10 @@ import type { ViewerTickets } from "../bot-desktop/desktop-viewer";
 import { registerCredentialRoutes } from "../credentials/credentials-api";
 import { registerGitHubAppRoutes } from "../github-apps/github-apps-api";
 import { registerLoginRoutes } from "../logins/logins-api";
-import { registerHeldActionRoutes } from "../bot-desktop/held-actions-api";
-import { heldActionsAccess } from "../bot-desktop/held-actions";
-import { registerJudgeModelRoutes } from "../bot-desktop/judge-settings";
-import { registerVisionModelRoutes } from "../vision/vision-api";
 import { registerBotRequestRoutes } from "../bot-requests/bot-requests-api";
 import type { BotRequests } from "../bot-requests/bot-requests";
 import { registerMcpServerRoutes } from "../integrations/mcp-servers-api";
 import type { McpServers } from "../integrations/mcp-servers";
-import { registerMemoryRoutes } from "../memory/memory-api";
 import { registerPasswordManagerRoutes } from "../secrets/password-managers-api";
 import { registerPluginSettingRoutes } from "../plugins/plugin-settings-api";
 import {
@@ -111,11 +106,6 @@ function apiContext(
     workspaces: Context.get(services, BotWorkspaces),
     plugins,
     jobKinds: pluginJobKinds(plugins).map((kind) => kind.kind),
-    externalAuth: new Map(
-      pluginProviders(plugins).flatMap(({ provider, externalAuth }) =>
-        externalAuth ? [[provider.id, externalAuth] as const] : [],
-      ),
-    ),
     requiresBaseUrl: new Set(
       pluginProviders(plugins).flatMap(({ provider, requiresBaseUrl }) =>
         requiresBaseUrl ? [provider.id] : [],
@@ -126,7 +116,6 @@ function apiContext(
     providerAuth,
     desktopControl: desktopControlAccess(core),
     viewerTickets: options.viewerTickets,
-    held: heldActionsAccess(core),
     voiceGateway: Context.get(services, VoiceGateway),
     serverId: Context.get(services, Push).serverId,
   };
@@ -157,8 +146,6 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerGatewayRoutes,
   registerEventSourceRoutes,
   registerVoiceGatewayRoutes,
-  registerJudgeModelRoutes,
-  registerVisionModelRoutes,
   registerAgentRoutes,
   registerChatRoutes,
   registerBotActivityRoutes,
@@ -166,10 +153,8 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerCredentialRoutes,
   registerGitHubAppRoutes,
   registerLoginRoutes,
-  registerHeldActionRoutes,
   registerBotRequestRoutes,
   registerCallRequestRoutes,
-  registerMemoryRoutes,
   registerBotSkillRoutes,
   registerLearningRoutes,
   registerSkillRoutes,

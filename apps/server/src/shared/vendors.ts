@@ -1,6 +1,6 @@
-export const WEB_SEARCH_PROVIDER_IDS = ["mixed", "exa"] as const;
+export const WEB_SEARCH_PROVIDER_IDS = ["exa"] as const;
 
-export const PASSWORD_MANAGER_IDS = ["1password", "bitwarden"] as const;
+export const PASSWORD_MANAGER_IDS = ["1password"] as const;
 
 export const DOORSTEP_PLUGIN_ID = "doorstep";
 

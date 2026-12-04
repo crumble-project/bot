@@ -80,7 +80,6 @@ describe("operational activity", () => {
       model: "chat",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -286,8 +285,8 @@ describe("operational activity", () => {
       id: `change-${n}`,
       agentId: n % 2 ? "a" : null,
       actor: "review",
-      target: "memory",
-      targetId: `m${n}`,
+      target: "skill",
+      targetId: `s${n}`,
       action: "create",
       before: null,
       after: null,

@@ -201,7 +201,7 @@ Avoid: Account, saved password (in product language).
 
 ### Password manager
 
-1Password or Bitwarden Secrets Manager, connected to an account so any secret the owner enters can be read from it instead of stored in Crumble.
+A secret store such as 1Password, connected to an account so any secret the owner enters can be read from it instead of stored in Crumble.
 
 Avoid: Vault provider, secret store.
 
@@ -222,24 +222,6 @@ Avoid: Den job, computer use session, browser agent.
 The owner operating the bot desktop directly, which pauses desktop work until the owner hands control back.
 
 Avoid: Takeover, remote control, screen sharing.
-
-### Intent check
-
-A check, before a desktop job's acting call runs, of whether the action is irreversible and whether it follows from the owner's request. Run by the judge model, never by the job itself. An action that fails it is held until the owner approves or declines it.
-
-Avoid: Guardrail, safety check, approval gate.
-
-### Judge model
-
-The model the owner chooses for the account that runs every intent check.
-
-Avoid: Classifier, checker model, supervisor.
-
-### Vision model
-
-The model the owner chooses for the account that reads images for bots whose model can't. It describes each image, including any visible text, and the description takes the image's place in the bot's working context; the transcript keeps the image. Off unless the owner chooses one.
-
-Avoid: Image model, OCR model, captioner.
 
 ### Admin
 

@@ -10,8 +10,6 @@ export const BOT_MESSAGE_ENTRY = "crumble.bot-message";
 
 export const JOB_QUESTION_ENTRY = "crumble.job-question";
 
-export const HELD_ACTION_ENTRY = "crumble.held-action";
-
 export const CALL_ENTRY = "crumble.voice-call";
 export const ASSISTANT_ENTRY = "pi.assistant";
 export const USER_ENTRY = "pi.user";
@@ -71,13 +69,6 @@ export const jobQuestionData = z.object({
   timestamp: z.number(),
   options: z.array(z.string()).optional(),
   multiple: z.boolean().optional(),
-});
-
-export const heldActionData = z.object({
-  id: z.string(),
-  job: z.string(),
-  action: z.string(),
-  timestamp: fallingBackTo(z.number().optional(), undefined),
 });
 
 export const CALL_DIRECTIONS = ["inbound", "outbound"] as const;

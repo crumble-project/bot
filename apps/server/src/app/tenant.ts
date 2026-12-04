@@ -7,7 +7,6 @@ import { BotRuntime } from "../bots/runtime";
 import { Bots, botsAccess } from "../bots/bots";
 import { BotMessaging } from "../bot-messaging/bot-messaging";
 import { BotActivity } from "../bots/bot-activity";
-import { reviewConversations } from "../learning/review-kind";
 import { BotExtensions } from "../bot-ports/bot-extensions";
 import { markQuestionTools } from "../bots/mark-question";
 import { reactionTools } from "../bots/reaction";
@@ -23,9 +22,6 @@ import { createAPI } from "./api";
 import type { ApiServices } from "./api";
 import { historyTools } from "../history/history-tools";
 import { BotSkills } from "../skills/skills";
-import { LearningReview, learningReviews } from "../learning/learning-review";
-import { SkillCurator, skillCuration } from "../skills/skill-curator";
-import { skillUpdateChecks } from "../skills/skill-installer";
 import { DefaultSkills } from "../skills/default-skills";
 import { OwnerSkills } from "../skills/owner-skills";
 import {
@@ -37,9 +33,6 @@ import type { ClientDocument } from "../integrations/mcp-oauth";
 import { coordinationTools } from "../bot-messaging/coordination";
 import { displayTools } from "../display/display";
 import { desktopControlAccess } from "../bot-desktop/desktop-control";
-import { heldActionsAccess } from "../bot-desktop/held-actions";
-import { chosenJudge } from "../bot-desktop/judge-settings";
-import { accountJudge } from "../bot-desktop/desktop-intent";
 import { ViewerTickets } from "../bot-desktop/desktop-viewer";
 import type { Workspaces } from "../workspaces/workspace";
 import { acquireWorkspaces } from "../workspaces/machine-workspaces";
@@ -57,7 +50,6 @@ import { coreLayer } from "./core-layer";
 import type { CoreServices } from "./core-layer";
 import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
-import { heldActionNotices } from "../bot-desktop/held-action-notices";
 import { jobAnswers, jobNeeds, jobQuestions, jobTools } from "./job-wiring";
 import {
   conversationEnv,
@@ -97,7 +89,6 @@ import { eventPayloadTools } from "../automations/event-tools";
 import { usesDesktop } from "../contract/tools";
 import type { ServerSettings } from "./server-settings";
 import type { EmulateProfile } from "../providers/emulate-profile";
-import { removeLegacyGroupChats } from "./group-chat-upgrade";
 
 export type TenantOptions = {
   emulate?: EmulateProfile | undefined;
@@ -194,10 +185,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
           access: loginsAccess(run),
           fills: (agentId) => desktopFillsAccess(run, agentId),
         },
-        intent: {
-          judgeFor: accountJudge(() => run.runPromise(chosenJudge)),
-          held: heldActionsAccess(run),
-        },
       });
 
       assertVendorIds(
@@ -234,7 +221,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
       return BotRuntime.layer(join(dataDir, "agents"), {
         jobExtensions: (agent) => jobExtensions(jobKinds, agent).job,
-        conversationKinds: () => [reviewConversations(), callConversations()],
+        conversationKinds: () => [callConversations()],
         env: (agent, target, context) =>
           conversationEnv(jobKinds, agent, target, context),
       });
@@ -253,10 +240,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
       ),
     ),
   );
-
-  const reviews = learningReviews.pipe(Layer.provide(LearningReview.layer));
-
-  const curation = skillCuration.pipe(Layer.provide(SkillCurator.layer));
 
   const dispatch = Layer.effect(
     AutomationDispatch,
@@ -291,13 +274,9 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   );
 
   const leaves = Layer.mergeAll(
-    reviews,
-    curation,
-    skillUpdateChecks,
     jobAnswers,
     jobNeeds,
     jobQuestions,
-    heldActionNotices,
     jobTools,
     coordinationTools,
     scheduleTools,
@@ -403,8 +382,6 @@ export async function createTenant(
   const dataDir = resolve(options.dataDir);
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   chmodSync(dataDir, 0o700);
-
-  await removeLegacyGroupChats(dataDir);
 
   const account = ManagedRuntime.make(accountLayer(options, dataDir));
 

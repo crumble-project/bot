@@ -60,14 +60,6 @@ for (const scenario of ["failure", "refresh"] as const) {
           if (path === "/v1/skills") {
             return Response.json([
               {
-                id: "shared",
-                name: "Shared skill",
-                source: "shared",
-                instructions: "Shared instructions",
-                createdAt: "2026-01-01",
-                updatedAt: "2026-01-01",
-              },
-              {
                 id: "default",
                 name: "Default skill",
                 source: "bundled",
@@ -139,7 +131,6 @@ for (const scenario of ["failure", "refresh"] as const) {
         const error = "Could not load Bad Bot's skills: unavailable";
 
         await waitFor(() => container.textContent?.includes(error) === true);
-        expect(container.textContent).toContain("Shared skill");
         expect(container.textContent).toContain("Default skill");
         expect(container.textContent).toContain("Own skill");
         expect(container.textContent).toContain("Bad Bot");

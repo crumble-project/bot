@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import type { Change } from "./api";
 import { queryClient, send } from "@/lib/api";
 import { activityKey } from "./api";
-import { invalidateMemories } from "@/features/memory/api";
 import { invalidateSkills } from "@/features/skills/skill-cache";
 
 const VERBS: Record<Change["action"], string> = {
@@ -38,34 +37,20 @@ function actorLabel(change: Change, botName: string | null) {
   }
 }
 
-const targetLabel = (change: Change) => {
-  if (change.target === "skill") {
-    return "a skill";
-  }
-
-  return change.agentId ? "a memory" : "a shared memory";
-};
+const targetLabel = () => "a skill";
 
 export function changeSummary(change: Change, botName: string | null) {
-  return `${actorLabel(change, botName)} ${VERBS[change.action]} ${targetLabel(change)}`;
+  return `${actorLabel(change, botName)} ${VERBS[change.action]} ${targetLabel()}`;
 }
 
 export function changeTitle(change: Change) {
   const state = change.after ?? change.before;
 
-  if (!state) {
-    return change.targetId;
-  }
-
-  if ("content" in state) {
-    return state.content.split("\n")[0] ?? "";
-  }
-
-  return state.name;
+  return state ? state.name : change.targetId;
 }
 
 export function RevertChange({ change }: { change: Change }) {
-  const target = change.target === "skill" ? "skill" : "memory";
+  const target = "skill";
 
   const revert = useMutation({
     mutationFn: () =>
@@ -76,7 +61,6 @@ export function RevertChange({ change }: { change: Change }) {
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: activityKey }),
-        invalidateMemories(),
         invalidateSkills(),
       ]),
   });

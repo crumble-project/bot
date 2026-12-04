@@ -2,15 +2,7 @@ import { PUSH_TTL_SECONDS } from "../shared/push-devices";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { Effect, Exit, Layer, ManagedRuntime, Option, Scope } from "effect";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import {
-  desktopIntentGate,
-  type GateCall,
-} from "../bot-desktop/desktop-intent";
-import { HeldActions, heldActionsAccess } from "../bot-desktop/held-actions";
-import { heldActionNotices } from "../bot-desktop/held-action-notices";
-import { HELD_ACTION_ENTRY } from "../transcript/entries";
+import { Effect, Layer, ManagedRuntime, Option } from "effect";
 import { TestClock } from "effect/testing";
 import { Push, PushDelivery } from "./push";
 import {
@@ -84,7 +76,6 @@ const createBot = (store: Store, agentId: string) =>
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     },
@@ -517,7 +508,6 @@ describe("push registration and durable delivery", () => {
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -636,7 +626,6 @@ test("respects grace retry and deletion boundaries", async () => {
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -798,7 +787,6 @@ test("suppresses matching chats across views and destination devices", async () 
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -904,7 +892,6 @@ test("keeps chat attention ownership atomic and account-scoped", async () => {
       model: "gpt-4.1",
       enabled: true,
       tools: [],
-      skills: [],
       mcpServers: [],
       delegates: [],
     });
@@ -996,7 +983,6 @@ test("keeps chat attention ownership atomic and account-scoped", async () => {
     model: "gpt-4.1",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -1041,120 +1027,6 @@ test("keeps chat attention ownership atomic and account-scoped", async () => {
   await a.runtime.dispose();
   await b.runtime.dispose();
 });
-
-async function heldSurfaceReply(
-  service: ReturnType<typeof standaloneBots<Store>>,
-  agent: Agent,
-  activities: ReplyActivity[],
-): Promise<ReplyActivity> {
-  const harness = await service.runtime.documents(agent);
-  const root = await harness.root(BACKGROUND_CONTEXT);
-  const held = heldActionsAccess(service.store.runtime);
-  const scope = Scope.makeUnsafe();
-
-  await service.effects.runPromise(
-    Layer.buildWithScope(heldActionNotices, scope).pipe(
-      Effect.provideService(
-        HeldActions,
-        service.store.runtime.runSync(HeldActions.use(Effect.succeed)),
-      ),
-    ),
-  );
-
-  try {
-    const entered = Promise.withResolvers<void>();
-    const commit = Promise.withResolvers<void>();
-    const before = activities.length;
-    const call: GateCall = {
-      models: createModels(),
-      request: async () => ({
-        ownerMessages: [],
-        tasks: ["Check tickets"],
-        job: { name: "tickets", chatId: root.id },
-      }),
-      postCard: async (chatId, card) => {
-        entered.resolve();
-        await commit.promise;
-        const entry = await harness.commit(
-          (tx) =>
-            tx.appendEntry(chatId, {
-              kind: HELD_ACTION_ENTRY,
-              data: { ...card, timestamp: 0 },
-            }),
-          BACKGROUND_CONTEXT,
-        );
-        const entryId = `${agent.id}:${Number(entry.id)}`;
-
-        return { entryId, messageId: `${entryId}:0` };
-      },
-    };
-    const intent = { judgeFor: async () => undefined, held };
-    const action = {
-      action: {
-        steps: [
-          {
-            action: "click" as const,
-            target: { role: "button", name: "Buy ticket" },
-          },
-        ],
-        host: "rail.example",
-      },
-      page: "https://rail.example",
-    };
-    const waiting = desktopIntentGate(
-      intent,
-      agent.id,
-      call,
-    )(action, BACKGROUND_CONTEXT);
-    await entered.promise;
-    await service.effects.runPromise(Effect.yieldNow);
-    expect(activities).toHaveLength(before);
-    const pending = held
-      .list(agent.id)
-      .find((item) => item.status === "pending")!;
-    commit.resolve();
-    await until(() =>
-      activities.some((item) => item.executionId === pending.id),
-    );
-    const published = activities.find(
-      (item) => item.executionId === pending.id,
-    )!;
-    const message = (
-      await service.history(agent.id, { limit: 200 })
-    ).messages.find((item) => item.heldAction?.id === pending.id)!;
-    expect(published.entryId).toBeNull();
-    expect(message.replyReferences).toEqual([
-      {
-        eventId: pending.id,
-        surface: { kind: "held-action", actionId: pending.id },
-      },
-    ]);
-    expect(message.id).toBe(`${message.entryId}:0`);
-    await held.decide(agent.id, pending.id, { status: "approved" });
-    await waiting;
-
-    const failed = desktopIntentGate(intent, agent.id, {
-      ...call,
-      postCard: async () => {
-        throw new Error("card commit failed");
-      },
-    });
-    await expect(failed(action, BACKGROUND_CONTEXT)).rejects.toThrow(
-      "card commit failed",
-    );
-    await service.effects.runPromise(Effect.yieldNow);
-    expect(activities).toHaveLength(before + 1);
-    const failedHolds = held
-      .list(agent.id)
-      .filter((item) => item.id !== pending.id);
-    expect(failedHolds).toHaveLength(1);
-    expect(failedHolds[0]!.status).toBe("expired");
-
-    return published;
-  } finally {
-    await Effect.runPromise(Scope.close(scope, Exit.void));
-  }
-}
 
 test("acknowledges exact reply surfaces before enqueue and after restart", async () => {
   const dir = tempDir("crumble-push-surfaces-");
@@ -1222,7 +1094,6 @@ test("acknowledges exact reply surfaces before enqueue and after restart", async
     model: "chat",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -1336,12 +1207,6 @@ test("acknowledges exact reply surfaces before enqueue and after restart", async
   expect(secondMessage.replyReferences).toEqual([
     { eventId: second.id, surface: { kind: "text" } },
   ]);
-  const held = await heldSurfaceReply(service, agent, activities);
-  await push.runPromise(
-    ChatAttention.use((attention) => attention.seen(chat, [held.executionId])),
-  );
-  await push.runPromise(Push.use((p) => p.enqueue(held)));
-  suppressed.push(held);
   await push.runPromise(
     ChatAttention.use((attention) =>
       attention.seen(

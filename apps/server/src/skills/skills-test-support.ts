@@ -6,7 +6,6 @@ import type { Runner } from "../shared/runner";
 import { DefaultSkills } from "./default-skills";
 import type { DefaultSkill } from "./default-skills";
 import { OwnerSkills } from "./owner-skills";
-import type { SkillInstaller } from "./skill-installer";
 import type { SkillRepository } from "./skill-repository";
 import { BotSkills } from "./skills";
 
@@ -18,7 +17,9 @@ export const standaloneSkills = (
 ) =>
   ManagedRuntime.make(
     BotSkills.layer.pipe(
-      Layer.provide(Layer.succeed(DefaultSkills, defaultSkills)),
+      Layer.provide(
+        Layer.succeed(DefaultSkills, DefaultSkills.fixed(defaultSkills)),
+      ),
       Layer.provide(
         Layer.succeedContext(
           store.runtime.runSync(
@@ -31,11 +32,7 @@ export const standaloneSkills = (
     ),
   ).runSync(Effect.flatMap(BotSkills, Effect.succeed));
 
-type OwnerServices =
-  | AgentRepository
-  | ProductDatabase
-  | SkillInstaller
-  | SkillRepository;
+type OwnerServices = AgentRepository | ProductDatabase | SkillRepository;
 
 export const standaloneOwnerSkills = (
   store: { runtime: Runner<OwnerServices> },
@@ -43,7 +40,9 @@ export const standaloneOwnerSkills = (
 ) =>
   ManagedRuntime.make(
     OwnerSkills.layer.pipe(
-      Layer.provide(Layer.succeed(DefaultSkills, defaultSkills)),
+      Layer.provide(
+        Layer.succeed(DefaultSkills, DefaultSkills.fixed(defaultSkills)),
+      ),
       Layer.provide(
         Layer.succeedContext(
           store.runtime.runSync(Effect.context<OwnerServices>()),

@@ -113,7 +113,7 @@ the MCP server; revoke it there separately if needed.
 
 ### Tokens in a Password Manager
 
-A bearer token can come from 1Password or Bitwarden Secrets Manager instead of
+A bearer token can come from 1Password instead of
 being stored in Crumble.
 [Connect the password manager](/concepts/password-managers) first. Then, in
 the server's editor, select the password manager above **Token** and paste the

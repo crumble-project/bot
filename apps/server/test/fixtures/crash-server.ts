@@ -34,7 +34,6 @@ const agent = store.createAgent(
     model: "crash-model",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   },

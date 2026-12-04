@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
+import { ASSISTANT_ENTRY } from "../transcript/entries";
 import {
   type TranscriptMessage,
   type TranscriptPage,
 } from "../transcript/transcript";
 import {
+  buildFtsQuery,
   HistorySearch,
   type HistoryChat,
   type HistoryContext,
@@ -27,6 +29,40 @@ function message(
     content: "",
     ...patch,
   };
+}
+
+function ownerMessage(
+  chatId: string,
+  entry: number,
+  text: string,
+  timestamp?: number,
+): TranscriptMessage {
+  const result = message(chatId, entry, 0, {
+    kind: "crumble.message",
+    content: text,
+  });
+
+  if (timestamp !== undefined) result.timestamp = timestamp;
+
+  return result;
+}
+
+function botMessage(
+  chatId: string,
+  entry: number,
+  text: string,
+  timestamp?: number,
+): TranscriptMessage {
+  const result = message(chatId, entry, 0, {
+    kind: ASSISTANT_ENTRY,
+    role: "assistant",
+    content: text,
+    blocks: [{ type: "text", text }],
+  });
+
+  if (timestamp !== undefined) result.timestamp = timestamp;
+
+  return result;
 }
 
 function entryNumberOf(chatId: string, entryId: string): number {
@@ -60,461 +96,411 @@ function pageOf(
   };
 }
 
-function sourceOf(chats: FakeChat[], pageSize = 100): HistorySource {
+function sourceOf(
+  chat: FakeChat | null,
+  pageSize = 100,
+  onPage?: (before: string | undefined) => void,
+): HistorySource {
   return {
-    async chats() {
-      return chats.map(({ id, kind, name }) => ({ id, kind, name }));
+    async chat(ctx) {
+      if (!chat || chat.id !== ctx.agentId) return null;
+
+      return { id: chat.id, name: chat.name };
     },
-    async page(_context, chat, before) {
-      const source = chats.find(
-        (candidate) => candidate.id === chat.id && candidate.kind === chat.kind,
-      );
+    async page(_ctx, target, before) {
+      onPage?.(before);
 
-      if (!source) throw new Error("fake chat is missing");
+      if (!chat || chat.id !== target.id) {
+        throw new Error("fake chat is missing");
+      }
 
-      return pageOf(source, before, pageSize);
+      return pageOf(chat, before, pageSize);
     },
   };
 }
 
-function ownerMessage(
-  chatId: string,
-  entry: number,
-  text: string,
-  timestamp?: number,
-): TranscriptMessage {
-  const result = message(chatId, entry, 0, {
-    kind: "crumble.message",
-    content: text,
-  });
-
-  if (timestamp !== undefined) result.timestamp = timestamp;
-
-  return result;
-}
-
-test("search orders dated matches, then undated matches, then by durable identity", async () => {
-  const engine = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-a",
-        kind: "bot",
-        name: "Ada",
-        messages: [
-          ownerMessage("bot-a", 1, "needle one", 100),
-          ownerMessage("bot-a", 2, "needle two", 200),
-          ownerMessage("bot-a", 3, "needle undated"),
-          ownerMessage("bot-a", 4, "unrelated", 150),
-          ownerMessage("bot-a", 5, "needle pair first", 400),
-          message("bot-a", 5, 1, {
-            kind: "crumble.message",
-            content: "needle pair second",
-            timestamp: 400,
-          }),
-        ],
-      },
-    ]),
+test("buildFtsQuery handles phrases, OR, hyphens, and punctuation safely", () => {
+  expect(buildFtsQuery("blue bottle")).toBe('"blue" "bottle"');
+  expect(buildFtsQuery('"blue bottle" OR espresso')).toBe(
+    '"blue bottle" OR "espresso"',
   );
-
-  const result = await engine.search(context, { query: "Needle" });
-
-  expect(result.matches.map((match) => match.messageId)).toEqual([
-    "bot-a:5:1",
-    "bot-a:5:0",
-    "bot-a:2:0",
-    "bot-a:1:0",
-    "bot-a:3:0",
-  ]);
-  expect(result.matches[0]).toMatchObject({
-    chat: { id: "bot-a", kind: "bot", name: "Ada" },
-    entryId: "bot-a:5",
-    sender: { role: "user", name: "Owner" },
-    timestamp: 400,
-    excerpt: "needle pair second",
-    truncated: false,
-  });
-  expect(result.cursor).toBeNull();
+  expect(buildFtsQuery("OR latte OR")).toBe('"latte"');
+  expect(buildFtsQuery("foo-bar prc_v2 user@example.com")).toBe(
+    '"foo-bar" "prc_v2" "user@example.com"',
+  );
 });
 
-test("search continues with a cursor and pages through a long transcript", async () => {
-  const messages = Array.from({ length: 25 }, (_, position) =>
-    ownerMessage("bot-a", position + 1, `needle ${position + 1}`, position + 1),
-  );
-
+test("search supports FTS5 multi-term, stemming, phrases, and special tokens", async () => {
   const engine = new HistorySearch(
-    sourceOf([{ id: "bot-a", kind: "bot", name: "Ada", messages }], 3),
+    sourceOf({
+      id: "bot-a",
+      name: "Ada",
+      messages: [
+        ownerMessage(
+          "bot-a",
+          1,
+          "still doing blue bottle if I am out early",
+          1000,
+        ),
+        botMessage(
+          "bot-a",
+          2,
+          "Checked prc_v2 and foo-bar in the deployment logs.",
+          2000,
+        ),
+        ownerMessage("bot-a", 3, "Ordered three lattes yesterday", 3000),
+      ],
+    }),
   );
 
-  const first = await engine.search(context, { query: "needle" });
-  expect(first.matches).toHaveLength(20);
-  expect(first.cursor).not.toBeNull();
+  try {
+    const multi = await engine.search(context, { query: "blue early" });
+    expect(multi.matches).toHaveLength(1);
+    expect(multi.matches[0]).toMatchObject({
+      entry: 1,
+      entryId: "bot-a:1",
+      messageId: "bot-a:1:0",
+      sender: { role: "user", name: "Owner" },
+      timestamp: 1000,
+    });
+    expect(multi.matches[0]!.snippet).toContain("[blue]");
 
-  const second = await engine.search(context, { cursor: first.cursor! });
-  expect(second.matches).toHaveLength(5);
-  expect(second.cursor).toBeNull();
-  expect(second.matches[0]!.excerpt).toBe("needle 5");
+    const stemmed = await engine.search(context, { query: "order latte" });
+    expect(stemmed.matches.map((m) => m.entry)).toEqual([3]);
+
+    const special = await engine.search(context, {
+      query: "prc_v2 foo-bar",
+    });
+    expect(special.matches.map((m) => m.entry)).toEqual([2]);
+
+    const orResult = await engine.search(context, {
+      query: '"blue bottle" OR prc_v2',
+    });
+    expect(orResult.matches.map((m) => m.entry).sort((a, b) => a - b)).toEqual([
+      1, 2,
+    ]);
+
+    const punctuationOnly = await engine.search(context, { query: "???" });
+    expect(punctuationOnly).toEqual({
+      matches: [],
+      total: 0,
+      hasMore: false,
+      nextOffset: null,
+    });
+  } finally {
+    engine.close();
+  }
 });
 
-test("read returns the match in context and reports omitted tool activity", async () => {
-  const engine = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-a",
-        kind: "bot",
-        name: "Ada",
-        messages: [
-          message("bot-a", 1, 0, {
-            kind: "pi.user",
-            content: "needle question",
-            blocks: [{ type: "text", text: "needle question" }],
-            timestamp: 10,
-          }),
-          message("bot-a", 2, 0, {
-            kind: "pi.assistant",
-            role: "assistant",
-            content: "",
-            blocks: [
-              { type: "toolCall", id: "call", name: "probe", arguments: {} },
-            ],
-            timestamp: 20,
-          }),
-          message("bot-a", 3, 0, {
-            role: "toolResult",
-            content: "tool output",
-            timestamp: 30,
-          }),
-          message("bot-a", 4, 0, {
-            kind: "pi.assistant",
-            role: "assistant",
-            content: "answer",
-            blocks: [{ type: "text", text: "answer" }],
-            timestamp: 40,
-          }),
-        ],
-      },
-    ]),
+test("search filters by date range and sender, and paginates with offset", async () => {
+  const messages = Array.from({ length: 25 }, (_, i) =>
+    i % 2 === 0
+      ? ownerMessage(
+          "bot-a",
+          i + 1,
+          `needle item ${i + 1}`,
+          Date.UTC(2026, 10, i + 1),
+        )
+      : botMessage(
+          "bot-a",
+          i + 1,
+          `needle item ${i + 1}`,
+          Date.UTC(2026, 10, i + 1),
+        ),
   );
 
-  const found = await engine.search(context, { query: "needle" });
-  const result = await engine.read(context, { match: found.matches[0]!.match });
+  const engine = new HistorySearch(
+    sourceOf({ id: "bot-a", name: "Ada", messages }, 5),
+  );
 
-  expect(result.messages.map((item) => item.text)).toEqual([
-    "needle question",
-    "answer",
-  ]);
-  expect(result.messages[1]!.sender).toEqual({
-    role: "assistant",
+  try {
+    const first = await engine.search(context, { query: "needle", limit: 20 });
+    expect(first.total).toBe(25);
+    expect(first.matches).toHaveLength(20);
+    expect(first.hasMore).toBe(true);
+    expect(first.nextOffset).toBe(20);
+
+    const second = await engine.search(context, {
+      query: "needle",
+      limit: 20,
+      offset: first.nextOffset!,
+    });
+    expect(second.matches).toHaveLength(5);
+    expect(second.hasMore).toBe(false);
+    expect(second.nextOffset).toBeNull();
+
+    const ownerOnly = await engine.search(context, {
+      query: "needle",
+      sender: "owner",
+    });
+    expect(ownerOnly.total).toBe(13);
+    expect(ownerOnly.matches.every((m) => m.sender.role === "user")).toBe(true);
+
+    const dated = await engine.search(context, {
+      query: "needle",
+      from: "2026-11-10T00:00:00Z",
+      to: "2026-11-12T00:00:00Z",
+    });
+    expect(dated.total).toBe(3);
+    expect(dated.matches.map((m) => m.entry).sort((a, b) => a - b)).toEqual([
+      10, 11, 12,
+    ]);
+  } finally {
+    engine.close();
+  }
+});
+
+test("incremental sync only fetches new pages after the initial scan", async () => {
+  const chat: FakeChat = {
+    id: "bot-a",
     name: "Ada",
-    agentId: "bot-a",
-  });
-  expect(result.beginning).toBe(true);
-  expect(result.end).toBe(true);
-  expect(result.before).toBeNull();
-  expect(result.after).toBeNull();
-  expect(result.omittedToolActivity).toBe(true);
-});
-
-test("read continues through cursors in both directions", async () => {
-  const messages = Array.from({ length: 40 }, (_, position) =>
-    ownerMessage(
-      "bot-a",
-      position + 1,
-      position === 0 ? "needle start" : `needle ${position + 1}`,
-      position + 1,
+    messages: Array.from({ length: 12 }, (_, i) =>
+      ownerMessage("bot-a", i + 1, `topic ${i + 1}`, (i + 1) * 1000),
     ),
-  );
+  };
+
+  let pageCalls = 0;
 
   const engine = new HistorySearch(
-    sourceOf([{ id: "bot-a", kind: "bot", name: "Ada", messages }]),
+    sourceOf(chat, 3, () => {
+      pageCalls += 1;
+    }),
   );
 
-  const found = await engine.search(context, { query: "start" });
-  const first = await engine.read(context, { match: found.matches[0]!.match });
+  try {
+    const first = await engine.search(context, { query: "topic" });
+    expect(first.total).toBe(12);
+    expect(pageCalls).toBe(4);
 
-  expect(first.messages).toHaveLength(30);
-  expect(first.messages[0]!.text).toBe("needle start");
-  expect(first.beginning).toBe(true);
-  expect(first.end).toBe(false);
-  expect(first.before).toBeNull();
-  expect(first.after).not.toBeNull();
+    pageCalls = 0;
+    chat.messages.push(ownerMessage("bot-a", 13, "topic fresh", 13_000));
 
-  const next = await engine.read(context, { cursor: first.after! });
-
-  expect(next.messages[0]!.text).toBe("needle 31");
-  expect(next.messages.at(-1)!.text).toBe("needle 40");
-  expect(next.end).toBe(true);
-  expect(next.after).toBeNull();
-  expect(next.before).not.toBeNull();
-  expect(next.omittedToolActivity).toBe(false);
-
-  const previous = await engine.read(context, {
-    cursor: next.before!,
-    direction: "before",
-  });
-
-  expect(previous.messages[0]!.text).toBe("needle start");
-  expect(previous.messages.at(-1)!.text).toBe("needle 30");
-  expect(previous.beginning).toBe(true);
+    const second = await engine.search(context, { query: "fresh" });
+    expect(second.matches.map((m) => m.entry)).toEqual([13]);
+    expect(pageCalls).toBe(1);
+  } finally {
+    engine.close();
+  }
 });
 
-test("read truncates a long message and continues after the cut", async () => {
+test("read supports around, from, to, range, latest, and omitted tool activity", async () => {
   const engine = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-a",
-        kind: "bot",
-        name: "Ada",
-        messages: [
-          ownerMessage("bot-a", 1, `needle ${"y".repeat(30000)}`, 10),
-          ownerMessage("bot-a", 2, "tail", 20),
-        ],
-      },
-    ]),
+    sourceOf({
+      id: "bot-a",
+      name: "Ada",
+      messages: [
+        ownerMessage("bot-a", 1, "first", 100),
+        botMessage("bot-a", 2, "second", 200),
+        message("bot-a", 3, 0, {
+          kind: "pi.message",
+          role: "toolResult",
+          content: "tool output",
+          timestamp: 250,
+        }),
+        ownerMessage("bot-a", 4, "third", 300),
+        botMessage("bot-a", 5, "fourth", 400),
+      ],
+    }),
   );
 
-  const found = await engine.search(context, { query: "needle" });
-  expect(found.matches[0]!.truncated).toBe(true);
+  try {
+    const around = await engine.read(context, { around: 4, limit: 3 });
+    expect(around.messages.map((m) => m.text)).toEqual([
+      "second",
+      "third",
+      "fourth",
+    ]);
+    expect(around.firstEntry).toBe(2);
+    expect(around.lastEntry).toBe(5);
+    expect(around.hasBefore).toBe(true);
+    expect(around.hasAfter).toBe(false);
+    expect(around.omittedToolActivity).toBe(true);
 
-  const first = await engine.read(context, { match: found.matches[0]!.match });
+    const before = await engine.read(context, { to: 1 });
+    expect(before.messages.map((m) => m.text)).toEqual(["first"]);
+    expect(before.hasBefore).toBe(false);
+    expect(before.hasAfter).toBe(true);
+    expect(before.omittedToolActivity).toBe(false);
 
-  expect(first.messages).toHaveLength(1);
-  expect(first.messages[0]!.truncated).toBe(true);
-  expect(first.messages[0]!.text).toHaveLength(20000);
-  expect(first.messages[0]!.totalCodePoints).toBe(30007);
-  expect(first.messages[0]!.offset).toBe(0);
-  expect(first.end).toBe(false);
+    const range = await engine.read(context, { from: 4, to: 5 });
+    expect(range.messages.map((m) => m.text)).toEqual(["third", "fourth"]);
+    expect(range.omittedToolActivity).toBe(false);
 
-  const next = await engine.read(context, { cursor: first.after! });
-
-  expect(next.messages.map((item) => item.text)).toEqual([
-    "y".repeat(10007),
-    "tail",
-  ]);
-  expect(next.messages[0]!.offset).toBe(20000);
-  expect(next.messages[0]!.truncated).toBe(true);
-  expect(next.end).toBe(true);
+    const latest = await engine.read(context, { limit: 2 });
+    expect(latest.messages.map((m) => m.text)).toEqual(["third", "fourth"]);
+  } finally {
+    engine.close();
+  }
 });
 
-test("read rejects malformed or mismatched requests", async () => {
+test("read enforces character budget and marks truncated messages", async () => {
+  const big = "x".repeat(25_000);
+
   const engine = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-a",
-        kind: "bot",
-        name: "Ada",
-        messages: [ownerMessage("bot-a", 1, "needle", 10)],
-      },
-    ]),
+    sourceOf({
+      id: "bot-a",
+      name: "Ada",
+      messages: [
+        ownerMessage("bot-a", 1, big, 100),
+        ownerMessage("bot-a", 2, "after big", 200),
+      ],
+    }),
   );
 
-  const found = await engine.search(context, { query: "needle" });
-  const match = found.matches[0]!.match;
-
-  await expect(engine.read(context, {})).rejects.toThrow(
-    "Provide exactly one history match or read cursor",
-  );
-  await expect(engine.read(context, { match, cursor: match })).rejects.toThrow(
-    "Provide exactly one history match or read cursor",
-  );
-  const sideways = "sideways" as never;
-
-  await expect(
-    engine.read(context, { match, direction: sideways }),
-  ).rejects.toThrow("Invalid history read direction");
-  await expect(engine.read(context, { match: "hs1.nope" })).rejects.toThrow(
-    "Invalid or expired history token; start a new search",
-  );
-  await expect(engine.read({ agentId: "bot-b" }, { match })).rejects.toThrow(
-    "Invalid or expired history token; start a new search",
-  );
-  await expect(engine.search(context, { cursor: match })).rejects.toThrow(
-    "Expected a history search cursor",
-  );
-  await expect(
-    engine.search({ agentId: "bot-b" }, { cursor: found.cursor ?? match }),
-  ).rejects.toThrow("Invalid or expired history token; start a new search");
+  try {
+    const result = await engine.read(context, { from: 1 });
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]!.text.length).toBe(20_000);
+    expect(result.messages[0]!.truncated).toBe(true);
+  } finally {
+    engine.close();
+  }
 });
 
-test("search rejects malformed requests", async () => {
+test("rejects invalid arguments, missing chats, and malformed source cursors", async () => {
   const engine = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-a",
-        kind: "bot",
-        name: "Ada",
-        messages: [ownerMessage("bot-a", 1, "needle", 10)],
-      },
-    ]),
+    sourceOf({
+      id: "bot-a",
+      name: "Ada",
+      messages: [ownerMessage("bot-a", 1, "hello", 100)],
+    }),
   );
 
-  await expect(engine.search(context, { query: "   " })).rejects.toThrow(
-    "History query must contain non-whitespace text and at most 500 Unicode code points",
-  );
-  await expect(
-    engine.search(context, { query: "x".repeat(501) }),
-  ).rejects.toThrow(
-    "History query must contain non-whitespace text and at most 500 Unicode code points",
-  );
-  await expect(
-    engine.search(context, { query: "needle", chatId: "bot-z" }),
-  ).rejects.toThrow("History chat is unavailable or access is denied");
+  try {
+    await expect(engine.search(context, { query: "   " })).rejects.toThrow();
+    await expect(
+      engine.search(context, { query: "hello", from: "not-a-date" }),
+    ).rejects.toThrow();
+    await expect(
+      engine.read(context, { around: 1, from: 1 }),
+    ).rejects.toThrow();
+    await expect(engine.read(context, { from: 5, to: 2 })).rejects.toThrow();
+    await expect(engine.read(context, { around: 0 })).rejects.toThrow();
+    await expect(
+      engine.search({ agentId: "bot-b" }, { query: "hello" }),
+    ).rejects.toThrow("unavailable");
+  } finally {
+    engine.close();
+  }
 
-  const found = await engine.search(context, { query: "needle" });
-  await expect(
-    engine.search(context, { cursor: found.matches[0]!.match }),
-  ).rejects.toThrow("Expected a history search cursor");
-});
-
-test("search rejects writes and incomplete cursors from the source", async () => {
-  const overlapping: HistorySource = {
-    async chats() {
-      return [{ id: "bot-a", kind: "bot", name: "Ada" }];
+  const badCursor = new HistorySearch({
+    async chat() {
+      return { id: "bot-a", name: "Ada" };
     },
     async page() {
       return {
-        messages: [ownerMessage("bot-a", 2, "needle", 10)],
+        messages: [ownerMessage("bot-a", 2, "hello", 100)],
         hasMore: true,
-        oldestEntryId: "bot-a:2",
+        oldestEntryId: null,
       };
     },
-  };
+  });
 
-  await expect(
-    new HistorySearch(overlapping).search(context, { query: "needle" }),
-  ).rejects.toThrow("History source returned overlapping pages");
-
-  let calls = 0;
-
-  const incomplete: HistorySource = {
-    async chats() {
-      return [{ id: "bot-a", kind: "bot", name: "Ada" }];
-    },
-    async page() {
-      calls += 1;
-
-      return calls === 1
-        ? {
-            messages: [ownerMessage("bot-a", 2, "needle", 10)],
-            hasMore: false,
-            oldestEntryId: "bot-a:1",
-          }
-        : {
-            messages: [ownerMessage("bot-a", 1, "needle", 5)],
-            hasMore: true,
-            oldestEntryId: "bot-a:5",
-          };
-    },
-  };
-
-  await expect(
-    new HistorySearch(incomplete).search(context, { query: "needle" }),
-  ).rejects.toThrow("History source did not provide a complete page cursor");
-
-  const headless: HistorySource = {
-    async chats() {
-      return [{ id: "bot-a", kind: "bot", name: "Ada" }];
-    },
-    async page() {
-      return { messages: [], hasMore: true, oldestEntryId: null };
-    },
-  };
-
-  await expect(
-    new HistorySearch(headless).search(context, { query: "needle" }),
-  ).rejects.toThrow("History source did not provide a complete page cursor");
-
-  const duplicating: HistorySource = {
-    async chats() {
-      return [
-        { id: "bot-a", kind: "bot", name: "Ada" },
-        { id: "bot-a", kind: "bot", name: "Ada" },
-      ];
-    },
-    async page() {
-      return { messages: [], hasMore: false, oldestEntryId: null };
-    },
-  };
-
-  await expect(
-    new HistorySearch(duplicating).search(context, { query: "needle" }),
-  ).rejects.toThrow("History source returned duplicate chats");
+  try {
+    await expect(badCursor.search(context, { query: "hello" })).rejects.toThrow(
+      "complete page cursor",
+    );
+  } finally {
+    badCursor.close();
+  }
 });
 
-test("search rejects invalid identifiers and unavailable chats on read", async () => {
-  const badEntry = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-a",
-        kind: "bot",
-        name: "Ada",
-        messages: [
-          {
-            id: "bot-a:0:0",
-            entryId: "bot-a:0",
-            role: "user",
-            content: "needle",
+test("search and read support tool activity and job transcript scopes", async () => {
+  const jobMessages = [
+    ownerMessage("bot-a", 1, "Investigate inventory pricing", 1000),
+    message("bot-a", 2, 0, {
+      kind: ASSISTANT_ENTRY,
+      role: "assistant",
+      content: "",
+      blocks: [
+        {
+          type: "toolCall",
+          id: "tc-1",
+          name: "bash",
+          arguments: {
+            command: "sqlite3 store.db 'SELECT prc_v2 FROM items_g2'",
           },
-        ],
-      },
-    ]),
-  );
+        },
+      ],
+      timestamp: 1500,
+    }),
+    message("bot-a", 3, 0, {
+      kind: "pi.message",
+      role: "toolResult",
+      toolName: "bash",
+      content: "items_g2 uses prc_v2 in cents after migration",
+      timestamp: 2000,
+    }),
+  ];
 
-  await expect(badEntry.search(context, { query: "needle" })).rejects.toThrow(
-    "History source returned an invalid entry identifier",
-  );
-
-  const badId = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-a",
-        kind: "bot",
-        name: "Ada",
+  const engine = new HistorySearch({
+    async chat() {
+      return { id: "bot-a", name: "Ada" };
+    },
+    async page() {
+      return {
         messages: [
-          {
-            id: "bot-a:2:0",
-            entryId: "bot-a:1",
-            role: "user",
-            content: "needle",
-          },
+          ownerMessage("bot-a", 1, "Check the pricing job", 500),
+          message("bot-a", 2, 0, {
+            kind: "pi.message",
+            role: "toolResult",
+            toolName: "bash",
+            content: "chat_tool_sentinel",
+            timestamp: 600,
+          }),
         ],
-      },
-    ]),
-  );
-
-  await expect(badId.search(context, { query: "needle" })).rejects.toThrow(
-    "History source returned an invalid message identifier",
-  );
-
-  const messages = [ownerMessage("bot-a", 1, "needle", 10)];
-
-  const engine = new HistorySearch(
-    sourceOf([{ id: "bot-a", kind: "bot", name: "Ada", messages }]),
-  );
-
-  const found = await engine.search(context, { query: "needle" });
-
-  messages.length = 0;
-
-  await expect(
-    engine.read(context, { match: found.matches[0]!.match }),
-  ).rejects.toThrow(
-    "History message is no longer available; start a new search",
-  );
-
-  const foreignOnly = new HistorySearch(
-    sourceOf([
-      {
-        id: "bot-x",
-        kind: "bot",
-        name: "Other bot",
-        messages: [ownerMessage("bot-x", 1, "needle", 10)],
-      },
-    ]),
-  );
-
-  await expect(
-    foreignOnly.search(context, { query: "needle" }),
-  ).resolves.toMatchObject({
-    matches: [],
+        hasMore: false,
+        oldestEntryId: "bot-a:1",
+      };
+    },
+    async jobs() {
+      return [{ id: "coding:pricing", kind: "coding", name: "pricing" }];
+    },
+    async jobPage() {
+      return {
+        messages: jobMessages,
+        hasMore: false,
+        oldestEntryId: "bot-a:1",
+      };
+    },
   });
+
+  try {
+    const defaultChat = await engine.search(context, {
+      query: "chat_tool_sentinel",
+    });
+    expect(defaultChat.matches).toHaveLength(0);
+
+    const chatWithTools = await engine.search(context, {
+      query: "chat_tool_sentinel",
+      includeTools: true,
+    });
+    expect(chatWithTools.matches).toHaveLength(1);
+    expect(chatWithTools.matches[0]).toMatchObject({
+      stream: "chat",
+      entry: 2,
+      isTool: true,
+    });
+
+    const jobMatch = await engine.search(context, {
+      query: "prc_v2 items_g2",
+      scope: "jobs",
+    });
+    expect(jobMatch.matches.length).toBeGreaterThanOrEqual(1);
+    expect(jobMatch.matches[0]!.stream).toBe("coding:pricing");
+    expect(jobMatch.matches[0]!.isTool).toBe(true);
+
+    const jobRead = await engine.read(context, {
+      stream: "coding:pricing",
+      around: 2,
+      includeTools: true,
+    });
+    expect(jobRead.stream).toBe("coding:pricing");
+    expect(jobRead.omittedToolActivity).toBe(false);
+    expect(
+      jobRead.messages.some((m) => m.isTool && m.text.includes("prc_v2")),
+    ).toBe(true);
+  } finally {
+    engine.close();
+  }
 });

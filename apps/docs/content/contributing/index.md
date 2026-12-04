@@ -151,9 +151,9 @@ reference. Replace `EVENT_ID` with the reply event ID. Both routes return `204` 
 and mismatched events return `404`. Seen batches are atomic and idempotent.
 
 History and snapshot messages include `replyReferences`. Each reference has an
-`eventId` and a `surface`: `text`, `tool-card` with `toolCallId`, or
-`held-action` with `actionId`. The containing message's normalized `id`
-identifies the exact surface, not just its transcript entry.
+`eventId` and a `surface`: `text` or `tool-card` with `toolCallId`. The
+containing message's normalized `id` identifies the exact surface, not just its
+transcript entry.
 
 Acknowledge only ready content within the active viewport. For mixed text and
 request replies, the request card is the acknowledgement surface. Loading
@@ -178,8 +178,8 @@ Native clients must implement:
 1. Independent view identities for each foreground chat window or view lifetime.
 2. Presence only while the matching chat is foreground-active, with a 30-second
    refresh and a clear on backgrounding, navigation, logout, or account switch.
-3. Exact `replyReferences` matching, including loaded credential, login, call,
-   and held-action cards or their confirmed settled outcomes.
+3. Exact `replyReferences` matching, including loaded credential, login, and
+   call cards or their confirmed settled outcomes.
 4. Distinct acknowledgement batches, retry cancellation on account changes,
    and serialized presence reports that cannot follow a clear with stale state.
 

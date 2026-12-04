@@ -4,7 +4,6 @@ import type {
   CHANGE_TARGETS,
   ChangeActor,
   ChangeSource,
-  Memory,
 } from "../shared/domain";
 import {
   MAX_INSTRUCTIONS_CHARS,
@@ -42,33 +41,17 @@ export const skillInput = z.object({
 
 export type SkillInput = z.infer<typeof skillInput>;
 
-export const SKILL_STATES = ["active", "stale", "archived"] as const;
-
-type SkillState = (typeof SKILL_STATES)[number];
-
 export const skillLifecycleInput = z.object({
-  state: z.enum(SKILL_STATES).optional(),
   pinned: z.boolean().optional(),
 });
 
-export type SkillOrigin = {
-  repository: string;
-  branch: string;
-  path: string;
-  commit: string;
-  digest: string;
-};
-
 export type Skill = SkillInput & {
-  copiedFromSkillId?: string | null;
-  origin: SkillOrigin | null;
   id: string;
   agentId: string | null;
   createdBy: "owner" | "bot";
   sourceExecutionId: string | null;
   useCount: number;
   lastUsedAt: string | null;
-  state: SkillState;
   pinned: boolean;
   createdAt: string;
   updatedAt: string;
@@ -81,8 +64,8 @@ export type LearnedChange = {
   target: (typeof CHANGE_TARGETS)[number];
   targetId: string;
   action: (typeof CHANGE_ACTIONS)[number];
-  before: Skill | Memory | null;
-  after: Skill | Memory | null;
+  before: Skill | null;
+  after: Skill | null;
   source: ChangeSource | null;
   revertsId: string | null;
   createdAt: string;

@@ -9,8 +9,6 @@ function activityFrame(data: Activity, serverId: string) {
   switch (data.type) {
     case "reply":
       return { event: "activity", data: canonicalReplyEvent(data, serverId) };
-    case "learned":
-      return { event: "learned", data };
     case "pins":
       return {
         event: "pins",

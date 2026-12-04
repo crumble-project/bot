@@ -1,6 +1,5 @@
 import type { AvailableSkill } from "../skills/skill-library";
 import { SKILL_WRITING_GUIDANCE, skillIndex } from "../skills/skill-library";
-import type { MemoryRecord } from "../memory/memory-tool";
 import type { Agent } from "../contract/agents";
 import type { ConversationPrompt } from "../bot-ports/conversation-kind";
 
@@ -108,36 +107,20 @@ export function clockInstructions(ownerTimezoneOf: () => string | undefined) {
   return clock;
 }
 
-const sharedSection = (shared: string) =>
-  shared ? `Shared memory (other bots see it too):\n${shared}` : "";
-
-const memoryLines = (items: Array<MemoryRecord>) =>
-  items.map((item) => `- ${item.content}`).join("\n");
-
-function memoryLists(memory: Array<MemoryRecord>) {
-  const shared = memory.filter((item) => item.shared);
-
-  return {
-    own: memoryLines(memory.filter((item) => !item.shared)),
-    shared: shared.length ? memoryLines(shared) : "",
-  };
-}
-
 export function jobKnowledge(
   instructions: string,
   skills: Array<AvailableSkill>,
-  memory: Array<MemoryRecord>,
+  memory: string,
 ) {
-  const { own, shared } = memoryLists(memory);
+  const note = memory.trim();
 
   const text = [
     instructions.trim()
       ? `The owner's standing instructions for your bot. Follow what they say about how work is done; you stay the bot's job:\n${instructions.trim()}`
       : "",
     skillIndex(skills),
-    memory.length ? JOB_MEMORY_GUIDANCE : "",
-    own ? `Persistent memory:\n${own}` : "",
-    sharedSection(shared),
+    note ? JOB_MEMORY_GUIDANCE : "",
+    note ? `Persistent memory:\n${note}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -148,7 +131,7 @@ export function jobKnowledge(
 export function conversationInstructions(
   agent: Agent,
   skills: Array<AvailableSkill>,
-  memory: Array<MemoryRecord>,
+  memory: string,
   prompt: ConversationPrompt,
   clock: string,
 ) {
@@ -158,7 +141,7 @@ export function conversationInstructions(
       .join("\n\n");
   }
 
-  const { own, shared } = memoryLists(memory);
+  const note = memory.trim();
 
   return [
     identity(agent.name),
@@ -171,8 +154,7 @@ export function conversationInstructions(
     skillIndex(skills),
     prompt.skillWriting === false ? "" : SKILL_WRITING_GUIDANCE,
     MEMORY_GUIDANCE,
-    `Persistent memory:\n${own}`,
-    sharedSection(shared),
+    `Persistent memory:\n${note}`,
     clock,
   ]
     .filter((part) => part.trim())

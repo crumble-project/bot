@@ -9,11 +9,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BotAvatar } from "@/components/bot-avatar";
 import prompt from "./generate-avatar-prompt.txt" with { type: "text" };
 
-export function generationPrompt(description: string) {
+function generationPrompt(description: string) {
   return `${prompt}\n\n## User description\n\n${description.trim()}\n`;
 }
 
-export function importDefinition(
+function importDefinition(
   json: string,
   current: BotAvatarDefinition,
 ): BotAvatarDefinition {

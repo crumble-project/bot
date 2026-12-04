@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -6,11 +6,9 @@ import {
   IconCircleCheck,
   IconCircleCheckFilled,
   IconDots,
-  IconPencil,
   IconPlayerPause,
   IconPlayerPauseFilled,
   IconPlayerPlay,
-  IconPlus,
   IconTrash,
 } from "@tabler/icons-react";
 import type { TablerIcon } from "@tabler/icons-react";
@@ -26,7 +24,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyTitle,
@@ -55,8 +52,6 @@ import {
   toggleScheduleOptions,
 } from "./api";
 import type { Schedule } from "./api";
-import { AutomationDialog } from "./editor";
-import type { Editing } from "./editor";
 import { RunsBody } from "./runs";
 import { Heading, TableFrame } from "@/components/table-frame";
 import { finished, listed, statusOf } from "./timing";
@@ -83,13 +78,7 @@ const STATUS = {
   { label: string; icon: TablerIcon; className: string }
 >;
 
-function AutomationsEmpty({
-  firstBot,
-  onCreate,
-}: {
-  firstBot?: Bot | undefined;
-  onCreate: () => void;
-}) {
+function AutomationsEmpty({ firstBot }: { firstBot?: Bot | undefined }) {
   return (
     <Empty className="rounded-xl border">
       <EmptyHeader>
@@ -98,18 +87,10 @@ function AutomationsEmpty({
         </EmptyTitle>
         <EmptyDescription>
           {firstBot
-            ? "An automation sends a bot a message once or on a schedule, and the bot answers in its chat."
-            : "Create a bot, then give it an automation to run once or on a schedule."}
+            ? "Chat with a bot to set up a scheduled or event-driven automation."
+            : "Create a bot, then chat with it to set up an automation."}
         </EmptyDescription>
       </EmptyHeader>
-      {firstBot && (
-        <EmptyContent>
-          <Button onClick={onCreate}>
-            <IconPlus data-icon="inline-start" />
-            New automation
-          </Button>
-        </EmptyContent>
-      )}
     </Empty>
   );
 }
@@ -117,11 +98,9 @@ function AutomationsEmpty({
 function AutomationTable({
   schedules,
   byId,
-  onEdit,
 }: {
   schedules: Array<Schedule>;
   byId: Map<string, Bot>;
-  onEdit: (schedule: Schedule) => void;
 }) {
   return (
     <TableFrame>
@@ -149,7 +128,6 @@ function AutomationTable({
                   ? byId.get(schedule.createdByAgentId)
                   : undefined
               }
-              onEdit={() => onEdit(schedule)}
             />
           ) : null;
         })}
@@ -161,13 +139,9 @@ function AutomationTable({
 function AutomationsBody({
   bots,
   schedules,
-  onCreate,
-  onEdit,
 }: {
   bots: UseQueryResult<Array<Bot>>;
   schedules: UseQueryResult<Array<Schedule>>;
-  onCreate: () => void;
-  onEdit: (schedule: Schedule) => void;
 }) {
   const firstBot = bots.data?.[0];
   const byId = new Map(bots.data?.map((bot) => [bot.id, bot]));
@@ -182,56 +156,19 @@ function AutomationsBody({
   }
 
   if (!shown.length) {
-    return <AutomationsEmpty firstBot={firstBot} onCreate={onCreate} />;
+    return <AutomationsEmpty firstBot={firstBot} />;
   }
 
-  return <AutomationTable schedules={shown} byId={byId} onEdit={onEdit} />;
+  return <AutomationTable schedules={shown} byId={byId} />;
 }
 
 type AutomationsView = "automations" | "runs";
-
-function AutomationsToolbar({
-  view,
-  onView,
-  canCreate,
-  onCreate,
-}: {
-  view: AutomationsView;
-  onView: (view: AutomationsView) => void;
-  canCreate: boolean;
-  onCreate: () => void;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <Tabs
-        value={view}
-        onValueChange={(value) =>
-          onView(value === "runs" ? "runs" : "automations")
-        }
-      >
-        <TabsList>
-          <TabsTrigger value="automations">Automations</TabsTrigger>
-          <TabsTrigger value="runs">Runs</TabsTrigger>
-        </TabsList>
-      </Tabs>
-      <Button disabled={!canCreate} onClick={onCreate}>
-        <IconPlus data-icon="inline-start" />
-        New automation
-      </Button>
-    </div>
-  );
-}
 
 export function AutomationsPage() {
   const bots = useQuery(botsQuery);
   const schedules = useQuery(schedulesQuery);
   const executions = useQuery(executionsQuery);
   const [view, setView] = useState<AutomationsView>("automations");
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const firstBot = bots.data?.[0];
-
-  const create = () =>
-    firstBot && setEditing({ schedule: null, agentId: firstBot.id });
 
   return (
     <Page
@@ -246,21 +183,19 @@ export function AutomationsPage() {
       }}
     >
       <div className="flex flex-col gap-4">
-        <AutomationsToolbar
-          view={view}
-          onView={setView}
-          canCreate={Boolean(firstBot)}
-          onCreate={create}
-        />
+        <Tabs
+          value={view}
+          onValueChange={(value) =>
+            setView(value === "runs" ? "runs" : "automations")
+          }
+        >
+          <TabsList>
+            <TabsTrigger value="automations">Automations</TabsTrigger>
+            <TabsTrigger value="runs">Runs</TabsTrigger>
+          </TabsList>
+        </Tabs>
         {view === "automations" ? (
-          <AutomationsBody
-            bots={bots}
-            schedules={schedules}
-            onCreate={create}
-            onEdit={(schedule) =>
-              setEditing({ schedule, agentId: schedule.agentId })
-            }
-          />
+          <AutomationsBody bots={bots} schedules={schedules} />
         ) : (
           <RunsBody
             bots={bots.data ?? []}
@@ -269,18 +204,11 @@ export function AutomationsPage() {
           />
         )}
       </div>
-      {editing && (
-        <AutomationDialog
-          bots={bots.data ?? []}
-          editing={editing}
-          onClose={() => setEditing(null)}
-        />
-      )}
     </Page>
   );
 }
 
-export function runAutomationOptions(
+function runAutomationOptions(
   schedule: Pick<Schedule, "id">,
   navigate: () => void,
 ) {
@@ -381,12 +309,10 @@ function StatusLabel({ status }: { status: Status }) {
 function AutomationMenu({
   schedule,
   actions,
-  onEdit,
   onDelete,
 }: {
   schedule: Schedule;
   actions: ReturnType<typeof useAutomationActions>;
-  onEdit: () => void;
   onDelete: () => void;
 }) {
   const { run, toggle } = actions;
@@ -407,10 +333,6 @@ function AutomationMenu({
         >
           <IconPlayerPlay />
           Run now
-        </DropdownMenuItem>
-        <DropdownMenuItem onClick={onEdit}>
-          <IconPencil />
-          Edit
         </DropdownMenuItem>
         {!finished(schedule) && (
           <DropdownMenuItem
@@ -435,51 +357,76 @@ function AutomationRow({
   schedule,
   bot,
   creator,
-  onEdit,
 }: {
   schedule: Schedule;
   bot: Bot;
   creator?: Bot | undefined;
-  onEdit: () => void;
 }) {
   const actions = useAutomationActions(schedule);
   const { toggle, run, remove } = actions;
+  const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   return (
-    <TableRow className="cursor-pointer border-0" onClick={onEdit}>
-      <TableCell className="w-full max-w-0 md:w-1/2 py-2.5">
-        <AutomationName
-          schedule={schedule}
-          bot={bot}
-          creator={creator}
-          failure={toggle.error ?? run.error ?? remove.error}
-        />
-      </TableCell>
-      <TableCell className="hidden w-1/3 max-w-0 truncate text-muted-foreground md:table-cell">
-        {schedule.description}
-      </TableCell>
-      <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
-        {schedule.nextRunLabel}
-      </TableCell>
-      <TableCell>
-        <StatusLabel status={statusOf(schedule)} />
-      </TableCell>
-      <TableCell onClick={(event) => event.stopPropagation()}>
-        <AutomationMenu
-          schedule={schedule}
-          actions={actions}
-          onEdit={onEdit}
-          onDelete={() => setDeleting(true)}
-        />
-        <AlertDialog open={deleting} onOpenChange={setDeleting}>
-          <ConfirmDeleteContent
-            title={`Delete ${schedule.name}?`}
-            description="The automation stops running. This cannot be undone."
-            onConfirm={() => remove.mutate()}
+    <Fragment>
+      <TableRow
+        className="cursor-pointer border-0"
+        onClick={() => setOpen(!open)}
+      >
+        <TableCell className="w-full max-w-0 md:w-1/2 py-2.5">
+          <AutomationName
+            schedule={schedule}
+            bot={bot}
+            creator={creator}
+            failure={toggle.error ?? run.error ?? remove.error}
           />
-        </AlertDialog>
-      </TableCell>
-    </TableRow>
+        </TableCell>
+        <TableCell className="hidden w-1/3 max-w-0 truncate text-muted-foreground md:table-cell">
+          {schedule.description}
+        </TableCell>
+        <TableCell className="hidden text-muted-foreground tabular-nums sm:table-cell">
+          {schedule.nextRunLabel}
+        </TableCell>
+        <TableCell>
+          <StatusLabel status={statusOf(schedule)} />
+        </TableCell>
+        <TableCell onClick={(event) => event.stopPropagation()}>
+          <AutomationMenu
+            schedule={schedule}
+            actions={actions}
+            onDelete={() => setDeleting(true)}
+          />
+          <AlertDialog open={deleting} onOpenChange={setDeleting}>
+            <ConfirmDeleteContent
+              title={`Delete ${schedule.name}?`}
+              description="The automation stops running. This cannot be undone."
+              onConfirm={() => remove.mutate()}
+            />
+          </AlertDialog>
+        </TableCell>
+      </TableRow>
+      {open && (
+        <TableRow className="border-0 hover:bg-transparent">
+          <TableCell colSpan={5} className="pt-0 pb-3">
+            <div className="flex flex-col gap-1.5 rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              {schedule.kind === "script" && schedule.command ? (
+                <pre className="font-mono whitespace-pre-wrap text-foreground">
+                  {schedule.command}
+                </pre>
+              ) : (
+                <p className="whitespace-pre-wrap text-foreground">
+                  {schedule.prompt}
+                </p>
+              )}
+              <span className="font-mono">
+                {schedule.cron
+                  ? `${schedule.cron} (${schedule.timezone})`
+                  : schedule.timing}
+              </span>
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+    </Fragment>
   );
 }

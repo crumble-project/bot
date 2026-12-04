@@ -236,7 +236,7 @@ describe("extractPdfText", () => {
             ),
             scenario,
           ],
-          sampleRss: samplePdfRss,
+          sampleRss: async () => 1024 * 1024,
         },
       );
       expect(result).toEqual({ kind: "failed", reason });

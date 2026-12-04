@@ -1,13 +1,10 @@
 import type { DesktopControlAccess } from "../../src/bot-desktop/desktop-control";
-import type { DesktopIntent } from "../../src/bot-desktop/desktop-intent";
 import type { DesktopLogins } from "../../src/bot-desktop/desktop-jobs";
 import type { CredentialsAccess } from "../../src/credentials/credentials";
 
 const nothingToSave = () => {
   throw new Error("Nothing to save in this fixture");
 };
-
-const nothingHeld = () => Promise.reject(new Error("Nothing is held"));
 
 const BOT_HOLDS = {
   holder: "bot",
@@ -37,21 +34,6 @@ export const inertLogins: DesktopLogins = {
     recordUse: () => {},
   },
   fills: () => ({ list: async () => [], add: async () => {} }),
-};
-
-export const inertIntent: DesktopIntent = {
-  judgeFor: async () => ({
-    name: "Inert judge",
-    judge: async () => ({ irreversible: 0, inIntent: 1, inIntentBar: 0.9 }),
-  }),
-  held: {
-    list: () => [],
-    decide: nothingHeld,
-    hold: nothingHeld,
-    cardPosted: nothingHeld,
-    expire: nothingHeld,
-    until: nothingHeld,
-  },
 };
 
 export const inertCredentials: CredentialsAccess = {

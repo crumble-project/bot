@@ -6,7 +6,6 @@ import type { JobAnswer } from "../jobs/jobs";
 import type { JobKindName } from "../shared/job-kinds";
 import type { Agent } from "../contract/agents";
 import type { Execution } from "../shared/domain";
-import type { LearnedChange } from "../contract/skills";
 import type { Conversation } from "../bot-store/conversation-repository";
 import type { ReplyActivity } from "../contract/reply-event";
 import type { AppError } from "../shared/errors";
@@ -37,30 +36,12 @@ export type ChatPreviewActivity = {
   lastMessage: string;
 };
 
-export type LearnedActivity = {
-  type: "learned";
-  agentId: string;
-  agentName: string;
-  executionId: string;
-  changes: Array<{
-    changeId: string;
-    target: LearnedChange["target"];
-    action: LearnedChange["action"];
-    name: string;
-  }>;
-  createdAt: string;
-};
-
 export type PinsActivity = {
   type: "pins";
   pinnedConversations: Array<string>;
 };
 
-export type Activity =
-  | ReplyActivity
-  | ChatPreviewActivity
-  | LearnedActivity
-  | PinsActivity;
+export type Activity = ReplyActivity | ChatPreviewActivity | PinsActivity;
 
 type ReferencedMessage = TranscriptMessage & {
   replyReferences: Array<ReplyReference>;
@@ -110,7 +91,7 @@ export class Bots extends Context.Service<
       answer: JobAnswer,
     ) => Effect.Effect<void, AppError>;
     readonly announce: (
-      event: ReplyActivity | LearnedActivity | PinsActivity,
+      event: ReplyActivity | PinsActivity,
     ) => Effect.Effect<void>;
     readonly snapshot: (
       conversationId: string,

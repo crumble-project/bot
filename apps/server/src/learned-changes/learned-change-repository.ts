@@ -2,64 +2,32 @@ import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { z } from "zod";
-import { memorySource } from "../shared/domain";
-import type { ChangeBy, Memory } from "../shared/domain";
-import { SKILL_STATES, skillInput } from "../contract/skills";
+import type { ChangeBy } from "../shared/domain";
+import { skillInput } from "../contract/skills";
 import type { LearnedChange, Skill } from "../contract/skills";
 import { ProductDatabase } from "../shared/product-database";
 import { nowIso } from "../shared/time";
-import { learnedChanges, reviewResults } from "./schema";
+import { learnedChanges } from "./schema";
 
 const changeSourceSchema = z.object({
   executionId: z.exactOptional(z.string().nullable()),
   conversationId: z.exactOptional(z.string().nullable()),
 });
 
-const memorySchema = z.object({
-  id: z.string(),
-  agentId: z.string().nullable(),
-  content: z.string(),
-  source: memorySource.nullable(),
-  createdAt: z.string(),
-  updatedAt: z.string(),
-});
-
-export const skillOriginSchema = z.object({
-  repository: z.string(),
-  branch: z.string(),
-  path: z.string(),
-  commit: z.string(),
-  digest: z.string(),
-});
-
 const skillSchema = skillInput.extend({
-  copiedFromSkillId: z.exactOptional(z.string().nullable()),
-  origin: skillOriginSchema.nullable(),
   id: z.string(),
   agentId: z.string().nullable(),
   createdBy: z.enum(["owner", "bot"]),
   sourceExecutionId: z.string().nullable(),
   useCount: z.number(),
   lastUsedAt: z.string().nullable(),
-  state: z.enum(SKILL_STATES),
   pinned: z.boolean(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
 
-const snapshotSchema = z.union([skillSchema, memorySchema]);
-
-export const isSkillSnapshot = (
-  snapshot: Skill | Memory | null,
-): snapshot is Skill =>
+export const isSkillSnapshot = (snapshot: Skill | null): snapshot is Skill =>
   snapshot !== null && skillSchema.safeParse(snapshot).success;
-
-export const isMemorySnapshot = (
-  snapshot: Skill | Memory | null,
-): snapshot is Memory =>
-  snapshot !== null && memorySchema.safeParse(snapshot).success;
-
-const reviewChangeIds = z.array(z.string());
 
 const changeOf = (row: typeof learnedChanges.$inferSelect): LearnedChange => ({
   id: row.id,
@@ -69,22 +37,13 @@ const changeOf = (row: typeof learnedChanges.$inferSelect): LearnedChange => ({
   targetId: row.targetId,
   action: row.action,
   before: row.beforeState
-    ? snapshotSchema.parse(JSON.parse(row.beforeState))
+    ? skillSchema.parse(JSON.parse(row.beforeState))
     : null,
-  after: row.afterState
-    ? snapshotSchema.parse(JSON.parse(row.afterState))
-    : null,
+  after: row.afterState ? skillSchema.parse(JSON.parse(row.afterState)) : null,
   source: row.source ? changeSourceSchema.parse(JSON.parse(row.source)) : null,
   revertsId: row.revertsId ?? null,
   createdAt: row.createdAt,
 });
-
-export type ReviewResult = {
-  executionId: string;
-  agentId: string;
-  createdAt: string;
-  changes: Array<LearnedChange>;
-};
 
 export class LearnedChangeRepository extends Context.Service<
   LearnedChangeRepository,
@@ -94,8 +53,8 @@ export class LearnedChangeRepository extends Context.Service<
       target: LearnedChange["target"],
       agentId: string | null,
       targetId: string,
-      before: Skill | Memory | null,
-      after: Skill | Memory | null,
+      before: Skill | null,
+      after: Skill | null,
       revertsId?: string | null,
     ) => Effect.Effect<string | null>;
     readonly list: (
@@ -107,15 +66,6 @@ export class LearnedChangeRepository extends Context.Service<
       executionId: string,
       actor: LearnedChange["actor"],
     ) => Effect.Effect<Array<LearnedChange>>;
-    readonly addReviewResult: (
-      executionId: string,
-      agentId: string,
-      changeIds: Array<string>,
-    ) => Effect.Effect<void>;
-    readonly listReviewResults: (
-      agentId: string,
-      limit?: number,
-    ) => Effect.Effect<Array<ReviewResult>>;
   }
 >()("crumble/learned-changes/LearnedChangeRepository") {
   static readonly layer = Layer.effect(
@@ -139,8 +89,8 @@ export class LearnedChangeRepository extends Context.Service<
         target: LearnedChange["target"],
         agentId: string | null,
         targetId: string,
-        before: Skill | Memory | null,
-        after: Skill | Memory | null,
+        before: Skill | null,
+        after: Skill | null,
         revertsId: string | null = null,
       ) {
         if (!by) {
@@ -248,62 +198,11 @@ export class LearnedChangeRepository extends Context.Service<
         return rows.map(changeOf);
       }, Effect.orDie);
 
-      const addReviewResult = Effect.fn(
-        "LearnedChangeRepository.addReviewResult",
-      )(function* (
-        executionId: string,
-        agentId: string,
-        changeIds: Array<string>,
-      ) {
-        const row = {
-          agentId,
-          changeIds: JSON.stringify(changeIds),
-          createdAt: yield* nowIso,
-        };
-
-        yield* db
-          .insert(reviewResults)
-          .values({ executionId, ...row })
-          .onConflictDoUpdate({ target: reviewResults.executionId, set: row });
-      }, Effect.orDie);
-
-      const listReviewResults = Effect.fn(
-        "LearnedChangeRepository.listReviewResults",
-      )(function* (agentId: string, limit: number = 50) {
-        const rows = yield* db
-          .select({
-            executionId: reviewResults.executionId,
-            changeIds: reviewResults.changeIds,
-            createdAt: reviewResults.createdAt,
-          })
-          .from(reviewResults)
-          .where(eq(reviewResults.agentId, agentId))
-          .orderBy(desc(reviewResults.createdAt), sql`rowid DESC`)
-          .limit(Math.min(Math.max(limit, 1), 200));
-
-        return yield* Effect.forEach(rows, (row) =>
-          Effect.gen(function* () {
-            const changeIds = reviewChangeIds.parse(JSON.parse(row.changeIds));
-
-            const changes = yield* Effect.forEach(changeIds, get);
-
-            return {
-              executionId: row.executionId,
-              agentId,
-              createdAt: row.createdAt,
-              changes: changes.filter((change) => change !== null),
-            };
-          }),
-        );
-      }, Effect.orDie);
-
       return LearnedChangeRepository.of({
         record,
         list,
         get,
         listOfExecution,
-        addReviewResult,
-        listReviewResults,
       });
     }),
   );

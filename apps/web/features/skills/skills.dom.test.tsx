@@ -79,7 +79,7 @@ test("deleting the first same-name skill keeps the second", async () => {
 
         const listings = new Map<string, unknown>([
           ["/v1/agents/bot/skills", skills.map(skillFixture)],
-          ["/v1/agents", [agentFixture({ id: "bot", name: "Bot", skills })]],
+          ["/v1/agents", [agentFixture({ id: "bot", name: "Bot" })]],
           ["/v1/skills", []],
         ]);
 

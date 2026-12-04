@@ -38,12 +38,9 @@ import {
   IntegrationsPage,
   OAuthCallback,
 } from "@/features/integrations/integrations";
-import { MemoryPage } from "@/features/memory/memory";
 import { ProvidersSettings } from "@/features/providers/providers";
 import { GeneralSettings, SettingsLayout } from "@/features/settings/settings";
 import { WebSearchPage } from "@/features/web-search/web-search-settings";
-import { JudgeModelPage } from "@/features/providers/judge-model-settings";
-import { VisionModelPage } from "@/features/providers/vision-model-settings";
 import {
   MessageGatewayPage,
   MessageGatewaysPage,
@@ -154,14 +151,6 @@ const botLibraryRoute = createRoute({
   },
 });
 
-const memoryRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/memory",
-  beforeLoad: () => {
-    redirect({ to: "/settings/memory", replace: true, throw: true });
-  },
-});
-
 const automationsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/automations",
@@ -236,12 +225,6 @@ const generalRoute = createRoute({
   component: GeneralSettings,
 });
 
-const settingsMemoryRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/memory",
-  component: MemoryPage,
-});
-
 const providersRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/providers",
@@ -264,18 +247,6 @@ const usersRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/users",
   component: UsersPage,
-});
-
-const judgeModelRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/judge-model",
-  component: JudgeModelPage,
-});
-
-const visionModelRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/vision-model",
-  component: VisionModelPage,
 });
 
 const settingsCredentialsRoute = createRoute({
@@ -350,7 +321,6 @@ export const router = createRouter({
       editBotRoute,
       desktopRoute,
       botLibraryRoute,
-      memoryRoute,
       automationsRoute,
       activityRoute,
       soundsRoute,
@@ -362,12 +332,9 @@ export const router = createRouter({
       settingsRoute.addChildren([
         settingsIndexRoute,
         generalRoute,
-        settingsMemoryRoute,
         providersRoute,
         passwordManagersRoute,
         webSearchRoute,
-        judgeModelRoute,
-        visionModelRoute,
         settingsCredentialsRoute,
         settingsLoginsRoute,
         settingsIntegrationsRoute,

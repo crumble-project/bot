@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import { reviewConversations } from "../../src/learning/review-kind";
 import { callConversations } from "../../src/voice-gateway/call-conversation";
 import { hostModels } from "../../src/providers/providers";
 import type { RuntimeCallbacks } from "../../src/bots/runtime";
@@ -43,10 +42,8 @@ export const runtimeCallbacks = (
   models: hostModels(undefined, []),
   currentAgent: (agent) => agent,
   ownerTimezone: () => {},
-  listMemory: () => [],
-  createMemory: noMemoryStore,
-  updateMemory: noMemoryStore,
-  deleteMemory: noMemoryStore,
+  readMemory: () => "",
+  writeMemory: noMemoryStore,
   skillLibrary: noSkills,
   library: noLibrary,
   validateFiles: (_agentId, ids) =>
@@ -56,10 +53,9 @@ export const runtimeCallbacks = (
   resolveFiles: (_agentId, ids) =>
     Effect.succeed(ids.map((id) => ({ file: { id, deleted: true as const } }))),
   existingFiles: () => Effect.succeed(new Set()),
-  visionModel: () => {},
   extensions: () => [],
   jobExtensions: () => [],
-  conversationKinds: () => [reviewConversations(), callConversations()],
+  conversationKinds: () => [callConversations()],
   env: () => {},
   ...overrides,
 });

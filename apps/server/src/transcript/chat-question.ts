@@ -46,3 +46,16 @@ export function chatQuestionOpen(
     after.slice(marked + 1).some(writtenReply)
   );
 }
+
+export function jobQuestionOpen(
+  messages: Array<TranscriptMessage>,
+  answeringOwner: boolean,
+): boolean {
+  if (answeringOwner) {
+    return false;
+  }
+
+  return messages
+    .slice(messages.findLastIndex(ownerSaid) + 1)
+    .some((message) => message.jobQuestion !== undefined);
+}

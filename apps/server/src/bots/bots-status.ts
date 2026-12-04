@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { BotStatus } from "../contract/bot-status";
 import { logged } from "../shared/app-errors";
 import { activeExecution } from "../shared/domain";
-import { chatQuestionOpen } from "../transcript/chat-question";
+import { chatQuestionOpen, jobQuestionOpen } from "../transcript/chat-question";
 import { turnSource } from "../transcript/origins";
 import type { AppError } from "../shared/errors";
 import type { ChatSnapshot } from "./bots";
@@ -49,10 +49,12 @@ export const botsStatus = (context: BotsContext, deps: StatusDeps) => {
   ): Effect.fn.Return<{ status: BotStatus; running: boolean }> {
     const need = yield* needs.current(agentId);
 
-    if (need === "blocked" || need === "question") {
-      return { status: need, running: false };
+    if (need === "blocked") {
+      return { status: "blocked", running: false };
     }
-    const [chat] = yield* conversations.list(agentId, true);
+    const chat =
+      (yield* conversations.chatOf(agentId)) ??
+      (yield* conversations.list(agentId, true))[0];
 
     const snapshot = chat
       ? yield* deps
@@ -62,14 +64,18 @@ export const botsStatus = (context: BotsContext, deps: StatusDeps) => {
 
     if (!chat || !snapshot) {
       return {
-        status: need === "working" ? "working" : "idle",
+        status: need === "question" || need === "working" ? need : "idle",
         running: false,
       };
     }
     const { working, error, messages } = snapshot;
     const running = working !== "idle" && working !== "failed";
+    const answering = yield* answeringOwner(chat.id);
 
-    if (chatQuestionOpen(messages, yield* answeringOwner(chat.id))) {
+    if (
+      chatQuestionOpen(messages, answering) ||
+      (need === "question" && jobQuestionOpen(messages, answering))
+    ) {
       return { status: "question", running };
     }
 

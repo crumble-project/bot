@@ -13,7 +13,7 @@ export type HistoryPage = z.infer<typeof historyResponse>;
 
 export type Message = HistoryPage["messages"][number];
 
-export const CHAT_KEY = "chat";
+const CHAT_KEY = "chat";
 
 export const historyPage = <P extends string>(
   path: P,

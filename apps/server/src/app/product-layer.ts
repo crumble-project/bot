@@ -11,7 +11,6 @@ import { ExecutionRepository } from "../bot-store/execution-repository";
 import { AgentCredentialRepository } from "../credentials/agent-credential-repository";
 import { SecretRepository } from "../secrets/secret-repository";
 import { McpServerRepository } from "../integrations/mcp-server-repository";
-import { MemoryRepository } from "../memory/memory-repository";
 import { PasswordManagerRepository } from "../password-managers/password-manager-repository";
 import { ProviderCredentialRepository } from "../providers/provider-credential-repository";
 import {
@@ -22,10 +21,7 @@ import { ScheduleRepository } from "../automations/schedule-repository";
 import { ScriptRunRepository } from "../automations/script-run-repository";
 import { ChangeReverter } from "../learning/change-reverter";
 import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
-import { ReviewRepository } from "../learning/review-repository";
-import { agentSkillsLayer, SkillRepository } from "../skills/skill-repository";
-import { GitHubSkillReader } from "../skills/github-skills";
-import { SkillInstaller } from "../skills/skill-installer";
+import { SkillRepository } from "../skills/skill-repository";
 import { credentialAuthorities } from "../credentials/schema";
 import { secrets } from "../secrets/schema";
 import { LoginRepository } from "../logins/login-repository";
@@ -54,7 +50,6 @@ export const productLayer = (dataDir: string) => {
   const independent = Layer.mergeAll(
     SecretBox.layer(dataDir, Object.values(encryptedTables)),
     LearnedChangeRepository.layer,
-    ReviewRepository.layer,
     McpServerRepository.layer,
     SettingsRepository.layer,
     GatewayRepository.layer,
@@ -77,14 +72,12 @@ export const productLayer = (dataDir: string) => {
     LoginRepository.layer,
     DesktopFillRepository.layer,
     SkillRepository.layer,
-    MemoryRepository.layer,
   ).pipe(Layer.provideMerge(independent));
 
   const repositories = Layer.mergeAll(
     ProviderCredentialRepository.layer,
     ChangeReverter.layer,
-    SkillInstaller.layer.pipe(Layer.provide(GitHubSkillReader.layer)),
-    AgentRepository.layer.pipe(Layer.provide(agentSkillsLayer)),
+    AgentRepository.layer,
   ).pipe(Layer.provideMerge(onChanges));
 
   return Library.layer({ maxFileBytes: MAX_FILE_BYTES }).pipe(

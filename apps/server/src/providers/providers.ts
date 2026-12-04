@@ -1,12 +1,12 @@
+import { createModels } from "@earendil-works/pi-ai";
 import type { CredentialStore, Models } from "@earendil-works/pi-ai";
 import { Context, Effect, Layer } from "effect";
 import { ProviderCredentials } from "./provider-credentials";
-import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { ProviderContribution } from "../plugins/plugins";
 import type { EmulateProfile } from "./emulate-profile";
 import { emulateModels } from "./emulate";
 
-type CatalogOptions = NonNullable<Parameters<typeof builtinModels>[0]>;
+type CatalogOptions = NonNullable<Parameters<typeof createModels>[0]>;
 
 const catalog = (
   credentials: CredentialStore | undefined,
@@ -17,7 +17,7 @@ const catalog = (
     options.credentials = credentials;
   }
 
-  const models = builtinModels(options);
+  const models = createModels(options);
 
   for (const { provider } of contributions) {
     models.setProvider(provider);

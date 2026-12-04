@@ -2,7 +2,6 @@ import { Layer } from "effect";
 import { ChatAttention } from "../push/chat-attention";
 import { PushDatabase } from "../push/push-database";
 import { DesktopControl } from "../bot-desktop/desktop-control";
-import { HeldActions } from "../bot-desktop/held-actions";
 import { BotDeletion } from "../bot-ports/bot-deletion";
 import { BotNeeds } from "../bot-ports/bot-needs";
 import { BotNotices } from "../bot-ports/bot-notices";
@@ -15,7 +14,6 @@ import { GitHubAppUsers } from "../github-apps/github-app-users";
 import { GitHubApps, githubCredentialSource } from "../github-apps/github-apps";
 import { Logins } from "../logins/logins";
 import { ProviderCredentials } from "../providers/provider-credentials";
-import { BotMemory } from "../memory/bot-memory";
 import { secretsLayer } from "../secrets/secrets";
 import { botSecretCleanup } from "../bot-secrets/bot-secret-lifecycle";
 import { BotSecretRequests } from "../bot-secrets/bot-secret-requests";
@@ -37,12 +35,10 @@ export const coreLayer = (dataDir: string) =>
   Layer.mergeAll(
     ChatAttention.layer,
     DesktopControl.layer,
-    HeldActions.layer,
     Credentials.layer,
     Logins.layer,
     CredentialAuthorities.layer,
     ProviderCredentials.layer,
-    BotMemory.layer,
     botSecretCleanup,
   ).pipe(
     Layer.provideMerge(githubCredentialSource),

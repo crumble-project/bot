@@ -6,17 +6,10 @@ import {
 import type { Api, Model, Models } from "@earendil-works/pi-ai";
 import type { reasoningPreviewInput } from "../contract/reasoning";
 import { THINKING_LEVELS } from "../contract/agents";
-import { routes, providerLoginAnswerInput } from "../contract/api-contract";
+import { routes } from "../contract/api-contract";
 import type { Register } from "../contract/route";
-import type { ExternalAuth } from "../plugins/plugins";
-import {
-  Conflict,
-  InvalidInput,
-  NotFound,
-  Unavailable,
-} from "../shared/errors";
-import { readsImages } from "../vision/vision";
-import { loginMethods } from "./provider-auth";
+import { InvalidInput, Unavailable } from "../shared/errors";
+import { readsImages } from "../shared/attachment-rules";
 import type { ProviderSignInsAccess } from "./provider-auth";
 import { normalizeSomaUrl } from "./soma/client";
 
@@ -45,7 +38,6 @@ export function previewReasoning(
 type ProviderRoutesOptions = {
   register: Register;
   providerAuth: ProviderSignInsAccess;
-  externalAuth: ReadonlyMap<string, () => Promise<ExternalAuth>>;
   requiresBaseUrl?: ReadonlySet<string>;
 };
 
@@ -66,7 +58,7 @@ const availableModels = async (models: Models, name: string | undefined) => {
   }
 };
 
-const registerProviderStatusRoutes = (options: ProviderRoutesOptions) => {
+export function registerProviderRoutes(options: ProviderRoutesOptions) {
   const { register, providerAuth } = options;
   const models = providerAuth.models;
   const provider = providerSchema(models);
@@ -78,22 +70,21 @@ const registerProviderStatusRoutes = (options: ProviderRoutesOptions) => {
           provider: item.id,
           name: item.name,
           configured: Boolean(await models.checkAuth(item.id).catch(() => {})),
-          authMethods: loginMethods(item),
           ...providerAuth.status(item.id),
           requiresBaseUrl: options.requiresBaseUrl?.has(item.id) ?? false,
-          activeLoginId: providerAuth.activeLoginId(item.id),
-          externalAuth: (await options.externalAuth.get(item.id)?.()) ?? null,
         })),
       ),
       200,
     ),
   );
+
   register.plain(routes.previewReasoning, (c) => {
     const input = c.req.valid("json");
     const model = models.getModel(input.provider, input.model);
 
     return c.json(previewReasoning(model, input.thinkingLevel), 200);
   });
+
   register.plain(routes.models, async (c) => {
     const name = c.req.query("provider");
 
@@ -114,11 +105,6 @@ const registerProviderStatusRoutes = (options: ProviderRoutesOptions) => {
       200,
     );
   });
-};
-
-const registerProviderCredentialRoutes = (options: ProviderRoutesOptions) => {
-  const { register, providerAuth } = options;
-  const provider = providerSchema(providerAuth.models);
 
   register.plain(routes.putProvider, async (c) => {
     const name = provider.parse(c.req.param("provider"));
@@ -177,65 +163,11 @@ const registerProviderCredentialRoutes = (options: ProviderRoutesOptions) => {
 
     return c.json({ provider: name, configured: true }, 200);
   });
+
   register.plain(routes.deleteProvider, async (c) => {
     const name = provider.parse(c.req.param("provider"));
-    const external = await options.externalAuth.get(name)?.();
-
-    if (external) {
-      throw new Conflict({
-        message: `This provider signs in outside Crumble. Sign out on the server: ${external.signOutCommand ?? "see its documentation"}`,
-      });
-    }
-
     await providerAuth.signOut(name);
 
     return c.body(null, 204);
   });
-};
-
-const registerProviderLoginRoutes = (options: ProviderRoutesOptions) => {
-  const { register, providerAuth } = options;
-  const models = providerAuth.models;
-
-  register.plain(routes.startProviderLogin, (c) => {
-    const name = c.req.param("provider");
-
-    if (!models.getProvider(name)) {
-      throw new NotFound({ message: "Unknown provider" });
-    }
-
-    return c.json(providerAuth.start(name, c.req.valid("json").method), 202);
-  });
-  register.plain(routes.getProviderLogin, (c) =>
-    c.json(providerAuth.get(c.req.param("id")), 200),
-  );
-  register.plain(
-    routes.answerProviderLogin,
-    async (c) => {
-      const input = providerLoginAnswerInput.safeParse(await c.req.json());
-
-      if (!input.success) {
-        throw new InvalidInput({ message: "Invalid answer" });
-      }
-
-      return c.json(
-        providerAuth.answer(
-          c.req.param("id"),
-          input.data.promptId,
-          input.data.value,
-        ),
-        200,
-      );
-    },
-    { parsesBody: true },
-  );
-  register.plain(routes.cancelProviderLogin, (c) =>
-    c.json(providerAuth.cancel(c.req.param("id")), 200),
-  );
-};
-
-export function registerProviderRoutes(options: ProviderRoutesOptions) {
-  registerProviderStatusRoutes(options);
-  registerProviderCredentialRoutes(options);
-  registerProviderLoginRoutes(options);
 }

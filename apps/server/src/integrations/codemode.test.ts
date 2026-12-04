@@ -107,7 +107,6 @@ test("code mode offers one tool whose scripts call the agent's other tools", asy
     model: "chat",
     enabled: true,
     tools: ["codemode"],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -187,7 +186,6 @@ test("code mode keeps request_credential a direct tool, so the chat can offer it
     model: "chat",
     enabled: true,
     tools: ["codemode", "coding"],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -274,7 +272,6 @@ test("code mode receives structured schedule and coordination results", async ()
     model: "chat",
     enabled: true,
     tools: ["schedule", "delegate", "codemode"],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });
@@ -287,7 +284,6 @@ test("code mode receives structured schedule and coordination results", async ()
     model: "chat",
     enabled: true,
     tools: [],
-    skills: [],
     mcpServers: [],
     delegates: [],
   });

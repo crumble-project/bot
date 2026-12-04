@@ -15,11 +15,11 @@ const agent = (id: string, model = "test-model"): Agent => ({
   avatar: defaultAvatarDefinition(id),
   description: "",
   instructions: `You are ${id}`,
+  memory: "",
   provider: "faux" as any,
   model,
   enabled: true,
   tools: ["memory"],
-  skills: [],
   mcpServers: [],
   delegates: [],
   createdAt: new Date().toISOString(),
@@ -88,7 +88,7 @@ describe("AgentRuntime", () => {
       dir.trim(),
       runtimeCallbacks({
         models,
-        listMemory: async (id) => [{ id: "m", content: `memory of ${id}` }],
+        readMemory: async (id) => `memory of ${id}`,
       }),
     );
 

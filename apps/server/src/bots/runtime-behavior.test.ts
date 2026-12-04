@@ -14,6 +14,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { AgentRuntime, type RuntimeCallbacks } from "./runtime";
 import { hostModels } from "../providers/providers";
+import { somaProvider } from "../providers/soma/plugin";
 import { ProviderCredentials } from "../providers/provider-credentials";
 import { Store } from "../../test/support/store";
 import { loadDefaultSkills } from "../skills/default-skills";
@@ -35,10 +36,9 @@ afterEach(async () => {
 });
 
 const makeAgent = (): Agent => ({
-  ...agentInput
-    .omit({ desktopModel: true, reviewModel: true })
-    .parse({ name: "Test" }),
+  ...agentInput.omit({ desktopModel: true }).parse({ name: "Test" }),
   avatar: defaultAvatarDefinition("test"),
+  memory: "",
   id: crypto.randomUUID(),
   provider: "faux" as never,
   model: "test",
@@ -125,11 +125,15 @@ test("saved credentials rotate without opening a new runtime", async () => {
     ProviderCredentials.use(Effect.succeed),
   );
 
-  const models = hostModels(credentials, []);
+  const models = hostModels(credentials, [{ provider: somaProvider({}) }]);
 
   for (const key of ["first-test-key", "second-test-key"]) {
-    await credentials.modify("openai", async () => ({ type: "api_key", key }));
-    expect((await models.getAuth("openai"))?.auth.apiKey).toBe(key);
+    await credentials.modify("soma", async () => ({
+      type: "api_key",
+      key,
+      env: { SOMA_URL: "http://127.0.0.1:7662" },
+    }));
+    expect((await models.getAuth("soma"))?.auth.apiKey).toBe(key);
   }
 });
 
@@ -178,11 +182,15 @@ test("each chat turn receives a fresh server clock and timezone", async () => {
 
 test("profile edits, skills and memory reach the next request without leaking between agents", async () => {
   const requests: string[] = [];
+  const skillsByAgent = new Map<
+    string,
+    Array<{ name: string; instructions: string }>
+  >();
 
   const { runtime, faux } = setup({
-    listMemory: (id) => [{ id: "memory", content: `private:${id}` }],
+    readMemory: (id) => `private:${id}`,
     skillLibrary: fakeLibrary((agent) =>
-      agent.skills.map((skill) => ({
+      (skillsByAgent.get(agent.id) ?? []).map((skill) => ({
         id: skill.name,
         name: skill.name,
         description: "",
@@ -208,12 +216,14 @@ test("profile edits, skills and memory reach the next request without leaking be
     cb = await runtime.openChat(b);
 
   await runtime.wait(await runtime.submit(a, ca, "first", "one"), a);
+  skillsByAgent.set(a.id, [
+    { name: "Research", instructions: "Check primary sources" },
+  ]);
   await runtime.wait(
     await runtime.submit(
       {
         ...a,
         instructions: "New personality",
-        skills: [{ name: "Research", instructions: "Check primary sources" }],
       },
       ca,
       "second",
@@ -265,14 +275,6 @@ test("lists skills by name in the prompt and loads their content and documents o
           scope: "default" as const,
         })),
         {
-          id: "shared",
-          name: "Shared",
-          description: "",
-          instructions: "Shared rules\nMore shared rules",
-          documents: [],
-          scope: "shared" as const,
-        },
-        {
           id: "own",
           name: "Tasks",
           description: "The bot's own task rules",
@@ -314,10 +316,8 @@ test("lists skills by name in the prompt and loads their content and documents o
   );
   const prompt = requests[0] ?? "";
   expect(prompt).toContain("- Tasks: The bot's own task rules");
-  expect(prompt).toContain("- Shared: Shared rules");
   expect(prompt).not.toContain("Common task rules");
   expect(prompt).not.toContain("Own task rules");
-  expect(prompt).not.toContain("More shared rules");
   expect(prompt).toContain('"name":"skill"');
 
   const transcript = JSON.stringify(
@@ -337,9 +337,13 @@ test("a bot writes its own skills atomically, after reading them, and every chan
   directories.push(directory);
   const store = new Store(directory);
 
-  const stored = store.createAgent({
-    ...agentInput.parse({ name: "Learner" }),
-    skills: [{ name: "Research", instructions: "Check sources" }],
+  const stored = store.createAgent(agentInput.parse({ name: "Learner" }));
+  store.createSkill({
+    agentId: stored.id,
+    name: "Research",
+    description: "",
+    instructions: "Check sources",
+    documents: [],
   });
 
   const { runtime, faux } = setup({

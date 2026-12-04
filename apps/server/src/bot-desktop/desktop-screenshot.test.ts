@@ -190,9 +190,10 @@ afterEach(async () => {
 
 const makeAgent = (): Agent => ({
   ...agentInput
-    .omit({ desktopModel: true, reviewModel: true })
+    .omit({ desktopModel: true })
     .parse({ name: "Test", tools: ["desktop"] }),
   avatar: defaultAvatarDefinition("test"),
+  memory: "",
   id: crypto.randomUUID(),
   provider: "faux" as never,
   model: "test",

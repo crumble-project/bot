@@ -33,6 +33,16 @@ const startScript = readFileSync(
   "utf8",
 );
 
+const browserScript = readFileSync(
+  path.join(DESKTOP_SOURCES, "browser.sh"),
+  "utf8",
+);
+
+const chromiumDesktop = readFileSync(
+  path.join(DESKTOP_SOURCES, "chromium.desktop"),
+  "utf8",
+);
+
 const [, baseStage = "", desktopStage = ""] = dockerfile.split(/^FROM .*$/m);
 
 const aptPackages = (stage: string) =>
@@ -112,6 +122,14 @@ describe("the desktop start script matches the guest manifest", () => {
 
     expect(DESKTOP_PACKAGES).toContain(FILES_PROGRAM);
     expect(DESKTOP_PACKAGES).toContain(TERMINAL_PROGRAM);
+  });
+
+  test("Chromium exposes a loopback DevTools endpoint on launch", () => {
+    expect(browserScript).toContain("--remote-debugging-port=0");
+    expect(browserScript).toContain(
+      "rm -f /workspace/.desktop/chromium/DevToolsActivePort",
+    );
+    expect(chromiumDesktop).toContain("--remote-debugging-port=0");
   });
 });
 
