@@ -1,19 +1,9 @@
 import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { agents } from "../bot-store/schema";
 import {
   CHANGE_ACTIONS,
   CHANGE_ACTORS,
   CHANGE_TARGETS,
 } from "../shared/domain";
-
-export const reviewResults = sqliteTable("review_results", {
-  executionId: text("execution_id").primaryKey(),
-  agentId: text("agent_id")
-    .notNull()
-    .references(() => agents.id, { onDelete: "cascade" }),
-  changeIds: text("change_ids").notNull(),
-  createdAt: text("created_at").notNull(),
-});
 
 export const learnedChanges = sqliteTable(
   "learned_changes",

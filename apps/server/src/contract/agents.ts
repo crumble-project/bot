@@ -1,11 +1,9 @@
 import { z } from "zod";
 import { avatarDefinitionSchema } from "../shared/avatar-definition";
 import {
-  DEFAULT_REVIEW_THRESHOLD,
   MAX_BOT_DESCRIPTION_CHARS,
   MAX_BOT_MCP_SERVERS,
   MAX_BOT_NAME_CHARS,
-  MAX_BOT_SKILLS,
   MAX_BOT_TOOLS,
   MAX_INSTRUCTIONS_CHARS,
   MAX_MEMORY_CHARS,
@@ -58,7 +56,6 @@ export const agentInput = z.object({
     .array(z.string().min(1).max(MAX_TOOL_ID_CHARS))
     .max(MAX_BOT_TOOLS)
     .default(["memory"]),
-  sharedSkills: z.array(z.uuid()).max(MAX_BOT_SKILLS).optional(),
   mcpServers: z.array(z.uuid()).max(MAX_BOT_MCP_SERVERS).default([]),
   delegates: z.array(z.uuid()).max(30).default([]),
   inference: z
@@ -68,38 +65,15 @@ export const agentInput = z.object({
       maxOutputTokens: z.number().int().min(1).max(1_000_000).optional(),
     })
     .optional(),
-  review: z
-    .object({
-      enabled: z.boolean().default(true),
-      skillThreshold: z
-        .number()
-        .int()
-        .min(1)
-        .max(1000)
-        .default(DEFAULT_REVIEW_THRESHOLD),
-      memoryThreshold: z
-        .number()
-        .int()
-        .min(1)
-        .max(1000)
-        .default(DEFAULT_REVIEW_THRESHOLD),
-      maxInputTokens: z.number().int().min(1000).max(2_000_000).optional(),
-    })
-    .optional(),
-  reviewModel: modelChoice,
   desktopModel: modelChoice,
 });
 
 export type AgentInput = z.infer<typeof agentInput>;
 
-export type Agent = Omit<
-  AgentInput,
-  "avatar" | "desktopModel" | "reviewModel" | "memory"
-> & {
+export type Agent = Omit<AgentInput, "avatar" | "desktopModel" | "memory"> & {
   avatar: z.infer<typeof avatarDefinitionSchema>;
   memory: string;
   desktopModel?: NonNullable<AgentInput["desktopModel"]>;
-  reviewModel?: NonNullable<AgentInput["reviewModel"]>;
   id: string;
   createdAt: string;
   updatedAt: string;

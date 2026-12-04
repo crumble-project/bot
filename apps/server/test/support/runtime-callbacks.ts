@@ -1,5 +1,4 @@
 import { Effect } from "effect";
-import { reviewConversations } from "../../src/learning/review-kind";
 import { callConversations } from "../../src/voice-gateway/call-conversation";
 import { hostModels } from "../../src/providers/providers";
 import type { RuntimeCallbacks } from "../../src/bots/runtime";
@@ -56,7 +55,7 @@ export const runtimeCallbacks = (
   existingFiles: () => Effect.succeed(new Set()),
   extensions: () => [],
   jobExtensions: () => [],
-  conversationKinds: () => [reviewConversations(), callConversations()],
+  conversationKinds: () => [callConversations()],
   env: () => {},
   ...overrides,
 });

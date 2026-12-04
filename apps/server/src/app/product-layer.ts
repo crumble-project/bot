@@ -21,7 +21,6 @@ import { ScheduleRepository } from "../automations/schedule-repository";
 import { ScriptRunRepository } from "../automations/script-run-repository";
 import { ChangeReverter } from "../learning/change-reverter";
 import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
-import { ReviewRepository } from "../learning/review-repository";
 import { SkillRepository } from "../skills/skill-repository";
 import { credentialAuthorities } from "../credentials/schema";
 import { secrets } from "../secrets/schema";
@@ -51,7 +50,6 @@ export const productLayer = (dataDir: string) => {
   const independent = Layer.mergeAll(
     SecretBox.layer(dataDir, Object.values(encryptedTables)),
     LearnedChangeRepository.layer,
-    ReviewRepository.layer,
     McpServerRepository.layer,
     SettingsRepository.layer,
     GatewayRepository.layer,

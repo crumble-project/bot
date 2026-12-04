@@ -36,9 +36,7 @@ afterEach(async () => {
 });
 
 const makeAgent = (): Agent => ({
-  ...agentInput
-    .omit({ desktopModel: true, reviewModel: true })
-    .parse({ name: "Test" }),
+  ...agentInput.omit({ desktopModel: true }).parse({ name: "Test" }),
   avatar: defaultAvatarDefinition("test"),
   memory: "",
   id: crypto.randomUUID(),
@@ -277,14 +275,6 @@ test("lists skills by name in the prompt and loads their content and documents o
           scope: "default" as const,
         })),
         {
-          id: "shared",
-          name: "Shared",
-          description: "",
-          instructions: "Shared rules\nMore shared rules",
-          documents: [],
-          scope: "shared" as const,
-        },
-        {
           id: "own",
           name: "Tasks",
           description: "The bot's own task rules",
@@ -326,10 +316,8 @@ test("lists skills by name in the prompt and loads their content and documents o
   );
   const prompt = requests[0] ?? "";
   expect(prompt).toContain("- Tasks: The bot's own task rules");
-  expect(prompt).toContain("- Shared: Shared rules");
   expect(prompt).not.toContain("Common task rules");
   expect(prompt).not.toContain("Own task rules");
-  expect(prompt).not.toContain("More shared rules");
   expect(prompt).toContain('"name":"skill"');
 
   const transcript = JSON.stringify(

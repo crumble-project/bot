@@ -2,21 +2,12 @@ import type { z } from "zod";
 import { asc, eq, isNull, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { OWNER } from "../shared/change-by";
-import { SKILL_STATES } from "../contract/skills";
-import type {
-  Skill,
-  SkillInput,
-  SkillOrigin,
-  skillDocumentInput,
-} from "../contract/skills";
+import type { Skill, SkillInput, skillDocumentInput } from "../contract/skills";
 import type { ChangeBy } from "../shared/domain";
 import { ProductDatabase } from "../shared/product-database";
 import { required } from "../shared/required";
 import { nowIso } from "../shared/time";
-import {
-  LearnedChangeRepository,
-  skillOriginSchema,
-} from "../learned-changes/learned-change-repository";
+import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
 import { skillDocuments, skills } from "./schema";
 
 export type SkillDocument = z.infer<typeof skillDocumentInput>;
@@ -27,23 +18,12 @@ export type NewSkill = SkillInput & {
   agentId?: string | null;
   createdBy?: Skill["createdBy"];
   sourceExecutionId?: string | null;
-  state?: Skill["state"];
   pinned?: boolean;
-  origin?: SkillOrigin | null;
-  copiedFromSkillId?: string | null;
 };
 
 export type SkillPatch = Partial<
-  Omit<
-    Skill,
-    "id" | "agentId" | "createdAt" | "updatedAt" | "copiedFromSkillId"
-  >
+  Omit<Skill, "id" | "agentId" | "createdAt" | "updatedAt">
 >;
-
-const originOf = (json: string) => skillOriginSchema.parse(JSON.parse(json));
-
-const isSkillState = (state: string): state is Skill["state"] =>
-  SKILL_STATES.some((known) => known === state);
 
 const contentColumns = (skill: Skill) => ({
   name: skill.name,
@@ -53,9 +33,7 @@ const contentColumns = (skill: Skill) => ({
   sourceExecutionId: skill.sourceExecutionId,
   useCount: skill.useCount,
   lastUsedAt: skill.lastUsedAt,
-  state: skill.state,
   pinned: skill.pinned,
-  origin: skill.origin ? JSON.stringify(skill.origin) : null,
 });
 
 export class SkillRepository extends Context.Service<
@@ -102,7 +80,6 @@ export class SkillRepository extends Context.Service<
 
         const skill: Skill = {
           id: row.id,
-          copiedFromSkillId: row.copiedFromSkillId,
           agentId: row.agentId ?? null,
           name: row.name,
           description: row.description,
@@ -112,9 +89,7 @@ export class SkillRepository extends Context.Service<
           sourceExecutionId: row.sourceExecutionId ?? null,
           useCount: row.useCount,
           lastUsedAt: row.lastUsedAt ?? null,
-          state: isSkillState(row.state) ? row.state : "active",
           pinned: row.pinned,
-          origin: row.origin ? originOf(row.origin) : null,
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,
         };
@@ -174,15 +149,12 @@ export class SkillRepository extends Context.Service<
             yield* db.insert(skills).values({
               id: skillId,
               agentId: input.agentId ?? null,
-              copiedFromSkillId: input.copiedFromSkillId ?? null,
               name: input.name,
               description: input.description,
               instructions: input.instructions,
               createdBy: input.createdBy ?? "owner",
               sourceExecutionId: input.sourceExecutionId ?? null,
-              state: input.state ?? "active",
               pinned: input.pinned ?? false,
-              origin: input.origin ? JSON.stringify(input.origin) : null,
               createdAt: at,
               updatedAt: at,
             });
@@ -264,7 +236,6 @@ export class SkillRepository extends Context.Service<
             yield* db.insert(skills).values({
               id: skill.id,
               agentId: skill.agentId,
-              copiedFromSkillId: skill.copiedFromSkillId ?? null,
               ...contentColumns(skill),
               createdAt: skill.createdAt,
               updatedAt: skill.updatedAt,
@@ -282,7 +253,6 @@ export class SkillRepository extends Context.Service<
           .set({
             useCount: sql`${skills.useCount} + 1`,
             lastUsedAt: yield* nowIso,
-            state: sql`CASE WHEN ${skills.state} = 'stale' THEN 'active' ELSE ${skills.state} END`,
           })
           .where(eq(skills.id, skillId));
       }, Effect.orDie);

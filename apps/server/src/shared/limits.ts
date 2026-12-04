@@ -9,10 +9,8 @@ export const MAX_PROVIDER_ID_CHARS = 80;
 export const MAX_MODEL_ID_CHARS = 200;
 export const MAX_TOOL_ID_CHARS = 200;
 export const MAX_BOT_TOOLS = 100;
-export const MAX_BOT_SKILLS = 100;
 export const MAX_BOT_MCP_SERVERS = 30;
 export const MAX_REQUEST_REASON_CHARS = 1000;
-export const DEFAULT_REVIEW_THRESHOLD = 10;
 
 export const MAX_SCHEDULE_NAME_CHARS = 200;
 export const MAX_SCHEDULE_COMMAND_CHARS = 8000;

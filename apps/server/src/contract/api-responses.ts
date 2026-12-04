@@ -18,7 +18,6 @@ import { agentInput, THINKING_LEVELS } from "./agents";
 import { PLUGIN_CONTRIBUTIONS } from "./plugins";
 import { loginFieldInput } from "./secrets";
 import { SCHEDULE_KINDS } from "./schedules";
-import { SKILL_STATES } from "./skills";
 import { avatarDefinitionSchema } from "./avatar";
 import { replyEvent } from "./reply-event";
 import { replyReference } from "./push";
@@ -108,7 +107,6 @@ export const agentResponse = z
       description:
         "The bot's tools; always includes `schedule` and `codemode`.",
     }),
-    sharedSkills: strings.optional(),
     mcpServers: strings,
     delegates: strings.openapi({
       description:
@@ -121,25 +119,6 @@ export const agentResponse = z
       .openapi({
         description:
           "The model for this bot's desktop jobs; unset, they use the bot's own model.",
-      }),
-    review: z
-      .object({
-        enabled: z.boolean(),
-        skillThreshold: z.number().int(),
-        memoryThreshold: z.number().int(),
-        maxInputTokens: z.number().int().optional(),
-      })
-      .optional()
-      .openapi({
-        description:
-          "How the bot reviews its turns to learn: whether at all, after how many tool-activity rounds for skills and memory, and how much of a turn a review reads. Unset means enabled with thresholds of 10.",
-      }),
-    reviewModel: z
-      .object({ provider: z.string(), model: z.string() })
-      .optional()
-      .openapi({
-        description:
-          "The model that runs this bot's reviews; unset, they use the bot's own model.",
       }),
     createdAt: z.string(),
     updatedAt: z.string(),
@@ -646,34 +625,6 @@ export const skillDocumentResponse = z
   .object({ path: z.string(), content: z.string() })
   .openapi("SkillDocument");
 
-export const skillOriginResponse = z
-  .object({
-    repository: z.string().openapi({ description: "`owner/repo`." }),
-    branch: z.string(),
-    path: z
-      .string()
-      .openapi({ description: "The skill's folder; empty for the root." }),
-    commit: z.string(),
-    digest: z.string().openapi({
-      description:
-        "Fingerprint of the imported files; an update is available when upstream's differs.",
-    }),
-  })
-  .openapi("SkillOrigin", {
-    description:
-      "Where an installed skill came from. Installed skills are read-only.",
-  });
-
-export const skillResponse = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    instructions: z.string(),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-  })
-  .openapi("Skill");
-
 export const skillPackageResponse = z
   .object({
     id: z.string(),
@@ -688,29 +639,19 @@ export const skillPackageResponse = z
     sourceExecutionId: z.string().nullable(),
     useCount: z.number().int(),
     lastUsedAt: z.string().nullable(),
-    state: z.enum(SKILL_STATES),
     pinned: z.boolean(),
-    copiedFromSkillId: z.uuid().nullable().optional(),
-    origin: skillOriginResponse.nullable().optional(),
   })
   .openapi("SkillPackage");
 
 export const listedSkillResponse = z
-  .discriminatedUnion("source", [
-    skillResponse.extend({
-      source: z.literal("shared"),
-      description: z.string().optional(),
-      origin: skillOriginResponse.nullable().optional(),
-    }),
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      description: z.string().optional(),
-      instructions: z.string(),
-      path: z.string(),
-      source: z.literal("bundled"),
-    }),
-  ])
+  .object({
+    id: z.string(),
+    name: z.string(),
+    description: z.string().optional(),
+    instructions: z.string(),
+    path: z.string(),
+    source: z.literal("bundled"),
+  })
   .openapi("ListedSkill");
 
 const changeSourceResponse = z
@@ -735,15 +676,6 @@ export const learnedChangeResponse = z
     createdAt: z.string(),
   })
   .openapi("LearnedChange");
-
-export const reviewResultResponse = z
-  .object({
-    executionId: z.string(),
-    agentId: z.string(),
-    createdAt: z.string(),
-    changes: z.array(learnedChangeResponse),
-  })
-  .openapi("ReviewResult");
 
 export const scheduleResponse = z
   .object({
@@ -957,27 +889,6 @@ export const botStatusEvent = z
       "A bot's status changed, sent as the `bot-status` event on /v1/events. Every bot's status is sent on connect.",
   });
 
-export const learnedEvent = z
-  .object({
-    type: z.literal("learned"),
-    agentId: z.string(),
-    agentName: z.string(),
-    executionId: z.string(),
-    changes: z.array(
-      z.object({
-        changeId: z.string(),
-        target: z.enum(CHANGE_TARGETS),
-        action: z.enum(CHANGE_ACTIONS),
-        name: z.string(),
-      }),
-    ),
-    createdAt: z.string(),
-  })
-  .openapi("LearnedEvent", {
-    description:
-      "A bot's review of one of its turns changed its skills or memory, sent as the `learned` event on /v1/events. Clients show a short notice in the bot chat and link to the change record.",
-  });
-
 export const activityEvent = z
   .discriminatedUnion("type", [replyEvent, chatPreviewEvent])
   .openapi("ActivityEvent");
@@ -1007,11 +918,6 @@ export const eventSchemas: Array<{
     schema: activityEvent,
     component: "ActivityEvent",
     artifact: "activity-event.schema.json",
-  },
-  {
-    schema: learnedEvent,
-    component: "LearnedEvent",
-    artifact: "learned-event.schema.json",
   },
   {
     schema: pinsEvent,

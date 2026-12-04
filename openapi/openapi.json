@@ -138,73 +138,6 @@
           }
         }
       },
-      "LearnedEvent": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string",
-            "enum": [
-              "learned"
-            ]
-          },
-          "agentId": {
-            "type": "string"
-          },
-          "agentName": {
-            "type": "string"
-          },
-          "executionId": {
-            "type": "string"
-          },
-          "changes": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "changeId": {
-                  "type": "string"
-                },
-                "target": {
-                  "type": "string",
-                  "enum": [
-                    "skill"
-                  ]
-                },
-                "action": {
-                  "type": "string",
-                  "enum": [
-                    "create",
-                    "update",
-                    "delete",
-                    "revert"
-                  ]
-                },
-                "name": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "changeId",
-                "target",
-                "action",
-                "name"
-              ]
-            }
-          },
-          "createdAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "agentId",
-          "agentName",
-          "executionId",
-          "changes",
-          "createdAt"
-        ],
-        "description": "A bot's review of one of its turns changed its skills or memory, sent as the `learned` event on /v1/events. Clients show a short notice in the bot chat and link to the change record."
-      },
       "PinsEvent": {
         "type": "object",
         "properties": {
@@ -1064,12 +997,6 @@
             },
             "description": "The bot's tools; always includes `schedule` and `codemode`."
           },
-          "sharedSkills": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "mcpServers": {
             "type": "array",
             "items": {
@@ -1121,45 +1048,6 @@
               "model"
             ],
             "description": "The model for this bot's desktop jobs; unset, they use the bot's own model."
-          },
-          "review": {
-            "type": "object",
-            "properties": {
-              "enabled": {
-                "type": "boolean"
-              },
-              "skillThreshold": {
-                "type": "integer"
-              },
-              "memoryThreshold": {
-                "type": "integer"
-              },
-              "maxInputTokens": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "enabled",
-              "skillThreshold",
-              "memoryThreshold"
-            ],
-            "description": "How the bot reviews its turns to learn: whether at all, after how many tool-activity rounds for skills and memory, and how much of a turn a review reads. Unset means enabled with thresholds of 10."
-          },
-          "reviewModel": {
-            "type": "object",
-            "properties": {
-              "provider": {
-                "type": "string"
-              },
-              "model": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider",
-              "model"
-            ],
-            "description": "The model that runs this bot's reviews; unset, they use the bot's own model."
           },
           "createdAt": {
             "type": "string"
@@ -2427,14 +2315,6 @@
                   "memory"
                 ]
               },
-              "sharedSkills": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "maxItems": 100
-              },
               "mcpServers": {
                 "type": "array",
                 "items": {
@@ -2480,55 +2360,6 @@
                     "maximum": 1000000
                   }
                 }
-              },
-              "review": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "type": "boolean",
-                    "default": true
-                  },
-                  "skillThreshold": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000,
-                    "default": 10
-                  },
-                  "memoryThreshold": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 1000,
-                    "default": 10
-                  },
-                  "maxInputTokens": {
-                    "type": "integer",
-                    "minimum": 1000,
-                    "maximum": 2000000
-                  }
-                }
-              },
-              "reviewModel": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "provider": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80,
-                    "pattern": "^[a-z0-9-]+$"
-                  },
-                  "model": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  }
-                },
-                "required": [
-                  "provider",
-                  "model"
-                ]
               },
               "desktopModel": {
                 "type": [
@@ -2938,26 +2769,8 @@
               "null"
             ]
           },
-          "state": {
-            "type": "string",
-            "enum": [
-              "active",
-              "stale",
-              "archived"
-            ]
-          },
           "pinned": {
             "type": "boolean"
-          },
-          "copiedFromSkillId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "origin": {
-            "$ref": "#/components/schemas/SkillOrigin"
           }
         },
         "required": [
@@ -2973,7 +2786,6 @@
           "sourceExecutionId",
           "useCount",
           "lastUsedAt",
-          "state",
           "pinned"
         ]
       },
@@ -2990,66 +2802,6 @@
         "required": [
           "path",
           "content"
-        ]
-      },
-      "SkillOrigin": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "repository": {
-            "type": "string",
-            "description": "`owner/repo`."
-          },
-          "branch": {
-            "type": "string"
-          },
-          "path": {
-            "type": "string",
-            "description": "The skill's folder; empty for the root."
-          },
-          "commit": {
-            "type": "string"
-          },
-          "digest": {
-            "type": "string",
-            "description": "Fingerprint of the imported files; an update is available when upstream's differs."
-          }
-        },
-        "required": [
-          "repository",
-          "branch",
-          "path",
-          "commit",
-          "digest"
-        ],
-        "description": "Where an installed skill came from. Installed skills are read-only."
-      },
-      "ReviewResult": {
-        "type": "object",
-        "properties": {
-          "executionId": {
-            "type": "string"
-          },
-          "agentId": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "changes": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LearnedChange"
-            }
-          }
-        },
-        "required": [
-          "executionId",
-          "agentId",
-          "createdAt",
-          "changes"
         ]
       },
       "LearnedChange": {
@@ -3163,70 +2915,6 @@
         }
       },
       "ListedSkill": {
-        "oneOf": [
-          {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Skill"
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "source": {
-                    "type": "string",
-                    "enum": [
-                      "shared"
-                    ]
-                  },
-                  "description": {
-                    "type": "string"
-                  },
-                  "origin": {
-                    "$ref": "#/components/schemas/SkillOrigin"
-                  }
-                },
-                "required": [
-                  "source"
-                ]
-              }
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "description": {
-                "type": "string"
-              },
-              "instructions": {
-                "type": "string"
-              },
-              "path": {
-                "type": "string"
-              },
-              "source": {
-                "type": "string",
-                "enum": [
-                  "bundled"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "instructions",
-              "path",
-              "source"
-            ]
-          }
-        ]
-      },
-      "Skill": {
         "type": "object",
         "properties": {
           "id": {
@@ -3235,22 +2923,28 @@
           "name": {
             "type": "string"
           },
+          "description": {
+            "type": "string"
+          },
           "instructions": {
             "type": "string"
           },
-          "createdAt": {
+          "path": {
             "type": "string"
           },
-          "updatedAt": {
-            "type": "string"
+          "source": {
+            "type": "string",
+            "enum": [
+              "bundled"
+            ]
           }
         },
         "required": [
           "id",
           "name",
           "instructions",
-          "createdAt",
-          "updatedAt"
+          "path",
+          "source"
         ]
       },
       "Schedule": {
@@ -3357,32 +3051,6 @@
           "timing",
           "createdAt",
           "createdByAgentId"
-        ]
-      },
-      "SchedulePreview": {
-        "type": "object",
-        "properties": {
-          "description": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          },
-          "isProblem": {
-            "type": "boolean"
-          },
-          "nextRunAt": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "description",
-          "text",
-          "isProblem",
-          "nextRunAt"
         ]
       },
       "ScheduleRun": {
@@ -11486,14 +11154,6 @@
                       "memory"
                     ]
                   },
-                  "sharedSkills": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "maxItems": 100
-                  },
                   "mcpServers": {
                     "type": "array",
                     "items": {
@@ -11539,55 +11199,6 @@
                         "maximum": 1000000
                       }
                     }
-                  },
-                  "review": {
-                    "type": "object",
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean",
-                        "default": true
-                      },
-                      "skillThreshold": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 1000,
-                        "default": 10
-                      },
-                      "memoryThreshold": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 1000,
-                        "default": 10
-                      },
-                      "maxInputTokens": {
-                        "type": "integer",
-                        "minimum": 1000,
-                        "maximum": 2000000
-                      }
-                    }
-                  },
-                  "reviewModel": {
-                    "type": [
-                      "object",
-                      "null"
-                    ],
-                    "properties": {
-                      "provider": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80,
-                        "pattern": "^[a-z0-9-]+$"
-                      },
-                      "model": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
-                      }
-                    },
-                    "required": [
-                      "provider",
-                      "model"
-                    ]
                   },
                   "desktopModel": {
                     "type": [
@@ -11997,14 +11608,6 @@
                     },
                     "maxItems": 100
                   },
-                  "sharedSkills": {
-                    "type": "array",
-                    "items": {
-                      "type": "string",
-                      "format": "uuid"
-                    },
-                    "maxItems": 100
-                  },
                   "mcpServers": {
                     "type": "array",
                     "items": {
@@ -12048,55 +11651,6 @@
                         "maximum": 1000000
                       }
                     }
-                  },
-                  "review": {
-                    "type": "object",
-                    "properties": {
-                      "enabled": {
-                        "type": "boolean",
-                        "default": true
-                      },
-                      "skillThreshold": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 1000,
-                        "default": 10
-                      },
-                      "memoryThreshold": {
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": 1000,
-                        "default": 10
-                      },
-                      "maxInputTokens": {
-                        "type": "integer",
-                        "minimum": 1000,
-                        "maximum": 2000000
-                      }
-                    }
-                  },
-                  "reviewModel": {
-                    "type": [
-                      "object",
-                      "null"
-                    ],
-                    "properties": {
-                      "provider": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80,
-                        "pattern": "^[a-z0-9-]+$"
-                      },
-                      "model": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
-                      }
-                    },
-                    "required": [
-                      "provider",
-                      "model"
-                    ]
                   },
                   "desktopModel": {
                     "type": [
@@ -15189,9 +14743,6 @@
           "activity": {
             "$ref": "#/components/schemas/ActivityEvent"
           },
-          "learned": {
-            "$ref": "#/components/schemas/LearnedEvent"
-          },
           "pins": {
             "$ref": "#/components/schemas/PinsEvent"
           },
@@ -15202,7 +14753,7 @@
             "$ref": "#/components/schemas/HeartbeatEvent"
           }
         },
-        "description": "Server-sent events. Each activity event carries a ReplyEvent or ChatPreviewEvent JSON object in data. Each learned event carries a LearnedEvent: what a bot's review of one turn changed; GET /v1/agents/{id}/reviews lists them durably. Each pins event carries a PinsEvent: the account's pinned conversations after a change, which the session also returns. Each bot-status event carries a BotStatusEvent: what a bot is doing or needs from the owner. Current chat previews and bot statuses replay on connection; finished replies, learned events, and pins events are not replayed. Heartbeat events carry {} every 15 seconds. Authenticate with the Authorization header. No Last-Event-ID replay.",
+        "description": "Server-sent events. Each activity event carries a ReplyEvent or ChatPreviewEvent JSON object in data. Each pins event carries a PinsEvent: the account's pinned conversations after a change, which the session also returns. Each bot-status event carries a BotStatusEvent: what a bot is doing or needs from the owner. Current chat previews and bot statuses replay on connection; finished replies and pins events are not replayed. Heartbeat events carry {} every 15 seconds. Authenticate with the Authorization header. No Last-Event-ID replay.",
         "security": [
           {
             "BearerAuth": []
@@ -15730,14 +15281,6 @@
                           "memory"
                         ]
                       },
-                      "sharedSkills": {
-                        "type": "array",
-                        "items": {
-                          "type": "string",
-                          "format": "uuid"
-                        },
-                        "maxItems": 100
-                      },
                       "mcpServers": {
                         "type": "array",
                         "items": {
@@ -15783,55 +15326,6 @@
                             "maximum": 1000000
                           }
                         }
-                      },
-                      "review": {
-                        "type": "object",
-                        "properties": {
-                          "enabled": {
-                            "type": "boolean",
-                            "default": true
-                          },
-                          "skillThreshold": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 1000,
-                            "default": 10
-                          },
-                          "memoryThreshold": {
-                            "type": "integer",
-                            "minimum": 1,
-                            "maximum": 1000,
-                            "default": 10
-                          },
-                          "maxInputTokens": {
-                            "type": "integer",
-                            "minimum": 1000,
-                            "maximum": 2000000
-                          }
-                        }
-                      },
-                      "reviewModel": {
-                        "type": [
-                          "object",
-                          "null"
-                        ],
-                        "properties": {
-                          "provider": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80,
-                            "pattern": "^[a-z0-9-]+$"
-                          },
-                          "model": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 200
-                          }
-                        },
-                        "required": [
-                          "provider",
-                          "model"
-                        ]
                       },
                       "desktopModel": {
                         "type": [
@@ -17927,7 +17421,7 @@
     "/v1/agents/{id}/skills": {
       "get": {
         "operationId": "listAgentSkills",
-        "description": "The bot's own skill packages, including stale and archived ones.",
+        "description": "The bot's own skill packages.",
         "security": [
           {
             "BearerAuth": []
@@ -18046,7 +17540,7 @@
     "/v1/agents/{id}/skills/{skillId}": {
       "patch": {
         "operationId": "updateAgentSkill",
-        "description": "Restores an archived skill by setting state to active, or pins it so bots and reviews cannot change or delete it.",
+        "description": "Pins or unpins a skill so bots cannot change or delete it.",
         "security": [
           {
             "BearerAuth": []
@@ -18080,14 +17574,6 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "state": {
-                    "type": "string",
-                    "enum": [
-                      "active",
-                      "stale",
-                      "archived"
-                    ]
-                  },
                   "pinned": {
                     "type": "boolean"
                   }
@@ -18311,136 +17797,6 @@
         }
       }
     },
-    "/v1/agents/{id}/reviews": {
-      "get": {
-        "operationId": "listAgentReviews",
-        "description": "What the bot's reviews changed, newest first, one entry per reviewed execution with its changes. Clients show these as notices in the bot chat, also after reconnecting.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            },
-            "required": false,
-            "name": "limit",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/ReviewResult"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/changes": {
       "get": {
         "operationId": "listChanges",
@@ -18477,18 +17833,8 @@
           },
           {
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                {
-                  "type": "string",
-                  "enum": [
-                    "shared"
-                  ]
-                }
-              ]
+              "type": "string",
+              "format": "uuid"
             },
             "required": false,
             "name": "agentId",
@@ -18816,114 +18162,6 @@
         }
       }
     },
-    "/v1/skills/{id}": {
-      "delete": {
-        "operationId": "deleteSkill",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success, no response body"
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/v1/schedules": {
       "get": {
         "operationId": "listSchedules",
@@ -19040,359 +18278,12 @@
             }
           }
         }
-      },
-      "post": {
-        "operationId": "createSchedule",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "agentId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "prompt",
-                      "script"
-                    ],
-                    "default": "prompt"
-                  },
-                  "prompt": {
-                    "type": "string",
-                    "maxLength": 32000,
-                    "default": ""
-                  },
-                  "command": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 8000,
-                    "default": null
-                  },
-                  "timeoutSeconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3600,
-                    "default": 600
-                  },
-                  "notify": {
-                    "type": "boolean",
-                    "default": true
-                  },
-                  "cron": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 100,
-                    "default": null
-                  },
-                  "timezone": {
-                    "type": "string",
-                    "maxLength": 100,
-                    "default": "UTC"
-                  },
-                  "runAt": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "date-time",
-                    "default": null
-                  },
-                  "eventSourceId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "minLength": 1,
-                    "maxLength": 200,
-                    "default": null
-                  },
-                  "enabled": {
-                    "type": "boolean",
-                    "default": true
-                  }
-                },
-                "required": [
-                  "agentId",
-                  "name"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Schedule"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Script tasks need coding jobs and must stay with their creator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/schedules/preview": {
-      "post": {
-        "operationId": "previewSchedule",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "cron": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 100
-                  },
-                  "runAt": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "date-time"
-                  },
-                  "eventSourceId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 200
-                  },
-                  "timezone": {
-                    "type": "string",
-                    "maxLength": 100
-                  }
-                },
-                "required": [
-                  "timezone"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SchedulePreview"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/v1/schedules/{id}": {
       "patch": {
         "operationId": "updateSchedule",
+        "description": "Pauses or resumes an automation.",
         "security": [
           {
             "BearerAuth": []
@@ -19418,71 +18309,13 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "agentId": {
-                    "type": "string",
-                    "format": "uuid"
-                  },
-                  "name": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
-                  "kind": {
-                    "type": "string",
-                    "enum": [
-                      "prompt",
-                      "script"
-                    ]
-                  },
-                  "prompt": {
-                    "type": "string",
-                    "maxLength": 32000
-                  },
-                  "command": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 8000
-                  },
-                  "timeoutSeconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "maximum": 3600
-                  },
-                  "notify": {
-                    "type": "boolean"
-                  },
-                  "cron": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 100
-                  },
-                  "timezone": {
-                    "type": "string",
-                    "maxLength": 100
-                  },
-                  "runAt": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "date-time"
-                  },
-                  "eventSourceId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "minLength": 1,
-                    "maxLength": 200
-                  },
                   "enabled": {
                     "type": "boolean"
                   }
-                }
+                },
+                "required": [
+                  "enabled"
+                ]
               }
             }
           }
@@ -19521,16 +18354,6 @@
               "text/plain": {
                 "schema": {
                   "type": "string"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Script tasks need coding jobs and must stay with their creator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

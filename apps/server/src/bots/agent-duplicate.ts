@@ -32,19 +32,16 @@ export const duplicateAgent = Effect.fn("duplicateAgent")(function* (
   });
 
   for (const skill of yield* skills.list(original.id)) {
-    if (skill.state !== "archived") {
-      yield* skills.create(
-        {
-          ...skill,
-          agentId: copy.id,
-          sourceExecutionId: null,
-          state: skill.state,
-          pinned: skill.pinned,
-        },
-        undefined,
-        OWNER,
-      );
-    }
+    yield* skills.create(
+      {
+        ...skill,
+        agentId: copy.id,
+        sourceExecutionId: null,
+        pinned: skill.pinned,
+      },
+      undefined,
+      OWNER,
+    );
   }
 
   return yield* agents.get(copy.id);

@@ -11,11 +11,6 @@ import {
   secretInput,
 } from "./secrets";
 import { reasoningPreviewInput, reasoningPreviewResponse } from "./reasoning";
-import { scheduleInput } from "./schedules";
-import {
-  schedulePreviewInput,
-  schedulePreviewResponse,
-} from "./schedule-preview";
 import { skillLifecycleInput } from "./skills";
 import { MAX_ATTACHMENTS } from "../shared/attachment-rules";
 import { MAX_MESSAGE_CHARS, MAX_SECRET_CHARS } from "../shared/limits";
@@ -57,7 +52,6 @@ import {
   pluginSettingsResponse,
   providerConfiguredResponse,
   providerResponse,
-  reviewResultResponse,
   scheduleResponse,
   scheduleRunResponse,
   scriptRunResponse,
@@ -65,7 +59,7 @@ import {
   uploadFileResponse,
   usageResponse,
 } from "./api-responses";
-import { body, define, defineVoiceGateway, empty, error, json } from "./route";
+import { body, define, defineVoiceGateway, empty, json } from "./route";
 import { isZodSchema } from "../shared/zod-guards";
 import { pushRoutes } from "./push";
 import { adminRoutes } from "./admin";
@@ -199,11 +193,7 @@ export const scriptRunsInput = credentialUsesInput.extend({
 });
 
 export const changesInput = credentialUsesInput.extend({
-  agentId: z.union([z.uuid(), z.literal("shared")]).optional(),
-});
-
-export const reviewsInput = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
+  agentId: z.uuid().optional(),
 });
 
 export const activityInput = z.object({
@@ -919,13 +909,12 @@ export const routes = {
     operationId: "streamActivityEvents",
     "x-sse-events": {
       activity: { $ref: "#/components/schemas/ActivityEvent" },
-      learned: { $ref: "#/components/schemas/LearnedEvent" },
       pins: { $ref: "#/components/schemas/PinsEvent" },
       "bot-status": { $ref: "#/components/schemas/BotStatusEvent" },
       heartbeat: { $ref: "#/components/schemas/HeartbeatEvent" },
     },
     description:
-      "Server-sent events. Each activity event carries a ReplyEvent or ChatPreviewEvent JSON object in data. Each learned event carries a LearnedEvent: what a bot's review of one turn changed; GET /v1/agents/{id}/reviews lists them durably. Each pins event carries a PinsEvent: the account's pinned conversations after a change, which the session also returns. Each bot-status event carries a BotStatusEvent: what a bot is doing or needs from the owner. Current chat previews and bot statuses replay on connection; finished replies, learned events, and pins events are not replayed. Heartbeat events carry {} every 15 seconds. Authenticate with the Authorization header. No Last-Event-ID replay.",
+      "Server-sent events. Each activity event carries a ReplyEvent or ChatPreviewEvent JSON object in data. Each pins event carries a PinsEvent: the account's pinned conversations after a change, which the session also returns. Each bot-status event carries a BotStatusEvent: what a bot is doing or needs from the owner. Current chat previews and bot statuses replay on connection; finished replies and pins events are not replayed. Heartbeat events carry {} every 15 seconds. Authenticate with the Authorization header. No Last-Event-ID replay.",
     responses: {
       200: {
         description: "SSE stream, not a JSON array",
@@ -1108,8 +1097,7 @@ export const routes = {
     method: "get",
     path: "/v1/agents/{id}/skills",
     operationId: "listAgentSkills",
-    description:
-      "The bot's own skill packages, including stale and archived ones.",
+    description: "The bot's own skill packages.",
     request: { params: id },
     responses: { 200: json(z.array(skillPackageResponse)) },
   }),
@@ -1117,8 +1105,7 @@ export const routes = {
     method: "patch",
     path: "/v1/agents/{id}/skills/{skillId}",
     operationId: "updateAgentSkill",
-    description:
-      "Restores an archived skill by setting state to active, or pins it so bots and reviews cannot change or delete it.",
+    description: "Pins or unpins a skill so bots cannot change or delete it.",
     request: {
       params: skillParams,
       body: body(skillLifecycleInput),
@@ -1133,15 +1120,6 @@ export const routes = {
     operationId: "deleteAgentSkill",
     request: { params: skillParams },
     responses: { 204: empty },
-  }),
-  agentReviews: define({
-    method: "get",
-    path: "/v1/agents/{id}/reviews",
-    operationId: "listAgentReviews",
-    description:
-      "What the bot's reviews changed, newest first, one entry per reviewed execution with its changes. Clients show these as notices in the bot chat, also after reconnecting.",
-    request: { params: id, query: reviewsInput },
-    responses: { 200: json(z.array(reviewResultResponse)) },
   }),
   changes: define({
     method: "get",
@@ -1167,13 +1145,6 @@ export const routes = {
     operationId: "listSkills",
     responses: { 200: json(z.array(listedSkillResponse)) },
   }),
-  deleteSkill: define({
-    method: "delete",
-    path: "/v1/skills/{id}",
-    operationId: "deleteSkill",
-    request: { params: id },
-    responses: { 204: empty },
-  }),
   schedules: define({
     method: "get",
     path: "/v1/schedules",
@@ -1181,40 +1152,17 @@ export const routes = {
     request: { query: z.object({ agentId: z.string().optional() }) },
     responses: { 200: json(z.array(scheduleResponse)) },
   }),
-  previewSchedule: define({
-    method: "post",
-    path: "/v1/schedules/preview",
-    operationId: "previewSchedule",
-    request: { body: body(schedulePreviewInput) },
-    responses: { 200: json(schedulePreviewResponse) },
-  }),
-  createSchedule: define({
-    method: "post",
-    path: "/v1/schedules",
-    operationId: "createSchedule",
-    request: { body: body(scheduleInput) },
-    responses: {
-      201: json(scheduleResponse),
-      403: json(
-        error,
-        "Script tasks need coding jobs and must stay with their creator",
-      ),
-    },
-  }),
   updateSchedule: define({
     method: "patch",
     path: "/v1/schedules/{id}",
     operationId: "updateSchedule",
+    description: "Pauses or resumes an automation.",
     request: {
       params: id,
-      body: body(patchInput(z.object(scheduleInput.shape))),
+      body: body(z.object({ enabled: z.boolean() })),
     },
     responses: {
       200: json(z.union([scheduleResponse, z.null()])),
-      403: json(
-        error,
-        "Script tasks need coding jobs and must stay with their creator",
-      ),
     },
   }),
   deleteSchedule: define({

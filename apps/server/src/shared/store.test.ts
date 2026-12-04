@@ -62,16 +62,21 @@ describe("Store", () => {
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
-      ALTER TABLE skills DROP COLUMN copied_from_skill_id;
+      ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
+      ALTER TABLE agents ADD COLUMN review_model text;
+      ALTER TABLE agents ADD COLUMN review text;
+      ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
+      ALTER TABLE skills ADD COLUMN origin text;
+      CREATE TABLE review_results (execution_id text PRIMARY KEY, agent_id text NOT NULL, change_ids text NOT NULL, created_at text NOT NULL);
+      CREATE TABLE pending_reviews (execution_id text PRIMARY KEY, agent_id text NOT NULL, conversation_id text NOT NULL, created_at text NOT NULL);
+      CREATE TABLE review_counters (agent_id text PRIMARY KEY, skill_rounds integer NOT NULL DEFAULT 0, memory_rounds integer NOT NULL DEFAULT 0);
+      CREATE TABLE skill_updates (skill_id text PRIMARY KEY, "commit" text NOT NULL, digest text, checked_at text NOT NULL);
       DELETE FROM __drizzle_migrations WHERE name >= '20261102093803_skill_copy_provenance'`,
     );
     db.close();
     const reopened = new Store(dir);
 
-    expect(reopened.getSkill(skill.id)).toEqual({
-      ...skill,
-      copiedFromSkillId: null,
-    });
+    expect(reopened.getSkill(skill.id)).toEqual(skill);
     reopened.close();
   });
 
@@ -222,6 +227,12 @@ describe("Store", () => {
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
+      ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
+      ALTER TABLE agents ADD COLUMN review_model text;
+      ALTER TABLE agents ADD COLUMN review text;
+      ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
+      ALTER TABLE skills ADD COLUMN copied_from_skill_id text;
+      ALTER TABLE skills ADD COLUMN origin text;
       DELETE FROM __drizzle_migrations WHERE name >= '20261105191327_drop_unused_agent_columns'`);
     db.query("INSERT INTO settings (key, value) VALUES (?, ?)").run(
       `chat:${agent.id}`,
@@ -319,17 +330,7 @@ describe("Store", () => {
       documents: [{ path: "references/depth.md", content: "Depth" }],
       createdBy: "bot",
       sourceExecutionId: "exec-3",
-      state: "stale",
       pinned: true,
-    });
-
-    store.createSkill({
-      agentId: agent.id,
-      name: "Gone",
-      description: "",
-      instructions: "Archived",
-      documents: [],
-      state: "archived",
     });
 
     const copy = store.duplicateAgent(agent.id)!;
@@ -341,7 +342,6 @@ describe("Store", () => {
       documents: [{ path: "references/depth.md", content: "Depth" }],
       createdBy: "bot",
       sourceExecutionId: null,
-      state: "stale",
       pinned: true,
     });
     expect(store.listSkills(copy.id)[0]!.id).not.toBe(kept.id);

@@ -41,33 +41,17 @@ export const skillInput = z.object({
 
 export type SkillInput = z.infer<typeof skillInput>;
 
-export const SKILL_STATES = ["active", "stale", "archived"] as const;
-
-type SkillState = (typeof SKILL_STATES)[number];
-
 export const skillLifecycleInput = z.object({
-  state: z.enum(SKILL_STATES).optional(),
   pinned: z.boolean().optional(),
 });
 
-export type SkillOrigin = {
-  repository: string;
-  branch: string;
-  path: string;
-  commit: string;
-  digest: string;
-};
-
 export type Skill = SkillInput & {
-  copiedFromSkillId?: string | null;
-  origin: SkillOrigin | null;
   id: string;
   agentId: string | null;
   createdBy: "owner" | "bot";
   sourceExecutionId: string | null;
   useCount: number;
   lastUsedAt: string | null;
-  state: SkillState;
   pinned: boolean;
   createdAt: string;
   updatedAt: string;

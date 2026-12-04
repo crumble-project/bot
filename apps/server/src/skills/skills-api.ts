@@ -47,11 +47,4 @@ export function registerSkillRoutes({ register }: SkillRoutesOptions) {
 
     return c.json(yield* ownerSkills.catalog, 200);
   });
-  register(routes.deleteSkill, function* (c) {
-    const ownerSkills = yield* OwnerSkills;
-
-    yield* ownerSkills.removeShared(c.req.param("id"));
-
-    return c.body(null, 204);
-  });
 }

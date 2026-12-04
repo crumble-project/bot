@@ -46,7 +46,6 @@ import { CallRequests } from "./call-requests";
 import { outsideCalls, recoverOutsideCalls } from "./outside-calls";
 import { requestCallTools } from "./request-call";
 import { outsideNumber } from "./outside-numbers";
-import { standaloneLearningReview } from "../learning/learning-review-test-support";
 import { z } from "zod";
 import { VOICE_GATEWAY_TOKEN_HEADER } from "./voice-gateway-api";
 import { VoiceGateway } from "./voice-gateway";
@@ -2550,25 +2549,10 @@ test("what the callee says reaches only the call's bare conversation, which offe
   await voice.events.cancel();
 });
 
-test("a call turn gets no learning review, reply preview, or reply announcement", async () => {
+test("a call turn gets no reply preview or reply announcement", async () => {
   const voice = await outside();
-  const reviews = standaloneLearningReview(voice.service);
   const activity: string[] = [];
-  let opened = 0;
 
-  const openAnchored = voice.service.runtime.openAnchored.bind(
-    voice.service.runtime,
-  );
-
-  voice.service.runtime.openAnchored = async (...args) => {
-    opened += 1;
-
-    return openAnchored(...args);
-  };
-
-  voice.store.updateAgent(voice.ada, {
-    review: { enabled: true, skillThreshold: 1, memoryThreshold: 1 },
-  });
   voice.faux.setResponses([
     fauxAssistantMessage([fauxToolCall(HANG_UP_TOOL_NAME, {})], {
       stopReason: "toolUse",
@@ -2579,17 +2563,8 @@ test("a call turn gets no learning review, reply preview, or reply announcement"
 
   await Bun.sleep(50);
   voice.service.onActivity((event) => activity.push(event.type));
-  const execution = await said(voice, callId, "Hallo?");
-  const settled = voice.store.getExecution(execution.id)!;
-
-  expect(opened).toBe(1);
-  await reviews.afterExecution(settled);
+  await said(voice, callId, "Hallo?");
   await Bun.sleep(50);
-  expect(opened).toBe(1);
-  expect(voice.store.reviewCounters(voice.ada)).toEqual({
-    skill: 0,
-    memory: 0,
-  });
   expect(activity).toEqual([]);
   await voice.events.cancel();
 });

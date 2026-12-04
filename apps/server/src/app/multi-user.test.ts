@@ -179,23 +179,6 @@ test.serial(
         ).json(),
       ).toEqual([]);
 
-      const schedule = await fetch(
-        new URL("/v1/schedules", running.server.url),
-        {
-          method: "POST",
-          headers: json(first),
-          body: JSON.stringify({
-            agentId: agent.id,
-            name: "private schedule",
-            prompt: "private",
-            cron: "0 0 * * *",
-            timezone: "UTC",
-            enabled: false,
-          }),
-        },
-      );
-
-      expect(schedule.status).toBe(201);
       expect(
         await (
           await fetch(new URL("/v1/schedules", running.server.url), {

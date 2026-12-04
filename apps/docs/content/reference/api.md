@@ -56,9 +56,9 @@ The token reaches no other route.
 | **Credentials**          | `/v1/agents/{id}/credentials`, `/v1/agents/{id}/credentials/{name}`, `/v1/agents/{id}/credentials/{name}/uses`                                                                                                                                                                  |
 | **Logins**               | `/v1/agents/{id}/logins`, `/v1/agents/{id}/logins/{name}`, `/v1/agents/{id}/logins/{name}/uses`                                                                                                                                                                                 |
 | **Call requests**        | `/v1/agents/{id}/call-requests`, `POST /v1/agents/{id}/call-requests/{requestId}/approve`, `POST /v1/agents/{id}/call-requests/{requestId}/decline`, `/v1/agents/{id}/call-requests/{requestId}/transcript`                                                                     |
-| **Skills**               | `/v1/skills`, `/v1/skills/{id}`, `/v1/skills/{id}/update`, `/v1/skills/github/browse`, `/v1/skills/github/install`, `/v1/skills/updates/check`, `/v1/agents/{id}/skills`, `/v1/agents/{id}/skills/{skillId}`                                                                    |
-| **Reviews & changes**    | `/v1/agents/{id}/reviews`, `/v1/changes`, `POST /v1/changes/{id}/revert`                                                                                                                                                                                                        |
-| **Schedules & activity** | `/v1/schedules`, `POST /v1/schedules/{id}/run`, `/v1/executions`, `/v1/activity/feed`                                                                                                                                                                                           |
+| **Skills**               | `GET /v1/skills`, `GET /v1/agents/{id}/skills`, `PATCH /v1/agents/{id}/skills/{skillId}`, `DELETE /v1/agents/{id}/skills/{skillId}`                                                                                                                                             |
+| **Changes**              | `/v1/changes`, `POST /v1/changes/{id}/revert`                                                                                                                                                                                                                                   |
+| **Schedules & activity** | `GET /v1/schedules`, `PATCH /v1/schedules/{id}`, `DELETE /v1/schedules/{id}`, `POST /v1/schedules/{id}/run`, `/v1/executions`, `/v1/activity/feed`                                                                                                                              |
 | **Event relay**          | `/v1/event-relay`, `/v1/event-sources`, `/v1/event-sources/{id}`                                                                                                                                                                                                                |
 | **Voice gateway**        | `/v1/voice-gateway`, `/v1/voice-gateway/token`                                                                                                                                                                                                                                  |
 | **Voice gateway token**  | `GET /v1/voice/events`, `POST /v1/voice/lines/{username}/messages`, `GET /v1/voice/lines/{username}/events`, `GET /v1/voice/lines/{username}/executions/{executionId}`, `PUT /v1/voice/lines`, `PUT /v1/voice/lines/{username}/calls/{callId}`, `POST /v1/voice/calls/{callId}` |
@@ -145,13 +145,8 @@ Use this field for activity indicators instead of interpreting tool calls.
 Schedule responses include `description` for their timing and `timing` for the
 same text with a `Paused · ` prefix when disabled. These fields include event
 source names and use the schedule's time zone. Render them directly for saved
-automations; keep editable recurrence inputs separate.
-`nextRunLabel` supplies the saved schedule's next-run display text. Refresh
-schedule responses while displaying relative labels to keep them current.
-
-`POST /v1/schedules/preview` returns a draft schedule's description, preview
-text, problem status, and next run. Editors use this response for cron wording,
-validation feedback, and next-run calculations. The request does not save a schedule.
+automations. `nextRunLabel` supplies the saved schedule's next-run display text.
+Refresh schedule responses while displaying relative labels to keep them current.
 
 `POST /v1/reasoning/preview` accepts a provider, model, and requested thinking
 level. It returns labeled options and the effective level. Editors and composers
@@ -166,7 +161,7 @@ Streams use Server-Sent Events:
 | ----------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `/v1/agents/{id}/events`            | `snapshot`                             | `openapi/chat-snapshot.schema.json`                                                                                                                                 |
 | `/v1/agents/{id}/desktop/events`    | `control`                              | `openapi/desktop-control.schema.json`                                                                                                                               |
-| `/v1/events`                        | `activity`, `learned`                  | `openapi/activity-event.schema.json`, `openapi/learned-event.schema.json`                                                                                           |
+| `/v1/events`                        | `activity`, `pins`, `bot-status`       | `openapi/activity-event.schema.json`, `openapi/pins-event.schema.json`, `openapi/bot-status-event.schema.json`                                                      |
 | `/v1/voice/events`                  | `config`, `call`, `cancel`, `replaced` | `openapi/voice-gateway-config.schema.json`, `openapi/voice-call.schema.json`, `openapi/voice-call-cancel.schema.json`, `openapi/voice-gateway-replaced.schema.json` |
 | `/v1/voice/lines/{username}/events` | `snapshot`                             | `openapi/chat-snapshot.schema.json`                                                                                                                                 |
 

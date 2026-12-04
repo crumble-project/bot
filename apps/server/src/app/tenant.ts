@@ -7,7 +7,6 @@ import { BotRuntime } from "../bots/runtime";
 import { Bots, botsAccess } from "../bots/bots";
 import { BotMessaging } from "../bot-messaging/bot-messaging";
 import { BotActivity } from "../bots/bot-activity";
-import { reviewConversations } from "../learning/review-kind";
 import { BotExtensions } from "../bot-ports/bot-extensions";
 import { markQuestionTools } from "../bots/mark-question";
 import { reactionTools } from "../bots/reaction";
@@ -23,7 +22,6 @@ import { createAPI } from "./api";
 import type { ApiServices } from "./api";
 import { historyTools } from "../history/history-tools";
 import { BotSkills } from "../skills/skills";
-import { LearningReview, learningReviews } from "../learning/learning-review";
 import { DefaultSkills } from "../skills/default-skills";
 import { OwnerSkills } from "../skills/owner-skills";
 import {
@@ -223,7 +221,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
       return BotRuntime.layer(join(dataDir, "agents"), {
         jobExtensions: (agent) => jobExtensions(jobKinds, agent).job,
-        conversationKinds: () => [reviewConversations(), callConversations()],
+        conversationKinds: () => [callConversations()],
         env: (agent, target, context) =>
           conversationEnv(jobKinds, agent, target, context),
       });
@@ -242,8 +240,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
       ),
     ),
   );
-
-  const reviews = learningReviews.pipe(Layer.provide(LearningReview.layer));
 
   const dispatch = Layer.effect(
     AutomationDispatch,
@@ -278,7 +274,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   );
 
   const leaves = Layer.mergeAll(
-    reviews,
     jobAnswers,
     jobNeeds,
     jobQuestions,

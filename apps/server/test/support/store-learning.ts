@@ -1,7 +1,6 @@
 import { Effect } from "effect";
 import { ChangeReverter } from "../../src/learning/change-reverter";
 import { LearnedChangeRepository } from "../../src/learned-changes/learned-change-repository";
-import { ReviewRepository } from "../../src/learning/review-repository";
 import { SkillRepository } from "../../src/skills/skill-repository";
 import type { NewSkill, SkillPatch } from "../../src/skills/skill-repository";
 import type { ChangeBy } from "../../src/shared/domain";
@@ -37,26 +36,6 @@ const skillStore = (run: StoreRun) => ({
   },
 });
 
-const reviewStore = (run: StoreRun) => ({
-  reviewCounters: (agentId: string) => {
-    return run(Effect.flatMap(ReviewRepository, (r) => r.counters(agentId)));
-  },
-  listPendingReviews: () => {
-    return run(Effect.flatMap(ReviewRepository, (r) => r.listPending));
-  },
-  addPendingReview: (
-    executionId: string,
-    agentId: string,
-    conversationId: string,
-  ) => {
-    run(
-      Effect.flatMap(ReviewRepository, (r) =>
-        r.addPending(executionId, agentId, conversationId),
-      ),
-    );
-  },
-});
-
 const learnedChangeStore = (run: StoreRun) => ({
   listChanges: (
     agentId: string | null | undefined,
@@ -79,13 +58,6 @@ const learnedChangeStore = (run: StoreRun) => ({
       ),
     );
   },
-  listReviewResults: (agentId: string, limit?: number) => {
-    return run(
-      Effect.flatMap(LearnedChangeRepository, (r) =>
-        r.listReviewResults(agentId, limit),
-      ),
-    );
-  },
   revertChange: (changeId: string, by: ChangeBy): LearnedChange | null => {
     return run(Effect.flatMap(ChangeReverter, (r) => r.revert(changeId, by)));
   },
@@ -93,6 +65,5 @@ const learnedChangeStore = (run: StoreRun) => ({
 
 export const learningStore = (run: StoreRun) => ({
   ...skillStore(run),
-  ...reviewStore(run),
   ...learnedChangeStore(run),
 });

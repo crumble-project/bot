@@ -45,7 +45,7 @@ import { runnerOf } from "../shared/runner";
 import { ScriptRuns } from "../automations/script-runs";
 import type { Workspaces } from "../workspaces/workspace";
 import { ScriptRunRepository } from "../automations/script-run-repository";
-import { scheduleInput, type ScheduleInput } from "../contract/schedules";
+import { scheduleInput } from "../contract/schedules";
 import type { ScriptRun } from "../automations/script-run-repository";
 import type { MessageOrigin } from "../transcript/entries";
 import { defaultAvatarDefinition } from "../contract/avatar";
@@ -480,12 +480,6 @@ describe("HTTP API for bots, chats, and activity", () => {
         source: "bundled",
       },
     ]);
-
-    const deletion = await req(app, "/v1/skills/common:tasks%2FSKILL.md", {
-      method: "DELETE",
-    });
-
-    expect(deletion.status).toBe(405);
     store.close();
   });
 
@@ -851,48 +845,6 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     expect((await signedOut.json()).auth).toBe("token");
   });
 
-  test("deletes a shared skill and drops it from every bot that used it", async () => {
-    const { app, store } = setup();
-
-    const agent = await req(app, "/v1/agents", {
-      method: "POST",
-      body: JSON.stringify(agentInput("Reader")),
-    }).then((r: Response) => r.json());
-
-    const own = store.createSkill({
-      agentId: agent.id,
-      name: "Own",
-      description: "",
-      instructions: "x",
-      documents: [],
-    });
-
-    const shared = store.createSkill({
-      name: "Shared",
-      description: "",
-      instructions: "Read me",
-      documents: [],
-    });
-
-    store.updateAgent(agent.id, { sharedSkills: [shared.id] });
-
-    expect(
-      (await req(app, `/v1/skills/${own.id}`, { method: "DELETE" })).status,
-    ).toBe(404);
-    expect(
-      (await req(app, "/v1/skills/missing", { method: "DELETE" })).status,
-    ).toBe(404);
-
-    const deleted = await req(app, `/v1/skills/${shared.id}`, {
-      method: "DELETE",
-    });
-
-    expect(deleted.status).toBe(204);
-    expect(store.getSkill(shared.id)).toBeNull();
-    expect(store.getAgent(agent.id)?.sharedSkills).toEqual([]);
-    store.close();
-  });
-
   test("changes an MCP server's settings and keeps its secrets write-only", async () => {
     const { app, store } = setup();
 
@@ -1089,12 +1041,6 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     });
 
     store.updateSkill(skill.id, { instructions: "Shorter" });
-    store.createSkill({
-      name: "Shared",
-      description: "",
-      instructions: "Shared rule",
-      documents: [],
-    });
 
     const changes = await req(app, `/v1/changes?agentId=${agent.id}`).then(
       (r: Response) => r.json(),
@@ -1116,15 +1062,8 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       after: { instructions: "Shorter" },
     });
     expect(
-      (
-        await req(app, "/v1/changes?agentId=shared").then((r: Response) =>
-          r.json(),
-        )
-      ).map((change: { target: string }) => change.target),
-    ).toEqual(["skill"]);
-    expect(
       (await req(app, "/v1/changes").then((r: Response) => r.json())).length,
-    ).toBe(3);
+    ).toBe(2);
     expect((await req(app, "/v1/changes?agentId=nope")).status).toBe(400);
 
     const reverted = await req(app, `/v1/changes/${changes[0].id}/revert`, {
@@ -1147,151 +1086,11 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     expect(
       (await req(app, "/v1/changes/missing/revert", { method: "POST" })).status,
     ).toBe(404);
-    expect(
-      await req(app, `/v1/agents/${agent.id}/reviews`).then((r: Response) =>
-        r.json(),
-      ),
-    ).toEqual([]);
     store.close();
   });
 });
 
 describe("HTTP API for script tasks and schedules", () => {
-  test("owner script tasks require coding jobs and workspaces on create and update", async () => {
-    const { app, store, scheduler } = setup({ workspaces: workspacesWith({}) });
-    const plain = store.createAgent(agentInput("Plain"));
-
-    const coder = store.createAgent({
-      ...agentInput("Coder"),
-      tools: ["coding"],
-    });
-
-    const draft = {
-      agentId: plain.id,
-      name: "Check",
-      kind: "script" as const,
-      command: "echo ok",
-      runAt: new Date(Date.now() + 60_000).toISOString(),
-    };
-
-    const create = (body: Partial<ScheduleInput>) =>
-      req(app, "/v1/schedules", { method: "POST", body: JSON.stringify(body) });
-
-    const denied = await create(draft);
-    expect(denied.status).toBe(403);
-    expect(await denied.json()).toEqual({
-      error: "Script automations need coding jobs",
-    });
-
-    const prompt = scheduler.create(
-      scheduleInput.parse({
-        ...draft,
-        kind: "prompt",
-        command: null,
-        prompt: "Check",
-      }),
-    );
-
-    const patch = (id: string, body: Partial<ScheduleInput>) =>
-      req(app, `/v1/schedules/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      });
-
-    expect(
-      (await patch(prompt.id, { kind: "script", command: "echo ok" })).status,
-    ).toBe(403);
-    const saved = await create({ ...draft, agentId: coder.id });
-    expect(saved.status).toBe(201);
-    const task = await saved.json();
-    expect(task).toMatchObject({
-      kind: "script",
-      command: "echo ok",
-      prompt: "",
-      timeoutSeconds: 600,
-      notify: true,
-    });
-    expect((await patch(task.id, { agentId: plain.id })).status).toBe(403);
-
-    const delegated = scheduler.create(
-      scheduleInput.parse({
-        ...draft,
-        agentId: coder.id,
-        kind: "prompt",
-        command: null,
-        prompt: "Check",
-      }),
-      plain.id,
-    );
-
-    expect(
-      (await patch(delegated.id, { kind: "script", command: "echo ok" }))
-        .status,
-    ).toBe(403);
-    store.close();
-
-    const without = setup();
-
-    const bot = without.store.createAgent({
-      ...agentInput("Coder"),
-      tools: ["coding"],
-    });
-
-    const unavailable = await req(without.app, "/v1/schedules", {
-      method: "POST",
-      body: JSON.stringify({ ...draft, agentId: bot.id }),
-    });
-
-    expect(unavailable.status).toBe(409);
-    expect(await unavailable.json()).toEqual({
-      error: "This server has no workspaces",
-    });
-
-    const existing = without.store.createSchedule(
-      scheduleInput.parse({ ...draft, agentId: bot.id }),
-    );
-
-    const update = await req(without.app, `/v1/schedules/${existing.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ notify: false }),
-    });
-
-    expect(update.status).toBe(409);
-    without.store.close();
-  });
-
-  test("converting a script task requires a prompt and clears its command without workspaces", async () => {
-    const { app, store } = setup();
-    const agent = store.createAgent(agentInput("Former coder"));
-
-    const script = store.createSchedule(
-      scheduleInput.parse({
-        agentId: agent.id,
-        name: "Check",
-        kind: "script",
-        command: "true",
-        cron: "0 9 * * *",
-      }),
-    );
-
-    const patch = (body: Partial<ScheduleInput>) =>
-      req(app, `/v1/schedules/${script.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(body),
-      });
-
-    expect((await patch({ kind: "prompt" })).status).toBe(400);
-    expect(store.getSchedule(script.id)?.kind).toBe("script");
-    const converted = await patch({ kind: "prompt", prompt: "Check results" });
-    expect(converted.status).toBe(200);
-    expect(await converted.json()).toMatchObject({
-      kind: "prompt",
-      prompt: "Check results",
-      command: null,
-    });
-    store.close();
-  });
-
   test("lists script runs newest first, pages and validates queries, and rejects an unknown task", async () => {
     const { store, service, scheduler } = setup();
 
@@ -1401,28 +1200,16 @@ describe("HTTP API for script tasks and schedules", () => {
     await service.close();
   });
 
-  test("creates and runs schedules through the scheduler API", async () => {
-    const { app, store } = setup();
+  test("lists, toggles, runs, and deletes schedules through the scheduler API", async () => {
+    const { app, store, scheduler } = setup();
 
     const agent = await req(app, "/v1/agents", {
       method: "POST",
       body: JSON.stringify(agentInput("Scheduled")),
     }).then((r: Response) => r.json());
 
-    const preview = await req(app, "/v1/schedules/preview", {
-      method: "POST",
-      body: JSON.stringify({ cron: "0 9 * * *", timezone: "UTC" }),
-    });
-
-    expect(preview.status).toBe(200);
-    expect(await preview.json()).toMatchObject({
-      description: "At 09:00 (UTC)",
-      isProblem: false,
-    });
-
-    const schedule = await req(app, "/v1/schedules", {
-      method: "POST",
-      body: JSON.stringify({
+    const created = scheduler.create(
+      scheduleInput.parse({
         agentId: agent.id,
         name: "Now",
         prompt: "run",
@@ -1431,14 +1218,13 @@ describe("HTTP API for script tasks and schedules", () => {
         timezone: "UTC",
         enabled: true,
       }),
-    });
+    );
 
-    expect(schedule.status).toBe(201);
-    const value = await schedule.json();
+    const listed = await (await req(app, "/v1/schedules")).json();
+    const value = listed.find((each: { id: string }) => each.id === created.id);
+
     expect(value.description).toStartWith("Once,");
     expect(value.timing).toBe(value.description);
-    const listed = await (await req(app, "/v1/schedules")).json();
-    expect(listed).toContainEqual(value);
 
     const updated = await (
       await req(app, `/v1/schedules/${value.id}`, {
@@ -1470,6 +1256,10 @@ describe("HTTP API for script tasks and schedules", () => {
     expect(await (await req(app, "/v1/executions")).json()).toMatchObject([
       { id: result.id, scheduleId: value.id, prompt: "run" },
     ]);
+    expect(
+      (await req(app, `/v1/schedules/${value.id}`, { method: "DELETE" }))
+        .status,
+    ).toBe(204);
     store.close();
   });
 });

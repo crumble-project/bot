@@ -13,27 +13,16 @@ export function registerLearningRoutes(options: {
 }) {
   const { register, service } = options;
 
-  register(routes.agentReviews, function* (c) {
-    const changes = yield* LearnedChangeRepository;
-
-    return c.json(
-      yield* changes.listReviewResults(
-        service.agent(c.req.param("id")).id,
-        c.req.valid("query").limit,
-      ),
-      200,
-    );
-  });
   register(routes.changes, function* (c) {
     const query = c.req.valid("query");
 
-    if (query.agentId && query.agentId !== "shared") {
+    if (query.agentId) {
       service.agent(query.agentId);
     }
     const changes = yield* LearnedChangeRepository;
 
     return c.json(
-      yield* changes.list(query.agentId === "shared" ? null : query.agentId, {
+      yield* changes.list(query.agentId, {
         limit: query.limit,
         before: query.before,
       }),

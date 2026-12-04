@@ -27,12 +27,9 @@ const columns = (input: AgentPatch & AgentInput) => ({
   webSearchProvider: input.webSearchProvider ?? null,
   enabled: input.enabled,
   tools: JSON.stringify(input.tools),
-  sharedSkills: JSON.stringify(input.sharedSkills ?? []),
   mcpServers: JSON.stringify(input.mcpServers),
   inference: JSON.stringify(input.inference ?? {}),
   desktopModel: input.desktopModel ? JSON.stringify(input.desktopModel) : null,
-  reviewModel: input.reviewModel ? JSON.stringify(input.reviewModel) : null,
-  review: input.review ? JSON.stringify(input.review) : null,
 });
 
 export class AgentRepository extends Context.Service<
@@ -90,7 +87,6 @@ export class AgentRepository extends Context.Service<
           webSearchProvider: row.webSearchProvider,
           enabled: row.enabled,
           tools,
-          sharedSkills: stringList.parse(JSON.parse(row.sharedSkills)),
           mcpServers: stringList.parse(JSON.parse(row.mcpServers)),
           delegates: others.map((other) => other.id),
           inference: agentInput.shape.inference.parse(
@@ -98,12 +94,6 @@ export class AgentRepository extends Context.Service<
           ),
           ...(row.desktopModel && {
             desktopModel: modelRef.parse(JSON.parse(row.desktopModel)),
-          }),
-          ...(row.reviewModel && {
-            reviewModel: modelRef.parse(JSON.parse(row.reviewModel)),
-          }),
-          ...(row.review && {
-            review: agentInput.shape.review.parse(JSON.parse(row.review)),
           }),
           createdAt: row.createdAt,
           updatedAt: row.updatedAt,

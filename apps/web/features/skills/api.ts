@@ -9,12 +9,7 @@ import { api } from "@/lib/api";
 
 export type ListedSkill = z.infer<typeof listedSkillResponse>;
 
-export type SharedSkill = Extract<ListedSkill, { source: "shared" }>;
-
 export type SkillPackage = z.infer<typeof skillPackageResponse>;
-
-export const skillPath = (id: string) =>
-  `/v1/skills/${encodeURIComponent(id)}` as const;
 
 export const botSkillsPath = (botId: string) =>
   `${agentPath(botId)}/skills` as const;

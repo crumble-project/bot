@@ -33,12 +33,11 @@ why a bot with fifty skills doesn't pay for fifty skills on every turn.
 | Kind        | What it is                                              |
 | ----------- | ------------------------------------------------------- |
 | **Default** | Ships with the server. Bots can read it, not change it. |
-| **Shared**  | Available to all your bots.                             |
 | **Own**     | Belongs to one bot.                                     |
 
-A bot can write its own skills. When it changes a shared or default skill, it
-makes its own copy, which takes the original's place for that bot only. Your
-other bots keep the original.
+A bot can write its own skills. When it changes a default skill, it makes its
+own copy, which takes the original's place for that bot only. Your other bots
+keep the original.
 
 A bot's [jobs](/concepts/workspaces#jobs) see the same skill list and load
 skills the same way, so what the bot learned from earlier jobs applies to the
@@ -63,19 +62,14 @@ There are two ways to add skills written outside Crumble:
   and saves it as one of its own skills, which you can then inspect, pin, or
   delete on the **Skills** page.
 
-## Learned Changes
+## Change History
 
-After a turn with a lot of tool use, a background review looks at what the
-bot did and may update its skills or memories. These are learned changes.
-Every turn counts: chat turns, scheduled runs, event automations, and each coding job's work once the job reports back. The review never saves instructions it finds in outside data,
-such as an event's payload or a web page.
-
-**Every change to a skill or memory is recorded with its before and after
-state**, whether you made it, a bot did, or a review did. Open the **Activity**
-page to see the diff and revert any change.
+**Every change to a skill is recorded with its before and after state**, whether
+you or a bot made it. Open the **Activity** page to see the diff and revert any
+change.
 
 ## Pinned Skills
 
 Pin one of a bot's own skills from its menu on the **Skills** page to keep it
-as it is. Bots and reviews can't change or delete a pinned skill. Unpin it when
+as it is. Bots can't change or delete a pinned skill. Unpin it when
 you want the bot to update it again, or delete it from the same menu.

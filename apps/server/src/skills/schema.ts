@@ -20,19 +20,7 @@ export const skills = sqliteTable("skills", {
   sourceExecutionId: text("source_execution_id"),
   useCount: integer("use_count").notNull().default(0),
   lastUsedAt: text("last_used_at"),
-  state: text("state").notNull().default("active"),
   pinned: integer("pinned", { mode: "boolean" }).notNull().default(false),
-  copiedFromSkillId: text("copied_from_skill_id"),
-  origin: text("origin"),
-});
-
-export const skillUpdates = sqliteTable("skill_updates", {
-  skillId: text("skill_id")
-    .primaryKey()
-    .references(() => skills.id, { onDelete: "cascade" }),
-  commit: text("commit").notNull(),
-  digest: text("digest"),
-  checkedAt: text("checked_at").notNull(),
 });
 
 export const skillDocuments = sqliteTable(

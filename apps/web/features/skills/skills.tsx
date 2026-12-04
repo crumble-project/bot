@@ -18,10 +18,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Bot } from "@/features/bots/api";
-import { skillsQuery, botSkillPath, botSkillsQuery, skillPath } from "./api";
-import type { ListedSkill, SkillPackage, SharedSkill } from "./api";
+import { skillsQuery, botSkillPath, botSkillsQuery } from "./api";
+import type { ListedSkill, SkillPackage } from "./api";
 import { send } from "@/lib/api";
-import { ALL, SHARED, useBotQueries } from "@/features/bots/queries";
+import { ALL, useBotQueries } from "@/features/bots/queries";
 import {
   ConfirmDeleteContent,
   FilterPills,
@@ -29,33 +29,24 @@ import {
   RowMenu,
   Section,
   SectionEmpty,
-  UsedBy,
   Page,
   ErrorAlert,
 } from "@/components/page";
 import { BotAvatar } from "@/components/bot-avatar";
 import { cn } from "@/lib/utils";
 import { invalidateSkills } from "./skill-cache";
-import { allPill, botPill, sharedPill } from "@/features/bots/bot-pills";
+import { allPill, botPill } from "@/features/bots/bot-pills";
 
 const DEFAULT = "default";
 
 type SkillFilter = { scope: string; needle: string };
 
-type BundledSkill = Extract<ListedSkill, { source: "bundled" }>;
-
 type BotSkill = SkillPackage;
 
 type SkillBot = Omit<Bot, "skills"> & { skills: Array<BotSkill> };
 
-function useRemoveSkills() {
-  const shared = useMutation({
-    mutationFn: (skill: SharedSkill) =>
-      send<"deleteSkill">(skillPath(skill.id), "DELETE"),
-    onSettled: invalidateSkills,
-  });
-
-  const botSkill = useMutation({
+function useBotSkillActions() {
+  const remove = useMutation({
     mutationFn: ({ bot, skill }: { bot: SkillBot; skill: BotSkill }) =>
       send<"deleteAgentSkill">(botSkillPath(bot.id, skill.id), "DELETE"),
     onSettled: invalidateSkills,
@@ -69,7 +60,7 @@ function useRemoveSkills() {
     onSettled: invalidateSkills,
   });
 
-  return { shared, botSkill, pin };
+  return { remove, pin };
 }
 
 function SkillPills({
@@ -85,8 +76,7 @@ function SkillPills({
   onScope: (scope: string) => void;
   unavailable: Set<string>;
 }) {
-  const shared = skills.filter((skill) => skill.source === "shared").length;
-  const bundled = skills.filter((skill) => skill.source === "bundled").length;
+  const bundled = skills.length;
   const own = bots.reduce((sum, bot) => sum + bot.skills.length, 0);
 
   return (
@@ -95,8 +85,7 @@ function SkillPills({
       value={scope}
       onChange={onScope}
       pills={[
-        allPill(unavailable.size ? undefined : shared + own + bundled),
-        sharedPill(shared),
+        allPill(unavailable.size ? undefined : own + bundled),
         ...bots.map((bot) =>
           botPill(bot, unavailable.has(bot.id) ? undefined : bot.skills.length),
         ),
@@ -150,7 +139,6 @@ function SkillRow({
   instructions,
   path,
   badge,
-  usage,
   menuItems,
   deleteDescription,
   onDelete,
@@ -160,7 +148,6 @@ function SkillRow({
   instructions: string;
   path?: string | undefined;
   badge?: ReactNode;
-  usage?: ReactNode;
   menuItems?: ReactNode;
   deleteDescription?: string | undefined;
   onDelete?: (() => void) | undefined;
@@ -181,7 +168,6 @@ function SkillRow({
           {badge}
           <span className="truncate text-xs text-muted-foreground">{line}</span>
         </button>
-        {usage}
         {onDelete ? (
           <>
             <SkillMenu onDelete={() => setDeleting(true)} items={menuItems} />
@@ -231,11 +217,11 @@ const botSkillsEmpty = (bot: SkillBot, needle: string) => {
 function BotSkillSections({
   bots,
   filter,
-  remove,
+  actions,
 }: {
   bots: Array<SkillBot>;
   filter: SkillFilter;
-  remove: ReturnType<typeof useRemoveSkills>;
+  actions: ReturnType<typeof useBotSkillActions>;
 }) {
   const { scope, needle } = filter;
 
@@ -268,14 +254,14 @@ function BotSkillSections({
             badge={skill.pinned && <Badge variant="outline">Pinned</Badge>}
             menuItems={
               <DropdownMenuItem
-                onClick={() => remove.pin.mutate({ bot, skill })}
+                onClick={() => actions.pin.mutate({ bot, skill })}
               >
                 {skill.pinned ? <IconPinnedOff /> : <IconPin />}
                 {skill.pinned ? "Unpin" : "Pin"}
               </DropdownMenuItem>
             }
             deleteDescription={`${bot.name} loses this skill. This cannot be undone.`}
-            onDelete={() => remove.botSkill.mutate({ bot, skill })}
+            onDelete={() => actions.remove.mutate({ bot, skill })}
           />
         ) : null,
       )}
@@ -283,49 +269,7 @@ function BotSkillSections({
   ));
 }
 
-function SharedSkillsSection({
-  shared,
-  bots,
-  remove,
-}: {
-  shared: Array<SharedSkill>;
-  bots: Array<SkillBot>;
-  remove: ReturnType<typeof useRemoveSkills>;
-}) {
-  return (
-    <Section
-      title="Shared"
-      description="Shared skills currently enabled for your bots."
-    >
-      {shared.length === 0 && (
-        <SectionEmpty>No shared skills yet.</SectionEmpty>
-      )}
-      {shared.map((skill) => {
-        const count = bots.filter((bot) =>
-          bot.sharedSkills?.includes(skill.id),
-        ).length;
-
-        return (
-          <SkillRow
-            key={skill.id}
-            name={skill.name}
-            line={skill.description || glimpse(skill.instructions)}
-            instructions={skill.instructions}
-            usage={
-              count ? (
-                <UsedBy count={count} className="shrink-0 text-xs" />
-              ) : null
-            }
-            deleteDescription="Every bot that uses it loses it. This cannot be undone."
-            onDelete={() => remove.shared.mutate(skill)}
-          />
-        );
-      })}
-    </Section>
-  );
-}
-
-function DefaultSkillsSection({ bundled }: { bundled: Array<BundledSkill> }) {
+function DefaultSkillsSection({ bundled }: { bundled: Array<ListedSkill> }) {
   return (
     <Section
       title="Default"
@@ -345,49 +289,6 @@ function DefaultSkillsSection({ bundled }: { bundled: Array<BundledSkill> }) {
   );
 }
 
-function SkillSections({
-  bots,
-  skills,
-  filter,
-  remove,
-  unavailable,
-}: {
-  bots: Array<SkillBot>;
-  skills: Array<ListedSkill>;
-  filter: SkillFilter;
-  remove: ReturnType<typeof useRemoveSkills>;
-  unavailable: Set<string>;
-}) {
-  const bundled = skills.flatMap((skill) =>
-    skill.source === "bundled" ? [skill] : [],
-  );
-
-  const shared = skills.flatMap((skill) =>
-    skill.source === "shared" ? [skill] : [],
-  );
-
-  const shows = (scope: string) =>
-    filter.scope === ALL || filter.scope === scope;
-
-  const ownScope = filter.scope !== SHARED && filter.scope !== DEFAULT;
-
-  return (
-    <>
-      {shows(SHARED) && (
-        <SharedSkillsSection shared={shared} bots={bots} remove={remove} />
-      )}
-      {ownScope && (
-        <BotSkillSections
-          bots={bots.filter((bot) => !unavailable.has(bot.id))}
-          filter={filter}
-          remove={remove}
-        />
-      )}
-      {shows(DEFAULT) && <DefaultSkillsSection bundled={bundled} />}
-    </>
-  );
-}
-
 function SkillsBody({
   bots,
   skillBots,
@@ -395,7 +296,7 @@ function SkillsBody({
   botSkillErrors,
   skills,
   filter,
-  remove,
+  actions,
 }: {
   bots: UseQueryResult<Array<Bot>>;
   skillBots: Array<SkillBot>;
@@ -403,7 +304,7 @@ function SkillsBody({
   botSkillErrors: Array<{ bot: Bot; error: Error }>;
   skills: UseQueryResult<Array<ListedSkill>>;
   filter: SkillFilter;
-  remove: ReturnType<typeof useRemoveSkills>;
+  actions: ReturnType<typeof useBotSkillActions>;
 }) {
   if (skills.isPending || bots.isPending || botSkillsPending) {
     return <Skeleton className="h-40" />;
@@ -417,6 +318,11 @@ function SkillsBody({
     return <ErrorAlert>{skills.error.message}</ErrorAlert>;
   }
 
+  const unavailable = new Set(botSkillErrors.map(({ bot }) => bot.id));
+  const bundled = (skills.data ?? []).filter((skill) =>
+    matches(skill, filter.needle),
+  );
+
   return (
     <>
       {botSkillErrors.map(({ bot, error }) => (
@@ -426,15 +332,16 @@ function SkillsBody({
           </AlertDescription>
         </Alert>
       ))}
-      <SkillSections
-        bots={skillBots}
-        skills={(skills.data ?? []).filter((skill) =>
-          matches(skill, filter.needle),
-        )}
-        filter={filter}
-        remove={remove}
-        unavailable={new Set(botSkillErrors.map(({ bot }) => bot.id))}
-      />
+      {filter.scope !== DEFAULT && (
+        <BotSkillSections
+          bots={skillBots.filter((bot) => !unavailable.has(bot.id))}
+          filter={filter}
+          actions={actions}
+        />
+      )}
+      {(filter.scope === ALL || filter.scope === DEFAULT) && (
+        <DefaultSkillsSection bundled={bundled} />
+      )}
     </>
   );
 }
@@ -456,9 +363,6 @@ function usePersonalSkills() {
   return { bots, refreshing, skillBots, botSkillsPending, botSkillErrors };
 }
 
-const firstError = (remove: ReturnType<typeof useRemoveSkills>) =>
-  remove.shared.error ?? remove.botSkill.error ?? remove.pin.error;
-
 export function SkillsPage() {
   const { bots, refreshing, skillBots, botSkillsPending, botSkillErrors } =
     usePersonalSkills();
@@ -467,8 +371,8 @@ export function SkillsPage() {
   const unavailable = new Set(botSkillErrors.map(({ bot }) => bot.id));
   const [search, setSearch] = useState("");
   const [scope, setScope] = useState(ALL);
-  const remove = useRemoveSkills();
-  const failure = firstError(remove);
+  const actions = useBotSkillActions();
+  const failure = actions.remove.error ?? actions.pin.error;
   const needle = search.trim().toLowerCase();
 
   return (
@@ -499,7 +403,7 @@ export function SkillsPage() {
         botSkillErrors={botSkillErrors}
         skills={skills}
         filter={{ scope, needle }}
-        remove={remove}
+        actions={actions}
       />
     </Page>
   );

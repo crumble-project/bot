@@ -10,7 +10,6 @@ import {
   MAX_SKILL_NAME_CHARS,
 } from "../shared/limits";
 import type { ChangeContext } from "../learned-changes/change-source";
-import { reviewOf } from "../learned-changes/review-conversation";
 import { SKILL_TOOL_NAME } from "../contract/tools";
 
 export type AvailableSkill = {
@@ -19,7 +18,7 @@ export type AvailableSkill = {
   description: string;
   instructions: string;
   documents: Array<SkillDocument>;
-  scope: "default" | "shared" | "own";
+  scope: "default" | "own";
 };
 
 export type SkillToolContext = ChangeContext & { runKey: string | null };
@@ -28,13 +27,9 @@ export async function skillToolContext(
   api: ToolExecutionApi,
   callContext: Context,
 ): Promise<SkillToolContext> {
-  const [live, review] = await Promise.all([
-    api.snapshot(LiveDoc, api.conversationId, callContext),
-    reviewOf(api, api.conversationId, callContext),
-  ]);
+  const live = await api.snapshot(LiveDoc, api.conversationId, callContext);
 
   return {
-    reviewOf: review?.executionId ?? null,
     submissionIds: (live?.run?.inputs ?? []).map(String),
     runKey: live?.run
       ? `${String(api.conversationId)}:${live.run.inputs.map(String).join(",")}`
@@ -79,8 +74,7 @@ export class SkillReads {
 
 const SCOPE_RANK: Record<AvailableSkill["scope"], number> = {
   own: 0,
-  shared: 1,
-  default: 2,
+  default: 1,
 };
 
 const DESCRIPTION_PREVIEW = 120;
