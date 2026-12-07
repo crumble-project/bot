@@ -1334,30 +1334,46 @@ export class AxonAgentRuntime implements AgentRuntime {
       const coding = isCodingBot(agent) && guest === undefined;
       const hasGuest = guest !== undefined || coding;
 
-      const session = await AxonConversationSession.open({
-        conversationId,
-        agentId: agent.id,
-        storageDir,
-        cwd: this.options.cwd ?? storageDir,
-        backend,
-        host,
-        axonBin:
-          this.options.axonBin ?? process.env["CRUMBLE_AXON_BIN"]?.trim(),
-        resume: savedSessionId,
-        autoContinue: savedSessionId !== undefined,
-        coding,
-        guest,
-        workspaces: hasGuest ? this.options.workspaces : undefined,
-        onSyncError: this.options.onSyncError,
-        builtins: defaultBuiltinsForGuest(hasGuest),
-        clientTools,
-        mcpServers: mcp.servers,
-        trustedMcpUrls: mcp.trustedUrls,
-        abortTracker: this.abortTracker,
-        agentsDir: this.dataDir,
-        shutdownTimeoutMs: this.options.shutdownTimeoutMs,
-        helloTimeoutMs: this.options.helloTimeoutMs,
-      });
+      const openWithResume = (resumeId: string | undefined) =>
+        AxonConversationSession.open({
+          conversationId,
+          agentId: agent.id,
+          storageDir,
+          cwd: this.options.cwd ?? storageDir,
+          backend,
+          host,
+          axonBin:
+            this.options.axonBin ?? process.env["CRUMBLE_AXON_BIN"]?.trim(),
+          resume: resumeId,
+          autoContinue: resumeId !== undefined,
+          coding,
+          guest,
+          workspaces: hasGuest ? this.options.workspaces : undefined,
+          onSyncError: this.options.onSyncError,
+          builtins: defaultBuiltinsForGuest(hasGuest),
+          clientTools,
+          mcpServers: mcp.servers,
+          trustedMcpUrls: mcp.trustedUrls,
+          abortTracker: this.abortTracker,
+          agentsDir: this.dataDir,
+          shutdownTimeoutMs: this.options.shutdownTimeoutMs,
+          helloTimeoutMs: this.options.helloTimeoutMs,
+        });
+
+      let session: AxonConversationSession;
+      try {
+        session = await openWithResume(savedSessionId);
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (savedSessionId && msg.includes("no session with id")) {
+          await fs
+            .rm(path.join(storageDir, SESSION_ID_FILE), { force: true })
+            .catch(() => {});
+          session = await openWithResume(undefined);
+        } else {
+          throw error;
+        }
+      }
 
       await this.writeSavedSessionId(storageDir, session.sessionId);
 
