@@ -52,6 +52,7 @@ import { registerVoiceGatewayRoutes } from "../voice-gateway/voice-gateway-api";
 import { VoiceGateway } from "../voice-gateway/voice-gateway";
 import { registerRescueRoutes } from "../rescue/rescue-api";
 import { Rescue } from "../rescue/rescue";
+import { RescueControlHub } from "../rescue/control-hub";
 import { registerCallRequestRoutes } from "../voice-gateway/call-requests-api";
 import type { CallRequests } from "../voice-gateway/call-requests";
 import { handleApiError } from "./api-errors";
@@ -76,7 +77,8 @@ export type ApiServices =
   | Scheduler
   | ScriptRuns
   | VoiceGateway
-  | Rescue;
+  | Rescue
+  | RescueControlHub;
 
 export type ApiBots = BotsAccess & {
   core: Runner<ApiServices>;
@@ -121,6 +123,7 @@ function apiContext(
     viewerTickets: options.viewerTickets,
     voiceGateway: Context.get(services, VoiceGateway),
     rescue: Context.get(services, Rescue),
+    rescueControlHub: Context.get(services, RescueControlHub),
     serverId: Context.get(services, Push).serverId,
   };
 }

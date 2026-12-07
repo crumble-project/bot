@@ -1,3 +1,4 @@
+import { upgradeWebSocket } from "@hono/bun";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { Effect } from "effect";
 import type { Context, Env, MiddlewareHandler } from "hono";
@@ -9,6 +10,7 @@ import {
   rescueCompleteTaskInput,
 } from "../contract/rescue";
 import type { Register } from "../contract/route";
+import type { ControlTunnelSession, RescueControlHub } from "./control-hub";
 import { Rescue } from "./rescue";
 import type { RescuePrincipal } from "./rescue";
 
@@ -26,6 +28,7 @@ type RescueRoutesOptions = {
   app: OpenAPIHono;
   register: Register<Env, Rescue>;
   rescue: Rescue["Service"];
+  rescueControlHub: RescueControlHub["Service"];
 };
 
 const ARTIFACT_UPLOAD_PATH =
@@ -33,7 +36,27 @@ const ARTIFACT_UPLOAD_PATH =
 
 const COMPLETE_TASK_PATH = /^\/v1\/rescue\/tasks\/([^/]+)\/complete$/u;
 
+const CONTROL_TUNNEL_PATH = /^\/v1\/rescue\/tasks\/([^/]+)\/control$/u;
+
 const tokenChanged = () => new HTTPException(401, { res: rescueRefusal() });
+
+const controlScopeTaskId = (method: string, path: string): string | null => {
+  if (method !== "GET") {
+    return null;
+  }
+
+  const match = CONTROL_TUNNEL_PATH.exec(path);
+
+  if (!match?.[1]) {
+    return null;
+  }
+
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+};
 
 const uploadScopeTaskId = (method: string, path: string): string | null => {
   const match =
@@ -114,30 +137,8 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
         Effect.catchTag("RescueEpochConflict", (conflict) =>
           Effect.succeed({ kind: "conflict" as const, conflict }),
         ),
-      );
-
-    if (outcome.kind === "conflict") {
-      return c.json(
-        {
-          error: "epoch_conflict" as const,
-          driver: outcome.conflict.driver,
-          controlEpoch: outcome.conflict.controlEpoch,
-        },
-        409,
-      );
-    }
-
-    return c.json(outcome.task, 200);
-  });
-  register(routes.takeControlRescueTask, function* (c) {
-    const rescue = yield* Rescue;
-
-    const outcome = yield* rescue
-      .takeControl(c.req.valid("param").id, c.req.valid("json"))
-      .pipe(
-        Effect.map((task) => ({ kind: "ok" as const, task })),
-        Effect.catchTag("RescueEpochConflict", (conflict) =>
-          Effect.succeed({ kind: "conflict" as const, conflict }),
+        Effect.catchTag("RescueSandboxLost", () =>
+          Effect.succeed({ kind: "lost" as const }),
         ),
       );
 
@@ -152,12 +153,53 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
       );
     }
 
+    if (outcome.kind === "lost") {
+      return c.json({ error: "sandbox_lost" as const }, 503);
+    }
+
     return c.json(outcome.task, 200);
+  });
+  register(routes.takeControlRescueTask, function* (c) {
+    const rescue = yield* Rescue;
+
+    const outcome = yield* rescue
+      .takeControl(c.req.valid("param").id, c.req.valid("json"))
+      .pipe(
+        Effect.map((task) => ({ kind: "ok" as const, task })),
+        Effect.catchTag("RescueEpochConflict", (conflict) =>
+          Effect.succeed({ kind: "conflict" as const, conflict }),
+        ),
+        Effect.catchTag("RescueSandboxLost", () =>
+          Effect.succeed({ kind: "lost" as const }),
+        ),
+      );
+
+    if (outcome.kind === "conflict") {
+      return c.json(
+        {
+          error: "epoch_conflict" as const,
+          driver: outcome.conflict.driver,
+          controlEpoch: outcome.conflict.controlEpoch,
+        },
+        409,
+      );
+    }
+
+    if (outcome.kind === "lost") {
+      return c.json({ error: "sandbox_lost" as const }, 503);
+    }
+
+    return c.json(outcome.task, 200);
+  });
+  register(routes.getRescueTaskLive, function* (c) {
+    const rescue = yield* Rescue;
+
+    return c.json(yield* rescue.getLiveTask(c.req.valid("param").id), 200);
   });
 }
 
 function registerScopedRoutes(options: RescueRoutesOptions) {
-  const { app, register, rescue } = options;
+  const { app, register, rescue, rescueControlHub } = options;
   const matched = new WeakMap<WeakKey, RescuePrincipal>();
   const jsonBodyLimit: MiddlewareHandler<Env, string, object> = bodyLimit({
     maxSize: 1024 * 1024,
@@ -181,7 +223,22 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
       return rescueRefusal();
     }
 
-    if (principal.kind === "upload") {
+    const controlTaskId = controlScopeTaskId(c.req.method, c.req.path);
+
+    if (controlTaskId !== null) {
+      if (
+        principal.kind !== "control" ||
+        principal.gliaTaskId !== controlTaskId
+      ) {
+        return rescueRefusal();
+      }
+
+      if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+        return c.json({ error: "WebSocket upgrade required" }, 426);
+      }
+    } else if (principal.kind === "control") {
+      return rescueRefusal();
+    } else if (principal.kind === "upload") {
       const targetTaskId = uploadScopeTaskId(c.req.method, c.req.path);
 
       if (targetTaskId === null || targetTaskId !== principal.gliaTaskId) {
@@ -377,6 +434,55 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
 
     return c.json(restored, 200);
   });
+
+  app.get(
+    "/v1/rescue/tasks/:gliaTaskId/control",
+    upgradeWebSocket((c) => {
+      const principal = matched.get(c);
+
+      if (!principal || principal.kind !== "control") {
+        return {
+          onOpen: (_event, ws) => {
+            ws.close(1008, "Unauthorized");
+          },
+        };
+      }
+
+      let session: ControlTunnelSession | undefined;
+
+      return {
+        onOpen: (_event, ws) => {
+          session = rescueControlHub.register(
+            principal.gliaTaskId,
+            {
+              send: (data) => ws.send(data),
+              close: (code, reason) => ws.close(code, reason),
+            },
+            principal.connectionId,
+          );
+        },
+        onMessage: (event) => {
+          if (!session) {
+            return;
+          }
+
+          if (typeof event.data === "string") {
+            rescueControlHub.handleMessage(session, event.data);
+          }
+        },
+        onClose: () => {
+          if (session) {
+            rescueControlHub.handleClose(session);
+          }
+        },
+        onError: () => {
+          if (session) {
+            rescueControlHub.handleClose(session);
+          }
+        },
+      };
+    }),
+  );
 }
 
 export function registerRescueRoutes(options: RescueRoutesOptions) {

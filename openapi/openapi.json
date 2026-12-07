@@ -967,6 +967,20 @@
           "controlEpoch"
         ]
       },
+      "RescueSandboxLost": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "sandbox_lost"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "RescueControlTaken": {
         "type": "object",
         "properties": {
@@ -985,6 +999,30 @@
         },
         "required": [
           "id",
+          "driver",
+          "controlEpoch"
+        ]
+      },
+      "RescueLiveTask": {
+        "type": "object",
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "driver": {
+            "type": "string",
+            "enum": [
+              "user",
+              "bot"
+            ]
+          },
+          "controlEpoch": {
+            "type": "integer"
+          },
+          "state": {}
+        },
+        "required": [
+          "connected",
           "driver",
           "controlEpoch"
         ]
@@ -9236,11 +9274,11 @@
             }
           },
           "503": {
-            "description": "Service unavailable",
+            "description": "Sandbox control tunnel lost",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "$ref": "#/components/schemas/RescueSandboxLost"
                 }
               }
             }
@@ -9347,6 +9385,122 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RescueEpochConflict"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Sandbox control tunnel lost",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RescueSandboxLost"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rescue-tasks/{id}/live": {
+      "get": {
+        "operationId": "getRescueTaskLive",
+        "description": "Returns live control tunnel status and current snapshot for a rescued task.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RescueLiveTask"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid account session",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Resource is read-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }

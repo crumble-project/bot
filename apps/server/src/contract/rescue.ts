@@ -185,6 +185,21 @@ export const rescueEpochConflictResponse = z
   })
   .openapi("RescueEpochConflict");
 
+export const rescueSandboxLostResponse = z
+  .object({
+    error: z.literal("sandbox_lost"),
+  })
+  .openapi("RescueSandboxLost");
+
+export const rescueLiveTaskResponse = z
+  .object({
+    connected: z.boolean(),
+    driver: z.enum(RESCUE_DRIVERS),
+    controlEpoch: z.number().int(),
+    state: z.unknown().optional(),
+  })
+  .openapi("RescueLiveTask");
+
 export const rescueCompleteTaskInput = z
   .object({
     sessionId: z.string().trim().min(1).max(200).nullable().optional(),
@@ -238,3 +253,5 @@ export type RescueRestoredTask = z.infer<typeof rescueRestoredResponse>;
 export type RescueDelegated = z.infer<typeof rescueDelegateResponse>;
 
 export type RescueControlTaken = z.infer<typeof rescueTakeControlResponse>;
+
+export type RescueLiveTask = z.infer<typeof rescueLiveTaskResponse>;

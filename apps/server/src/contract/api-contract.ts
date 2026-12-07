@@ -80,7 +80,9 @@ import {
   rescueDelegateResponse,
   rescueEpochConflictResponse,
   rescueGliaTaskParams,
+  rescueLiveTaskResponse,
   rescueRestoredResponse,
+  rescueSandboxLostResponse,
   rescueScopedConnectionResponse,
   rescueTakeControlInput,
   rescueTakeControlResponse,
@@ -534,6 +536,7 @@ export const routes = {
     responses: {
       200: json(rescueDelegateResponse),
       409: json(rescueEpochConflictResponse, "Epoch conflict"),
+      503: json(rescueSandboxLostResponse, "Sandbox control tunnel lost"),
     },
   }),
   takeControlRescueTask: define({
@@ -545,6 +548,18 @@ export const routes = {
     responses: {
       200: json(rescueTakeControlResponse),
       409: json(rescueEpochConflictResponse, "Epoch conflict"),
+      503: json(rescueSandboxLostResponse, "Sandbox control tunnel lost"),
+    },
+  }),
+  getRescueTaskLive: define({
+    method: "get",
+    path: "/v1/rescue-tasks/{id}/live",
+    operationId: "getRescueTaskLive",
+    description:
+      "Returns live control tunnel status and current snapshot for a rescued task.",
+    request: { params: id },
+    responses: {
+      200: json(rescueLiveTaskResponse),
     },
   }),
   rescueConnectionInfo: defineRescue({

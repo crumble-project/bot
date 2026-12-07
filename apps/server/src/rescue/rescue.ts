@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { Context, Data, Effect, Layer, Semaphore } from "effect";
+import { Context, Effect, Layer, Semaphore } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import type {
   RescueArtifactSummary,
@@ -12,7 +12,7 @@ import type {
   RescueCreateTaskInput,
   RescueCreatedTask,
   RescueDelegated,
-  RescueDriver,
+  RescueLiveTask,
   RescueRestoredTask,
   RescueTask,
 } from "../contract/rescue";
@@ -23,19 +23,27 @@ import { required } from "../shared/required";
 import { nowIso } from "../shared/time";
 import { RescueBlobStore } from "./blob-store";
 import type { RescueBlobTooLarge } from "./blob-store";
+import {
+  isRescueEpochConflict,
+  isRescueSandboxLost,
+  RescueControlHub,
+  RescueEpochConflict,
+  RescueSandboxLost,
+} from "./control-hub";
 import { rescueArtifacts, rescueConnections, rescueTasks } from "./schema";
 
-export class RescueEpochConflict extends Data.TaggedError(
-  "RescueEpochConflict",
-)<{
-  driver: RescueDriver;
-  controlEpoch: number;
-}> {}
+export { RescueEpochConflict, RescueSandboxLost };
 
 export type RescuePrincipal =
   | { kind: "connection"; connectionId: string; issuedAt: string }
   | {
       kind: "upload";
+      taskId: string;
+      gliaTaskId: string;
+      connectionId: string | null;
+    }
+  | {
+      kind: "control";
       taskId: string;
       gliaTaskId: string;
       connectionId: string | null;
@@ -48,7 +56,7 @@ type ActiveConnection = {
   issuedAt: string;
 };
 
-type CachedUploadToken = {
+type CachedTaskToken = {
   taskId: string;
   gliaTaskId: string;
   connectionId: string | null;
@@ -154,12 +162,18 @@ export class Rescue extends Context.Service<
       input: { botId: string; expectedEpoch: number },
     ) => Effect.Effect<
       RescueDelegated,
-      InvalidInput | NotFound | RescueEpochConflict
+      InvalidInput | NotFound | RescueEpochConflict | RescueSandboxLost
     >;
     readonly takeControl: (
       taskId: string,
       input: { expectedEpoch: number },
-    ) => Effect.Effect<RescueControlTaken, NotFound | RescueEpochConflict>;
+    ) => Effect.Effect<
+      RescueControlTaken,
+      NotFound | RescueEpochConflict | RescueSandboxLost
+    >;
+    readonly getLiveTask: (
+      taskId: string,
+    ) => Effect.Effect<RescueLiveTask, NotFound>;
   }
 >()("crumble/rescue/Rescue") {
   static readonly layer = (accountId: string) =>
@@ -169,6 +183,7 @@ export class Rescue extends Context.Service<
         const db = yield* ProductDatabase;
         const blobs = yield* RescueBlobStore;
         const agents = yield* AgentRepository;
+        const controlHub = yield* RescueControlHub;
         const lock = yield* Semaphore.make(1);
 
         const [storedConnection] = yield* db
@@ -193,11 +208,12 @@ export class Rescue extends Context.Service<
             gliaTaskId: rescueTasks.gliaTaskId,
             connectionId: rescueTasks.connectionId,
             uploadTokenHash: rescueTasks.uploadTokenHash,
+            controlTokenHash: rescueTasks.controlTokenHash,
           })
           .from(rescueTasks)
           .pipe(Effect.orDie);
 
-        const uploadTokens = new Map<string, CachedUploadToken>(
+        const uploadTokens = new Map<string, CachedTaskToken>(
           storedTaskTokens.map((row) => [
             row.uploadTokenHash,
             {
@@ -205,6 +221,18 @@ export class Rescue extends Context.Service<
               gliaTaskId: row.gliaTaskId,
               connectionId: row.connectionId,
               hashBytes: Buffer.from(row.uploadTokenHash, "hex"),
+            },
+          ]),
+        );
+
+        const controlTokens = new Map<string, CachedTaskToken>(
+          storedTaskTokens.map((row) => [
+            row.controlTokenHash,
+            {
+              taskId: row.id,
+              gliaTaskId: row.gliaTaskId,
+              connectionId: row.connectionId,
+              hashBytes: Buffer.from(row.controlTokenHash, "hex"),
             },
           ]),
         );
@@ -225,21 +253,45 @@ export class Rescue extends Context.Service<
             };
           }
 
-          const candidate = uploadTokens.get(hex);
-          const uploadTarget = candidate ? candidate.hashBytes : ZERO_DIGEST;
+          const uploadCandidate = uploadTokens.get(hex);
+          const uploadTarget = uploadCandidate
+            ? uploadCandidate.hashBytes
+            : ZERO_DIGEST;
           const uploadMatched =
-            timingSafeEqual(digest, uploadTarget) && candidate !== undefined;
+            timingSafeEqual(digest, uploadTarget) &&
+            uploadCandidate !== undefined;
 
           if (
             uploadMatched &&
             current !== null &&
-            candidate.connectionId === current.id
+            uploadCandidate.connectionId === current.id
           ) {
             return {
               kind: "upload",
-              taskId: candidate.taskId,
-              gliaTaskId: candidate.gliaTaskId,
-              connectionId: candidate.connectionId,
+              taskId: uploadCandidate.taskId,
+              gliaTaskId: uploadCandidate.gliaTaskId,
+              connectionId: uploadCandidate.connectionId,
+            };
+          }
+
+          const controlCandidate = controlTokens.get(hex);
+          const controlTarget = controlCandidate
+            ? controlCandidate.hashBytes
+            : ZERO_DIGEST;
+          const controlMatched =
+            timingSafeEqual(digest, controlTarget) &&
+            controlCandidate !== undefined;
+
+          if (
+            controlMatched &&
+            current !== null &&
+            controlCandidate.connectionId === current.id
+          ) {
+            return {
+              kind: "control",
+              taskId: controlCandidate.taskId,
+              gliaTaskId: controlCandidate.gliaTaskId,
+              connectionId: controlCandidate.connectionId,
             };
           }
 
@@ -256,6 +308,10 @@ export class Rescue extends Context.Service<
 
           if (principal.kind === "connection") {
             return principal.connectionId === activeConnection.id;
+          }
+
+          if (principal.kind === "control") {
+            return false;
           }
 
           if (requiredScope === "connection") {
@@ -290,12 +346,18 @@ export class Rescue extends Context.Service<
               });
             }).pipe(atomic(db), Effect.orDie);
 
+            const previousId = activeConnection?.id;
+
             activeConnection = {
               id: connectionId,
               hashHex: tokenHash,
               hashBytes: Buffer.from(tokenHash, "hex"),
               issuedAt: now,
             };
+
+            if (previousId) {
+              controlHub.closeForConnection(previousId);
+            }
 
             return { token, connectionId, issuedAt: now };
           }),
@@ -327,7 +389,13 @@ export class Rescue extends Context.Service<
               .where(eq(rescueConnections.status, "active"))
               .pipe(Effect.orDie);
 
+            const previousId = activeConnection?.id;
+
             activeConnection = null;
+
+            if (previousId) {
+              controlHub.closeForConnection(previousId);
+            }
           }),
         );
 
@@ -424,6 +492,13 @@ export class Rescue extends Context.Service<
                 gliaTaskId: input.gliaTaskId,
                 connectionId,
                 hashBytes: Buffer.from(uploadTokenHash, "hex"),
+              });
+
+              controlTokens.set(controlTokenHash, {
+                taskId: id,
+                gliaTaskId: input.gliaTaskId,
+                connectionId,
+                hashBytes: Buffer.from(controlTokenHash, "hex"),
               });
 
               const created: RescueCreatedTask = {
@@ -726,6 +801,23 @@ export class Rescue extends Context.Service<
           );
         });
 
+        const forwardTakeControl = (
+          gliaTaskId: string,
+          driver: "user" | "bot",
+          expectedEpoch: number,
+        ) =>
+          Effect.tryPromise({
+            try: () =>
+              controlHub.takeControl(gliaTaskId, driver, expectedEpoch),
+            catch: (error): RescueEpochConflict | RescueSandboxLost => {
+              if (isRescueEpochConflict(error) || isRescueSandboxLost(error)) {
+                return error;
+              }
+
+              return new RescueSandboxLost({ message: "sandbox_lost" });
+            },
+          });
+
         const delegate = Effect.fn("Rescue.delegate")(function* (
           taskId: string,
           input: { botId: string; expectedEpoch: number },
@@ -738,6 +830,63 @@ export class Rescue extends Context.Service<
 
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
+              const [existing] = yield* db
+                .select({
+                  id: rescueTasks.id,
+                  gliaTaskId: rescueTasks.gliaTaskId,
+                  driver: rescueTasks.driver,
+                  controlEpoch: rescueTasks.controlEpoch,
+                })
+                .from(rescueTasks)
+                .where(eq(rescueTasks.id, taskId))
+                .pipe(Effect.orDie);
+
+              if (!existing) {
+                return yield* new NotFound({
+                  message: "Rescue task not found",
+                });
+              }
+
+              if (controlHub.isConnected(existing.gliaTaskId)) {
+                const live = yield* forwardTakeControl(
+                  existing.gliaTaskId,
+                  "bot",
+                  input.expectedEpoch,
+                );
+
+                const now = yield* nowIso;
+
+                const [synced] = yield* db
+                  .update(rescueTasks)
+                  .set({
+                    driver: "bot",
+                    botId: input.botId,
+                    controlEpoch: live.epoch,
+                    updatedAt: now,
+                  })
+                  .where(eq(rescueTasks.id, taskId))
+                  .returning({
+                    id: rescueTasks.id,
+                    botId: rescueTasks.botId,
+                    controlEpoch: rescueTasks.controlEpoch,
+                  })
+                  .pipe(Effect.orDie);
+
+                const syncedRow = required(
+                  synced,
+                  "Rescue task was not updated",
+                );
+
+                const delegated: RescueDelegated = {
+                  id: syncedRow.id,
+                  driver: "bot",
+                  botId: required(syncedRow.botId, "botId was not set"),
+                  controlEpoch: syncedRow.controlEpoch,
+                };
+
+                return delegated;
+              }
+
               const now = yield* nowIso;
 
               const [updated] = yield* db
@@ -772,21 +921,6 @@ export class Rescue extends Context.Service<
                 return delegated;
               }
 
-              const [existing] = yield* db
-                .select({
-                  driver: rescueTasks.driver,
-                  controlEpoch: rescueTasks.controlEpoch,
-                })
-                .from(rescueTasks)
-                .where(eq(rescueTasks.id, taskId))
-                .pipe(Effect.orDie);
-
-              if (!existing) {
-                return yield* new NotFound({
-                  message: "Rescue task not found",
-                });
-              }
-
               return yield* new RescueEpochConflict({
                 driver: existing.driver,
                 controlEpoch: existing.controlEpoch,
@@ -801,6 +935,61 @@ export class Rescue extends Context.Service<
         ) {
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
+              const [existing] = yield* db
+                .select({
+                  id: rescueTasks.id,
+                  gliaTaskId: rescueTasks.gliaTaskId,
+                  driver: rescueTasks.driver,
+                  controlEpoch: rescueTasks.controlEpoch,
+                })
+                .from(rescueTasks)
+                .where(eq(rescueTasks.id, taskId))
+                .pipe(Effect.orDie);
+
+              if (!existing) {
+                return yield* new NotFound({
+                  message: "Rescue task not found",
+                });
+              }
+
+              if (controlHub.isConnected(existing.gliaTaskId)) {
+                const live = yield* forwardTakeControl(
+                  existing.gliaTaskId,
+                  "user",
+                  input.expectedEpoch,
+                );
+
+                const now = yield* nowIso;
+
+                const [synced] = yield* db
+                  .update(rescueTasks)
+                  .set({
+                    driver: "user",
+                    botId: null,
+                    controlEpoch: live.epoch,
+                    updatedAt: now,
+                  })
+                  .where(eq(rescueTasks.id, taskId))
+                  .returning({
+                    id: rescueTasks.id,
+                    controlEpoch: rescueTasks.controlEpoch,
+                  })
+                  .pipe(Effect.orDie);
+
+                const syncedRow = required(
+                  synced,
+                  "Rescue task was not updated",
+                );
+
+                const taken: RescueControlTaken = {
+                  id: syncedRow.id,
+                  driver: "user",
+                  controlEpoch: syncedRow.controlEpoch,
+                };
+
+                return taken;
+              }
+
               const now = yield* nowIso;
 
               const [updated] = yield* db
@@ -833,27 +1022,82 @@ export class Rescue extends Context.Service<
                 return taken;
               }
 
-              const [existing] = yield* db
-                .select({
-                  driver: rescueTasks.driver,
-                  controlEpoch: rescueTasks.controlEpoch,
-                })
-                .from(rescueTasks)
-                .where(eq(rescueTasks.id, taskId))
-                .pipe(Effect.orDie);
-
-              if (!existing) {
-                return yield* new NotFound({
-                  message: "Rescue task not found",
-                });
-              }
-
               return yield* new RescueEpochConflict({
                 driver: existing.driver,
                 controlEpoch: existing.controlEpoch,
               });
             }),
           );
+        });
+
+        const getLiveTask = Effect.fn("Rescue.getLiveTask")(function* (
+          taskId: string,
+        ) {
+          const [task] = yield* db
+            .select({
+              gliaTaskId: rescueTasks.gliaTaskId,
+              driver: rescueTasks.driver,
+              controlEpoch: rescueTasks.controlEpoch,
+            })
+            .from(rescueTasks)
+            .where(eq(rescueTasks.id, taskId))
+            .pipe(Effect.orDie);
+
+          if (!task) {
+            return yield* new NotFound({ message: "Rescue task not found" });
+          }
+
+          if (!controlHub.isConnected(task.gliaTaskId)) {
+            const offline: RescueLiveTask = {
+              connected: false,
+              driver: task.driver,
+              controlEpoch: task.controlEpoch,
+            };
+
+            return offline;
+          }
+
+          const snapshot = yield* Effect.tryPromise({
+            try: async () => {
+              const handle = await controlHub.attachWatch(
+                task.gliaTaskId,
+                () => {},
+              );
+
+              try {
+                return {
+                  driver: handle.driver,
+                  epoch: handle.epoch,
+                  state: handle.state,
+                };
+              } finally {
+                handle.unsubscribe();
+              }
+            },
+            catch: () => null,
+          }).pipe(Effect.catch(() => Effect.succeed(null)));
+
+          if (!snapshot) {
+            const offline: RescueLiveTask = {
+              connected: false,
+              driver: task.driver,
+              controlEpoch: task.controlEpoch,
+            };
+
+            return offline;
+          }
+
+          const live: RescueLiveTask = {
+            connected: true,
+            driver: snapshot.driver,
+            controlEpoch: snapshot.epoch,
+          };
+
+          if (snapshot.state !== undefined) {
+            live.state = snapshot.state;
+          }
+
+          return live;
         });
 
         return Rescue.of({
@@ -870,6 +1114,7 @@ export class Rescue extends Context.Service<
           markRestored,
           delegate,
           takeControl,
+          getLiveTask,
         });
       }),
     );
