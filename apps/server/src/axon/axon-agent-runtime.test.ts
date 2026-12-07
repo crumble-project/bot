@@ -1,0 +1,484 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+} from "bun:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { Type } from "@earendil-works/pi-ai";
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import type { ConversationId, EntryId } from "@earendil-works/pi-durable";
+import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { Effect } from "effect";
+import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import { resolveRuntimeMode } from "../bots/runtime";
+import { agentInput } from "../contract/agents";
+import type { Agent } from "../contract/agents";
+import { defaultAvatarDefinition } from "../contract/avatar";
+import { BOT_TOOL } from "../contract/tools";
+import { formatEntryId } from "../shared/entry-ids";
+import { AxonAgentRuntime } from "./axon-agent-runtime";
+
+import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+
+const canRunAxon = canRunRealAxonTests();
+
+let binaryDir = "";
+let axonBin = "";
+const tempDirs: Array<string> = [];
+const openRuntimes: Array<AxonAgentRuntime> = [];
+
+function makeTempDir(prefix: string): string {
+  const dir = mkdtempSync(path.join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+function sha256File(filePath: string): string {
+  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
+}
+
+function makeAgent(overrides: Partial<Agent> = {}): Agent {
+  return {
+    ...agentInput.omit({ desktopModel: true }).parse({ name: "AxonBot" }),
+    avatar: defaultAvatarDefinition("axonbot"),
+    memory: "",
+    id: crypto.randomUUID(),
+    provider: "soma" as never,
+    model: "test/model",
+    createdAt: "",
+    updatedAt: "",
+    ...overrides,
+  };
+}
+
+function trackRuntime(runtime: AxonAgentRuntime): AxonAgentRuntime {
+  openRuntimes.push(runtime);
+  return runtime;
+}
+
+beforeAll(() => {
+  if (!canRunAxon) {
+    return;
+  }
+  const resolved = resolveRealAxonBin("axon-runtime-cutover-bin-");
+  axonBin = resolved.axonBin;
+  binaryDir = resolved.tempDir ?? "";
+});
+
+afterEach(async () => {
+  while (openRuntimes.length > 0) {
+    const runtime = openRuntimes.pop();
+    if (runtime) {
+      await runtime.close().catch(() => {});
+    }
+  }
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+afterAll(() => {
+  if (binaryDir) {
+    rmSync(binaryDir, { recursive: true, force: true });
+  }
+});
+
+describe("resolveRuntimeMode", () => {
+  test("defaults to pi when neither CRUMBLE_RUNTIME nor CRUMBLE_AXON_BIN is set", () => {
+    expect(resolveRuntimeMode({})).toBe("pi");
+    expect(resolveRuntimeMode({ CRUMBLE_AXON_BIN: "   " })).toBe("pi");
+  });
+
+  test("switches all bots to axon when CRUMBLE_AXON_BIN is set", () => {
+    expect(
+      resolveRuntimeMode({ CRUMBLE_AXON_BIN: "/usr/local/bin/axon" }),
+    ).toBe("axon");
+    expect(resolveRuntimeMode({ CRUMBLE_RUNTIME: "axon" })).toBe("axon");
+    expect(resolveRuntimeMode({ CRUMBLE_RUNTIME: "AXON" })).toBe("axon");
+  });
+
+  test("rolls back immediately to pi when CRUMBLE_RUNTIME=pi even if CRUMBLE_AXON_BIN is set", () => {
+    expect(
+      resolveRuntimeMode({
+        CRUMBLE_AXON_BIN: "/usr/local/bin/axon",
+        CRUMBLE_RUNTIME: "pi",
+      }),
+    ).toBe("pi");
+    expect(
+      resolveRuntimeMode({
+        CRUMBLE_AXON_BIN: "/usr/local/bin/axon",
+        CRUMBLE_RUNTIME: "PI",
+      }),
+    ).toBe("pi");
+  });
+});
+
+describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
+  test("runs openChat -> submit -> wait -> snapshot -> history -> response -> close lifecycle", async () => {
+    const dataDir = makeTempDir("crumble-axon-lifecycle-");
+    const workDir = makeTempDir("crumble-axon-cwd-");
+    const agent = makeAgent();
+    const otherAgent = makeAgent();
+
+    const runtime = trackRuntime(
+      new AxonAgentRuntime(dataDir, runtimeCallbacks(), {
+        axonBin,
+        cwd: workDir,
+        backend: {
+          kind: "scripted",
+          replies: [
+            {
+              blocks: [{ type: "text", text: "Hello from Axon runtime" }],
+              usage: { input: 12, output: 6, cost: 0.001 },
+            },
+          ],
+        },
+      }),
+    );
+
+    const conversationId = await runtime.openChat(agent);
+    expect(conversationId).toBe(formatEntryId(agent.id, 1));
+    expect(runtime.activeSessionCount()).toBe(1);
+    expect(existsSync(path.join(dataDir, "axon", conversationId))).toBe(true);
+
+    const submissionId = await runtime.submit(
+      agent,
+      conversationId,
+      "Ping Axon",
+      "req-1",
+    );
+    const settled = await runtime.wait(submissionId, agent);
+    expect(settled.status).toBe("done");
+
+    const replies = await runtime.response(agent, conversationId, submissionId);
+    expect(replies).toContain("Hello from Axon runtime");
+
+    const snapshot = await runtime.snapshot(agent, conversationId);
+    expect(snapshot.conversationId).toBe(conversationId);
+    expect(snapshot.status).toBe("idle");
+    expect(
+      snapshot.messages.some(
+        (m) => m.role === "user" && m.content.includes("Ping Axon"),
+      ),
+    ).toBe(true);
+    expect(
+      snapshot.messages.some(
+        (m) =>
+          m.role === "assistant" &&
+          m.content.includes("Hello from Axon runtime"),
+      ),
+    ).toBe(true);
+
+    const history = await runtime.history(agent);
+    expect(history.messages.length).toBeGreaterThanOrEqual(2);
+    expect(history.oldestEntryId).not.toBeNull();
+
+    await expect(runtime.snapshot(otherAgent, conversationId)).rejects.toThrow(
+      "Conversation belongs to a different agent",
+    );
+
+    await runtime.close();
+    expect(runtime.activeSessionCount()).toBe(0);
+  });
+
+  test("abort stops an in-flight turn and prevents auto-continue on resume", async () => {
+    const dataDir = makeTempDir("crumble-axon-abort-");
+    const workDir = makeTempDir("crumble-axon-abort-cwd-");
+    const agent = makeAgent();
+
+    const toolStarted = Promise.withResolvers<void>();
+    const toolAborted = Promise.withResolvers<void>();
+
+    const slowTool = defineTool({
+      name: "hold_turn",
+      description: "Wait until aborted",
+      parameters: Type.Object({}),
+      execute: async (_args, _api, ctx) => {
+        toolStarted.resolve();
+        await new Promise<void>((resolve) => {
+          const signal = ctx.abortSignal;
+          if (!signal || signal.aborted) {
+            toolAborted.resolve();
+            resolve();
+            return;
+          }
+          signal.addEventListener(
+            "abort",
+            () => {
+              toolAborted.resolve();
+              resolve();
+            },
+            { once: true },
+          );
+        });
+        return { output: [{ type: "text", text: "cancelled" }] };
+      },
+    });
+
+    const callbacks = runtimeCallbacks({
+      extensions: () => [defineExtension({ name: "hold", tools: [slowTool] })],
+    });
+
+    const runtime1 = trackRuntime(
+      new AxonAgentRuntime(dataDir, callbacks, {
+        axonBin,
+        cwd: workDir,
+        backend: {
+          kind: "scripted",
+          replies: [
+            {
+              blocks: [
+                {
+                  type: "tool_call",
+                  call_id: "call-hold-1",
+                  name: "hold_turn",
+                  args: {},
+                },
+              ],
+            },
+            {
+              blocks: [{ type: "text", text: "should not reach after abort" }],
+            },
+          ],
+        },
+      }),
+    );
+
+    const conversationId = await runtime1.openChat(agent);
+    const sub1 = await runtime1.submit(
+      agent,
+      conversationId,
+      "Start slow tool",
+      "req-abort-1",
+    );
+
+    await toolStarted.promise;
+    await runtime1.abort(agent, conversationId);
+    await toolAborted.promise;
+
+    const settled1 = await runtime1.wait(sub1, agent);
+    expect(settled1.status).toBe("unanswered");
+    if (settled1.status === "unanswered") {
+      expect(settled1.reason).toBe("aborted");
+    }
+
+    await runtime1.close();
+    expect(runtime1.activeSessionCount()).toBe(0);
+
+    const runtime2 = trackRuntime(
+      new AxonAgentRuntime(dataDir, runtimeCallbacks(), {
+        axonBin,
+        cwd: workDir,
+        backend: {
+          kind: "scripted",
+          replies: [
+            {
+              blocks: [{ type: "text", text: "Fresh turn after abort" }],
+            },
+          ],
+        },
+      }),
+    );
+
+    await runtime2.openChat(agent);
+    const snapAfterReopen = await runtime2.snapshot(agent, conversationId);
+    expect(snapAfterReopen.status).toBe("idle");
+
+    const sub2 = await runtime2.submit(
+      agent,
+      conversationId,
+      "Continue explicitly",
+      "req-abort-2",
+    );
+    const settled2 = await runtime2.wait(sub2, agent);
+    expect(settled2.status).toBe("done");
+    expect(await runtime2.response(agent, conversationId, sub2)).toContain(
+      "Fresh turn after abort",
+    );
+
+    await runtime2.deleteAgent(agent.id);
+    expect(runtime2.activeSessionCount()).toBe(0);
+    expect(existsSync(path.join(dataDir, "axon", conversationId))).toBe(false);
+  });
+
+  test("coding bot wires guest bridge and invokes workspace keepAwake and sync hooks", async () => {
+    const dataDir = makeTempDir("crumble-axon-coding-");
+    const workDir = makeTempDir("crumble-axon-coding-cwd-");
+    const agent = makeAgent({ tools: [BOT_TOOL.memory, BOT_TOOL.coding] });
+
+    let keepAwakeCalls = 0;
+    let releaseCalls = 0;
+    let syncCalls = 0;
+
+    const runtime = trackRuntime(
+      new AxonAgentRuntime(dataDir, runtimeCallbacks(), {
+        axonBin,
+        cwd: workDir,
+        guest: {
+          axonBin,
+          cwd: workDir,
+        },
+        workspaces: {
+          keepAwake: () => {
+            keepAwakeCalls += 1;
+            return () => {
+              releaseCalls += 1;
+            };
+          },
+          sync: () =>
+            Effect.sync(() => {
+              syncCalls += 1;
+            }),
+        },
+        backend: {
+          kind: "scripted",
+          replies: [
+            {
+              blocks: [
+                {
+                  type: "tool_call",
+                  call_id: "call-write-1",
+                  name: "write",
+                  args: {
+                    path: "hello.txt",
+                    content: "written via guest bridge\n",
+                  },
+                },
+              ],
+            },
+            {
+              blocks: [{ type: "text", text: "Wrote hello.txt" }],
+            },
+          ],
+        },
+      }),
+    );
+
+    const conversationId = await runtime.openChat(agent);
+    const sub = await runtime.submit(
+      agent,
+      conversationId,
+      "Write hello.txt",
+      "req-coding-1",
+    );
+    const settled = await runtime.wait(sub, agent);
+    expect(settled.status).toBe("done");
+    expect(readFileSync(path.join(workDir, "hello.txt"), "utf8")).toBe(
+      "written via guest bridge\n",
+    );
+
+    await runtime.close();
+    expect(keepAwakeCalls).toBeGreaterThanOrEqual(1);
+    expect(releaseCalls).toBe(keepAwakeCalls);
+    expect(syncCalls).toBeGreaterThanOrEqual(1);
+  });
+
+  test("falls back read-only to legacy <agentId>.sqlite without mutating its checksum", async () => {
+    const dataDir = makeTempDir("crumble-axon-legacy-");
+    const agent = makeAgent();
+    const sqlitePath = path.join(dataDir, `${agent.id}.sqlite`);
+
+    const storage = await openNodeSqliteStorage(sqlitePath);
+    let firstEntryId: EntryId;
+    try {
+      const rootConvId = await storage.mintId<ConversationId>();
+      const e1 = await storage.mintId<EntryId>();
+      const e2 = await storage.mintId<EntryId>();
+      firstEntryId = e1;
+
+      await storage.commit(
+        [
+          { type: "conversation", value: { id: rootConvId } },
+          {
+            type: "entry",
+            value: {
+              id: e1,
+              conversationId: rootConvId,
+              kind: "crumble.message",
+              data: { text: "Legacy user message", requestId: "legacy-req-1" },
+              model: [
+                {
+                  role: "user",
+                  content: "Legacy user message",
+                  timestamp: 1_700_000_000_000,
+                },
+              ],
+            },
+          },
+          {
+            type: "entry",
+            value: {
+              id: e2,
+              conversationId: rootConvId,
+              kind: "pi.assistant",
+              model: [
+                {
+                  role: "assistant",
+                  content: [{ type: "text", text: "Legacy assistant reply" }],
+                  api: "soma",
+                  provider: "soma",
+                  model: "test/model",
+                  usage: {
+                    input: 1,
+                    output: 1,
+                    cacheRead: 0,
+                    cacheWrite: 0,
+                    totalTokens: 2,
+                    cost: {
+                      input: 0,
+                      output: 0,
+                      cacheRead: 0,
+                      cacheWrite: 0,
+                      total: 0,
+                    },
+                  },
+                  stopReason: "stop",
+                  timestamp: 1_700_000_001_000,
+                },
+              ],
+            },
+          },
+        ],
+        BACKGROUND_CONTEXT,
+      );
+    } finally {
+      await storage.close(BACKGROUND_CONTEXT);
+    }
+
+    const beforeHash = sha256File(sqlitePath);
+
+    const runtime = trackRuntime(
+      new AxonAgentRuntime(dataDir, runtimeCallbacks(), {
+        axonBin,
+        backend: {
+          kind: "scripted",
+          replies: [{ blocks: [{ type: "text", text: "unused" }] }],
+        },
+      }),
+    );
+
+    const history = await runtime.history(agent);
+    expect(history.messages).toHaveLength(2);
+    expect(history.messages[0]?.role).toBe("user");
+    expect(history.messages[0]?.content).toBe("Legacy user message");
+    expect(history.messages[1]?.role).toBe("assistant");
+    expect(history.messages[1]?.content).toBe("Legacy assistant reply");
+    expect(history.oldestEntryId).toBe(
+      formatEntryId(agent.id, Number(firstEntryId)),
+    );
+    expect(runtime.activeSessionCount()).toBe(0);
+
+    const afterHash = sha256File(sqlitePath);
+    expect(afterHash).toBe(beforeHash);
+  });
+});

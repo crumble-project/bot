@@ -29,6 +29,11 @@ import { DefaultSkills } from "../../src/skills/default-skills";
 import type { DefaultSkill } from "../../src/skills/default-skills";
 import { OwnerSkills } from "../../src/skills/owner-skills";
 import { VoiceGateway } from "../../src/voice-gateway/voice-gateway";
+import { Rescue } from "../../src/rescue/rescue";
+import {
+  createRescueControlHub,
+  RescueControlHub,
+} from "../../src/rescue/control-hub";
 import { CallRequests } from "../../src/voice-gateway/call-requests";
 import { BotWorkspaces } from "../../src/workspaces/workspace";
 import type { Workspaces } from "../../src/workspaces/workspace";
@@ -44,6 +49,8 @@ export type TestServices = {
   providerAuth?: ProviderSignInsAccess;
   viewerTickets?: ViewerTickets;
   voiceGateway?: VoiceGateway["Service"];
+  rescue?: Rescue["Service"];
+  rescueControlHub?: RescueControlHub["Service"];
   callRequests?: CallRequests["Service"];
 };
 
@@ -102,6 +109,19 @@ export const testVoiceGateway = (core: Runner<CoreServices>) =>
     ).pipe(Effect.map(Context.get(VoiceGateway))),
   );
 
+export const testRescue = (
+  core: Runner<CoreServices>,
+  controlHub: RescueControlHub["Service"] = createRescueControlHub(),
+) =>
+  core.runSync(
+    Layer.buildWithScope(
+      Rescue.layer("test-account").pipe(
+        Layer.provide(Layer.succeed(RescueControlHub, controlHub)),
+      ),
+      Scope.makeUnsafe(),
+    ).pipe(Effect.map(Context.get(Rescue))),
+  );
+
 function testServices(
   bots: TestBots,
   services: TestServices,
@@ -113,6 +133,8 @@ function testServices(
     standaloneScheduler(bots.core, (a, p, r, s) => bots.dispatch(a, p, r, s));
 
   const core = bots.core.runSync(Effect.context<CoreServices>());
+  const rescueControlHub =
+    services.rescueControlHub ?? createRescueControlHub();
 
   const context = core.pipe(
     Context.add(Library, services.library ?? Context.get(core, Library)),
@@ -153,6 +175,11 @@ function testServices(
       VoiceGateway,
       services.voiceGateway ?? testVoiceGateway(bots.core),
     ),
+    Context.add(
+      Rescue,
+      services.rescue ?? testRescue(bots.core, rescueControlHub),
+    ),
+    Context.add(RescueControlHub, rescueControlHub),
   );
 
   return Context.add(

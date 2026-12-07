@@ -182,4 +182,32 @@ describe("exported response and parameter schemas", () => {
       ),
     ).toEqual([]);
   });
+
+  test("rescue routes take only a rescue token, and no other route does", () => {
+    const security: [string, unknown][] = [];
+
+    for (const [route, path] of Object.entries(openAPIDocument().paths ?? {}))
+      for (const method of ["get", "put", "post", "patch", "delete"] as const) {
+        const operation = path?.[method];
+
+        if (operation) security.push([route, operation.security]);
+      }
+
+    const rescue = security.filter(([route]) =>
+      route.startsWith("/v1/rescue/"),
+    );
+    const tokenOnly = [{ RescueToken: [] }];
+
+    expect(rescue.length).toBeGreaterThan(0);
+    expect(
+      rescue.filter(([, value]) => !Bun.deepEquals(value, tokenOnly)),
+    ).toEqual([]);
+    expect(
+      security.filter(
+        ([route, value]) =>
+          !route.startsWith("/v1/rescue/") &&
+          JSON.stringify(value).includes("RescueToken"),
+      ),
+    ).toEqual([]);
+  });
 });

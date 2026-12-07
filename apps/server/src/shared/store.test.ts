@@ -51,7 +51,10 @@ describe("Store", () => {
     const db = new Database(join(dir, "store.sqlite"));
 
     db.run(
-      `DROP TABLE deleted_library_files;
+      `DROP TABLE rescue_artifacts;
+      DROP TABLE rescue_tasks;
+      DROP TABLE rescue_connections;
+      DROP TABLE deleted_library_files;
       DROP TABLE library_files;
       DROP TABLE call_requests;
       DROP TABLE relayed_job_questions;
@@ -216,7 +219,10 @@ describe("Store", () => {
 
     const db = new Database(join(dir, "store.sqlite"));
 
-    db.run(`DROP TABLE deleted_library_files;
+    db.run(`DROP TABLE rescue_artifacts;
+      DROP TABLE rescue_tasks;
+      DROP TABLE rescue_connections;
+      DROP TABLE deleted_library_files;
       DROP TABLE library_files;
       DROP TABLE call_requests;
       DROP TABLE relayed_job_questions;

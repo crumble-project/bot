@@ -50,6 +50,9 @@ import type { EventSources } from "../event-sources/event-sources";
 import { registerEventSourceRoutes } from "../event-sources/event-sources-api";
 import { registerVoiceGatewayRoutes } from "../voice-gateway/voice-gateway-api";
 import { VoiceGateway } from "../voice-gateway/voice-gateway";
+import { registerRescueRoutes } from "../rescue/rescue-api";
+import { Rescue } from "../rescue/rescue";
+import { RescueControlHub } from "../rescue/control-hub";
 import { registerCallRequestRoutes } from "../voice-gateway/call-requests-api";
 import type { CallRequests } from "../voice-gateway/call-requests";
 import { handleApiError } from "./api-errors";
@@ -73,7 +76,9 @@ export type ApiServices =
   | ChatAttention
   | Scheduler
   | ScriptRuns
-  | VoiceGateway;
+  | VoiceGateway
+  | Rescue
+  | RescueControlHub;
 
 export type ApiBots = BotsAccess & {
   core: Runner<ApiServices>;
@@ -117,6 +122,8 @@ function apiContext(
     desktopControl: desktopControlAccess(core),
     viewerTickets: options.viewerTickets,
     voiceGateway: Context.get(services, VoiceGateway),
+    rescue: Context.get(services, Rescue),
+    rescueControlHub: Context.get(services, RescueControlHub),
     serverId: Context.get(services, Push).serverId,
   };
 }
@@ -146,6 +153,7 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerGatewayRoutes,
   registerEventSourceRoutes,
   registerVoiceGatewayRoutes,
+  registerRescueRoutes,
   registerAgentRoutes,
   registerChatRoutes,
   registerBotActivityRoutes,

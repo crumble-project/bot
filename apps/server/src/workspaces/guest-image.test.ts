@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
@@ -14,6 +15,7 @@ import {
   FILES_PROGRAM,
   GH,
   GIT_TEMPLATE_DIR,
+  GUEST_AXON,
   GUEST_FILES,
   TERMINAL_PROGRAM,
   UV_VERSION,
@@ -21,6 +23,7 @@ import {
   WORKSPACE_PATH,
   envWords,
 } from "../../workspace-image/guest";
+import { axonGuestPath } from "./machine-workspaces";
 import { BASE_RECIPE, DESKTOP_RECIPE } from "./railway/railway-workspaces";
 
 const dockerfile = readFileSync(
@@ -148,5 +151,28 @@ describe("Railway's recipes match the guest manifest", () => {
     expect(steps).toContain(`/usr/local/bin/gh`);
     expect(steps).toContain(GH.sha256.amd64);
     expect(steps).toContain(`${GIT_TEMPLATE_DIR}/hooks/prepare-commit-msg`);
+  });
+});
+
+describe("axon guest binary configuration", () => {
+  test("GUEST_AXON points to /usr/local/bin/axon and axonGuestPath validates CRUMBLE_AXON_GUEST_BIN", () => {
+    expect(GUEST_AXON).toBe("/usr/local/bin/axon");
+    expect(axonGuestPath({})).toBeUndefined();
+    expect(
+      axonGuestPath({ CRUMBLE_AXON_GUEST_BIN: "/nonexistent/axon-guest" }),
+    ).toBeUndefined();
+
+    const dir = mkdtempSync(path.join(tmpdir(), "crumble-axon-guest-"));
+
+    try {
+      expect(axonGuestPath({ CRUMBLE_AXON_GUEST_BIN: dir })).toBeUndefined();
+
+      const binPath = path.join(dir, "axon");
+      writeFileSync(binPath, "#!/bin/sh\nexit 0\n");
+
+      expect(axonGuestPath({ CRUMBLE_AXON_GUEST_BIN: binPath })).toBe(binPath);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

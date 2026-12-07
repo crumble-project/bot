@@ -17,12 +17,14 @@ import type {
 import { z } from "zod";
 import {
   DESKTOP_START,
+  GUEST_AXON,
   GUEST_DAEMON,
   WORKSPACE_PATH,
 } from "../../workspace-image/guest";
 import {
   MachineWorkspaces,
   NO_GUEST,
+  axonGuestPath,
   bootStep,
   daemonPath,
   machineName,
@@ -153,13 +155,26 @@ class MicrosandboxMachines implements WorkspaceMachines {
   private ops(sandbox: Sandbox): GuestOps {
     return {
       writeStep: "Installing the pi-env daemon",
-      files: async () => [
-        {
-          path: GUEST_DAEMON,
-          content: await readFile(this.daemon),
-          mode: 0o755,
-        },
-      ],
+      files: async () => {
+        const files: Array<GuestFile> = [
+          {
+            path: GUEST_DAEMON,
+            content: await readFile(this.daemon),
+            mode: 0o755,
+          },
+        ];
+        const axon = axonGuestPath();
+
+        if (axon) {
+          files.push({
+            path: GUEST_AXON,
+            content: await readFile(axon),
+            mode: 0o755,
+          });
+        }
+
+        return files;
+      },
       write: (files) => writeFiles(sandbox, files),
       run: (command) => run(sandbox, command),
       startDesktop: (...args) => startDesktop(sandbox, args),

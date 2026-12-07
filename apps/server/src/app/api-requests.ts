@@ -14,6 +14,7 @@ import type { Runner } from "../shared/runner";
 import { MAX_MESSAGE_BODY } from "../shared/attachment-rules";
 import { MAX_FILE_BYTES } from "../files/library";
 import { fileName, fileTooLarge } from "../files/files-api";
+import { RESCUE_PREFIX } from "../rescue/rescue-api";
 import { isZodSchema } from "../shared/zod-guards";
 
 const requiredBody = (definition: RouteConfig) => {
@@ -141,6 +142,10 @@ export const limitBodies = <E extends Env>(app: OpenAPIHono<E>) => {
   const defaultBodyLimit = bodyLimit({ maxSize: 1024 * 1024 });
 
   app.use("*", (c: Context<E, "*", object>, next) => {
+    if (c.req.path.startsWith(RESCUE_PREFIX)) {
+      return next();
+    }
+
     if (
       c.req.method === "POST" &&
       uploadPaths.some((path) => path.test(c.req.path))

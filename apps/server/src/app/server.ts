@@ -42,6 +42,11 @@ import {
   VOICE_GATEWAY_TOKEN_HEADER,
   voiceGatewayRefusal,
 } from "../voice-gateway/voice-gateway-api";
+import {
+  RESCUE_PREFIX,
+  RESCUE_TOKEN_HEADER,
+  rescueRefusal,
+} from "../rescue/rescue-api";
 import { logError, logInfo } from "../shared/process-log";
 
 const TENANT_PREFIXES = ["/v1/", `${VIEWER_PREFIX}/`, "/api/auth/"];
@@ -362,7 +367,7 @@ async function accountResponse(
   return response;
 }
 
-type VoiceGatewayHost = {
+type ScopedTokenHost = {
   closed: boolean;
   hasUser: (userId: string) => boolean;
   forward: (userId: string) => Promise<Response | undefined>;
@@ -370,9 +375,11 @@ type VoiceGatewayHost = {
 
 const BEARER = /^Bearer\s+(\S+)$/iu;
 
-export async function voiceGatewayResponse(
+async function scopedTokenResponse(
   request: Request,
-  host: VoiceGatewayHost,
+  host: ScopedTokenHost,
+  header: string,
+  refusal: () => Response,
 ) {
   if (host.closed) {
     const response = closing();
@@ -386,10 +393,10 @@ export async function voiceGatewayResponse(
   const account = token && credentialAccount(token);
 
   if (!token || !account || !host.hasUser(account)) {
-    return voiceGatewayRefusal();
+    return refusal();
   }
 
-  request.headers.set(VOICE_GATEWAY_TOKEN_HEADER, token);
+  request.headers.set(header, token);
   const response = await host.forward(account);
 
   if (response) {
@@ -398,6 +405,17 @@ export async function voiceGatewayResponse(
 
   return response;
 }
+
+export const voiceGatewayResponse = (request: Request, host: ScopedTokenHost) =>
+  scopedTokenResponse(
+    request,
+    host,
+    VOICE_GATEWAY_TOKEN_HEADER,
+    voiceGatewayRefusal,
+  );
+
+export const rescueResponse = (request: Request, host: ScopedTokenHost) =>
+  scopedTokenResponse(request, host, RESCUE_TOKEN_HEADER, rescueRefusal);
 
 async function adminResponse(state: ServerState, request: Request) {
   if (state.closed) {
@@ -425,6 +443,14 @@ function apiResponse(
     });
   }
 
+  if (path.startsWith(RESCUE_PREFIX)) {
+    return rescueResponse(request, {
+      closed: state.closed,
+      hasUser: (userId) => connectedAccounts(state).hasUser(userId),
+      forward: (userId) => forward(pool, request, bunServer, userId),
+    });
+  }
+
   if (path.startsWith("/v1/admin/")) {
     return adminResponse(state, request);
   }
@@ -441,6 +467,7 @@ const requestHandler =
   async (request: Request, bunServer: Bun.Server<BunWebSocketData>) => {
     await state.ready;
     request.headers.delete(VOICE_GATEWAY_TOKEN_HEADER);
+    request.headers.delete(RESCUE_TOKEN_HEADER);
     const path = new URL(request.url).pathname;
     const hosted = hostedResponse(path, oauthClient);
 
