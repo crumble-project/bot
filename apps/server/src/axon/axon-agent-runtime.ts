@@ -636,18 +636,33 @@ function mapRpcBlocks(blocks: ReadonlyArray<RpcBlock>): MappedRpcBlocks {
   };
 }
 
+const MESSAGE_HEADER_PATTERN = /^\[message [^\]]+\]\n/;
+
+function cleanUserDisplayText(text: string): string {
+  return text.replace(MESSAGE_HEADER_PATTERN, "");
+}
+
 function mapRpcHistoryEntry(entry: RpcHistoryEntry): TranscriptMessage | null {
   if (entry.kind === "message" && entry.message) {
     const { text, transcriptBlocks } = mapRpcBlocks(entry.message.blocks);
     const meta = messageMetadataSchema.safeParse(entry.metadata);
     const role =
       entry.message.role === "tool" ? "toolResult" : entry.message.role;
+    const displayContent = role === "user" ? cleanUserDisplayText(text) : text;
+    const displayBlocks =
+      role === "user"
+        ? transcriptBlocks.map((block, index) =>
+            index === 0 && block.type === "text"
+              ? { ...block, text: cleanUserDisplayText(block.text) }
+              : block,
+          )
+        : transcriptBlocks;
     const message: TranscriptMessage = {
       id: formatMessageId(entry.id, 0),
       entryId: entry.id,
       role,
-      content: text,
-      ...(transcriptBlocks.length > 0 && { blocks: transcriptBlocks }),
+      content: displayContent,
+      ...(displayBlocks.length > 0 && { blocks: displayBlocks }),
       ...(entry.message.stop_reason !== undefined && {
         stopReason: entry.message.stop_reason,
       }),
