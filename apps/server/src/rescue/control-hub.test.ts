@@ -6,6 +6,7 @@ import { startServer } from "../app/server";
 import { agentResponse } from "../contract/api-responses";
 import {
   rescueConnectionTokenResponse,
+  rescueContinueInWorkspaceResponse,
   rescueCreateTaskResponse,
   rescueDelegateResponse,
   rescueEpochConflictResponse,
@@ -624,5 +625,254 @@ test.serial(
       botId: null,
       controlEpoch: 2,
     });
+  },
+);
+
+test.serial(
+  "continue-in-workspace defers while a command is running and moves execution at a safe boundary without changing driver or controlEpoch",
+  async () => {
+    const dataDir = tempDir("crumble-rescue-continue-ws-");
+    const running = await startServer({ dataDir, port: 0 });
+    cleanups.push(() => running.close());
+
+    const url = (path: string) => new URL(path, running.server.url);
+    const owner = await signUp(running, "continue-ws");
+
+    const bot = agentResponse.parse(
+      await (
+        await fetch(url("/v1/agents"), {
+          method: "POST",
+          headers: { ...owner.headers, "content-type": "application/json" },
+          body: JSON.stringify({ name: "Workspace Bot" }),
+        })
+      ).json(),
+    );
+
+    const conn = rescueConnectionTokenResponse.parse(
+      await (
+        await fetch(url("/v1/rescue-connection/token"), {
+          method: "POST",
+          headers: owner.headers,
+        })
+      ).json(),
+    );
+
+    const liveTask = rescueCreateTaskResponse.parse(
+      await (
+        await fetch(url("/v1/rescue/tasks"), {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${conn.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(sampleTaskInput("glia-continue-live")),
+        })
+      ).json(),
+    );
+
+    const offlineTask = rescueCreateTaskResponse.parse(
+      await (
+        await fetch(url("/v1/rescue/tasks"), {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${conn.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(sampleTaskInput("glia-continue-offline")),
+        })
+      ).json(),
+    );
+
+    let brokerDriver: "user" | "bot" = "user";
+    let brokerEpoch = 0;
+    let commandRunning = true;
+
+    const ws = await openWebSocket(
+      wsUrlOf(
+        running.server.url,
+        "/v1/rescue/tasks/glia-continue-live/control",
+      ),
+      { authorization: `Bearer ${liveTask.controlToken}` },
+    );
+
+    cleanups.push(() => {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+    });
+
+    ws.addEventListener("message", (event) => {
+      const req = JSON.parse(String(event.data)) as BrokerReq;
+
+      if (req.method === "attach") {
+        ws.send(
+          JSON.stringify({
+            id: req.id,
+            driver: brokerDriver,
+            epoch: brokerEpoch,
+            result: {
+              running: commandRunning,
+            },
+          }),
+        );
+
+        return;
+      }
+
+      if (req.method === "take_control") {
+        brokerDriver = req.driver ?? "user";
+        brokerEpoch += 1;
+        ws.send(
+          JSON.stringify({
+            id: req.id,
+            driver: brokerDriver,
+            epoch: brokerEpoch,
+          }),
+        );
+      }
+    });
+
+    await waitUntil(async () => {
+      const res = await fetch(url(`/v1/rescue-tasks/${liveTask.id}/live`), {
+        headers: owner.headers,
+      });
+      const body = rescueLiveTaskResponse.parse(await res.json());
+
+      return body.connected;
+    });
+
+    const delegateRes = await fetch(
+      url(`/v1/rescue-tasks/${liveTask.id}/delegate`),
+      {
+        method: "POST",
+        headers: { ...owner.headers, "content-type": "application/json" },
+        body: JSON.stringify({ botId: bot.id, expectedEpoch: 0 }),
+      },
+    );
+
+    expect(delegateRes.status).toBe(200);
+
+    const inFlightRes = await fetch(
+      url(`/v1/rescue-tasks/${liveTask.id}/continue-in-workspace`),
+      {
+        method: "POST",
+        headers: { ...owner.headers, "content-type": "application/json" },
+        body: JSON.stringify({ botId: bot.id }),
+      },
+    );
+
+    expect(inFlightRes.status).toBe(200);
+    expect(
+      rescueContinueInWorkspaceResponse.parse(await inFlightRes.json()),
+    ).toEqual({
+      id: liveTask.id,
+      gliaTaskId: "glia-continue-live",
+      execution: "glia",
+      pendingExecution: "bot_workspace",
+      botId: bot.id,
+      driver: "bot",
+      controlEpoch: 1,
+    });
+
+    const tasksWhileRunning = rescueTasksResponse.parse(
+      await (
+        await fetch(url("/v1/rescue-tasks"), { headers: owner.headers })
+      ).json(),
+    );
+    const liveWhileRunning = tasksWhileRunning.tasks.find(
+      (task) => task.id === liveTask.id,
+    );
+
+    expect(liveWhileRunning).toMatchObject({
+      id: liveTask.id,
+      execution: "glia",
+      driver: "bot",
+      controlEpoch: 1,
+    });
+
+    commandRunning = false;
+
+    const idleRes = await fetch(
+      url(`/v1/rescue-tasks/${liveTask.id}/continue-in-workspace`),
+      {
+        method: "POST",
+        headers: { ...owner.headers, "content-type": "application/json" },
+        body: JSON.stringify({ botId: bot.id }),
+      },
+    );
+
+    expect(idleRes.status).toBe(200);
+    expect(
+      rescueContinueInWorkspaceResponse.parse(await idleRes.json()),
+    ).toEqual({
+      id: liveTask.id,
+      gliaTaskId: "glia-continue-live",
+      execution: "bot_workspace",
+      pendingExecution: null,
+      botId: bot.id,
+      driver: "bot",
+      controlEpoch: 1,
+    });
+
+    const tasksAfterIdle = rescueTasksResponse.parse(
+      await (
+        await fetch(url("/v1/rescue-tasks"), { headers: owner.headers })
+      ).json(),
+    );
+    const liveAfterIdle = tasksAfterIdle.tasks.find(
+      (task) => task.id === liveTask.id,
+    );
+
+    expect(liveAfterIdle).toMatchObject({
+      id: liveTask.id,
+      execution: "bot",
+      botId: bot.id,
+      driver: "bot",
+      controlEpoch: 1,
+    });
+
+    const offlineRes = await fetch(
+      url(`/v1/rescue-tasks/${offlineTask.id}/continue-in-workspace`),
+      {
+        method: "POST",
+        headers: { ...owner.headers, "content-type": "application/json" },
+        body: JSON.stringify({ botId: bot.id }),
+      },
+    );
+
+    expect(offlineRes.status).toBe(200);
+    expect(
+      rescueContinueInWorkspaceResponse.parse(await offlineRes.json()),
+    ).toEqual({
+      id: offlineTask.id,
+      gliaTaskId: "glia-continue-offline",
+      execution: "bot_workspace",
+      pendingExecution: null,
+      botId: bot.id,
+      driver: "user",
+      controlEpoch: 0,
+    });
+
+    const unknownBotRes = await fetch(
+      url(`/v1/rescue-tasks/${offlineTask.id}/continue-in-workspace`),
+      {
+        method: "POST",
+        headers: { ...owner.headers, "content-type": "application/json" },
+        body: JSON.stringify({ botId: "nonexistent-bot" }),
+      },
+    );
+
+    expect(unknownBotRes.status).toBe(400);
+
+    const unknownTaskRes = await fetch(
+      url("/v1/rescue-tasks/nonexistent-task/continue-in-workspace"),
+      {
+        method: "POST",
+        headers: { ...owner.headers, "content-type": "application/json" },
+        body: JSON.stringify({ botId: bot.id }),
+      },
+    );
+
+    expect(unknownTaskRes.status).toBe(404);
   },
 );

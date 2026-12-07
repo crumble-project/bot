@@ -28,6 +28,7 @@ import {
   GH,
   GIT_TEMPLATE_DIR,
   GIT_TEMPLATE_SOURCES,
+  GUEST_AXON,
   GUEST_DAEMON,
   GUEST_FILES,
   GUEST_HELPERS,
@@ -38,6 +39,7 @@ import {
 import {
   MachineWorkspaces,
   NO_GUEST,
+  axonGuestPath,
   bootStep,
   daemonPath,
   logFailure,
@@ -337,16 +339,29 @@ export class RailwayMachines implements WorkspaceMachines {
   private ops(machine: Sandbox): GuestOps {
     return {
       writeStep: "Writing the guest files",
-      files: async (desktop) => [
-        {
-          path: GUEST_DAEMON,
-          content: await readFile(this.daemon),
-          mode: 0o755,
-        },
-        { path: GUEST_STREAM, content: await readFile(STREAM_SCRIPT) },
-        { path: GUEST_TUNNEL, content: await readFile(TUNNEL_SCRIPT) },
-        ...(desktop ? await desktopFiles() : []),
-      ],
+      files: async (desktop) => {
+        const axon = axonGuestPath();
+
+        return [
+          {
+            path: GUEST_DAEMON,
+            content: await readFile(this.daemon),
+            mode: 0o755,
+          },
+          ...(axon
+            ? [
+                {
+                  path: GUEST_AXON,
+                  content: await readFile(axon),
+                  mode: 0o755,
+                },
+              ]
+            : []),
+          { path: GUEST_STREAM, content: await readFile(STREAM_SCRIPT) },
+          { path: GUEST_TUNNEL, content: await readFile(TUNNEL_SCRIPT) },
+          ...(desktop ? await desktopFiles() : []),
+        ];
+      },
       write: async (files) => {
         await Promise.all(
           files.map(({ path, content, mode }) =>

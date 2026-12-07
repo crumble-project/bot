@@ -1027,6 +1027,55 @@
           "controlEpoch"
         ]
       },
+      "RescueContinuedInWorkspace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "gliaTaskId": {
+            "type": "string"
+          },
+          "execution": {
+            "type": "string",
+            "enum": [
+              "glia",
+              "bot_workspace"
+            ]
+          },
+          "pendingExecution": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "bot_workspace"
+            ]
+          },
+          "botId": {
+            "type": "string"
+          },
+          "driver": {
+            "type": "string",
+            "enum": [
+              "user",
+              "bot"
+            ]
+          },
+          "controlEpoch": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "gliaTaskId",
+          "execution",
+          "pendingExecution",
+          "botId",
+          "driver",
+          "controlEpoch"
+        ]
+      },
       "RescueScopedConnection": {
         "type": "object",
         "properties": {
@@ -9451,6 +9500,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RescueLiveTask"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid account session",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Resource is read-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/rescue-tasks/{id}/continue-in-workspace": {
+      "post": {
+        "operationId": "continueRescueTaskInWorkspace",
+        "description": "Moves execution of a rescued task to a bot workspace at a safe boundary without changing the driver or control epoch.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "botId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "botId"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RescueContinuedInWorkspace"
                 }
               }
             }

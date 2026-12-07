@@ -47,6 +47,7 @@ import {
 } from "@/features/message-gateways/message-gateways";
 import { EventRelayPage } from "@/features/event-sources/event-relay";
 import { VoiceGatewayPage } from "@/features/voice-gateway/voice-gateway";
+import { RescuePage } from "@/features/rescue/rescue-panel";
 import { PasswordManagersPage } from "@/features/password-managers/password-managers";
 import { SkillsPage } from "@/features/skills/skills";
 import { AutomationsPage } from "@/features/automations/automations";
@@ -305,6 +306,12 @@ const eventRelayRoute = createRoute({
   component: EventRelayPage,
 });
 
+const rescueRoute = createRoute({
+  getParentRoute: () => settingsRoute,
+  path: "/rescue",
+  component: RescuePage,
+});
+
 const settingsSkillsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/skills",
@@ -344,6 +351,7 @@ export const router = createRouter({
         messageGatewayRoute,
         voiceGatewayRoute,
         eventRelayRoute,
+        rescueRoute,
         settingsSkillsRoute,
       ]),
     ]),

@@ -196,6 +196,17 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
 
     return c.json(yield* rescue.getLiveTask(c.req.valid("param").id), 200);
   });
+  register(routes.continueRescueTaskInWorkspace, function* (c) {
+    const rescue = yield* Rescue;
+
+    return c.json(
+      yield* rescue.continueInWorkspace(
+        c.req.valid("param").id,
+        c.req.valid("json"),
+      ),
+      200,
+    );
+  });
 }
 
 function registerScopedRoutes(options: RescueRoutesOptions) {

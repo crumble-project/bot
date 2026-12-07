@@ -74,6 +74,8 @@ import {
   rescueCompleteTaskResponse,
   rescueConnectionStatusResponse,
   rescueConnectionTokenResponse,
+  rescueContinueInWorkspaceInput,
+  rescueContinueInWorkspaceResponse,
   rescueCreateTaskInput,
   rescueCreateTaskResponse,
   rescueDelegateInput,
@@ -560,6 +562,17 @@ export const routes = {
     request: { params: id },
     responses: {
       200: json(rescueLiveTaskResponse),
+    },
+  }),
+  continueRescueTaskInWorkspace: define({
+    method: "post",
+    path: "/v1/rescue-tasks/{id}/continue-in-workspace",
+    operationId: "continueRescueTaskInWorkspace",
+    description:
+      "Moves execution of a rescued task to a bot workspace at a safe boundary without changing the driver or control epoch.",
+    request: { params: id, body: body(rescueContinueInWorkspaceInput) },
+    responses: {
+      200: json(rescueContinueInWorkspaceResponse),
     },
   }),
   rescueConnectionInfo: defineRescue({

@@ -1,6 +1,7 @@
 import {
   IconCode,
   IconKey,
+  IconLifebuoy,
   IconLock,
   IconLogin2,
   IconMessages,
@@ -26,6 +27,7 @@ export type SettingsPath =
   | "/settings/message-gateways"
   | "/settings/voice-gateway"
   | "/settings/event-relay"
+  | "/settings/rescue"
   | "/settings/skills"
   | "/settings/coding"
   | "/settings/users";
@@ -77,6 +79,7 @@ const SETTINGS_GROUPS: ReadonlyArray<SettingsGroup> = [
       },
       { to: "/settings/voice-gateway", label: "Voice", icon: IconPhone },
       { to: "/settings/event-relay", label: "Event relay", icon: IconWebhook },
+      { to: "/settings/rescue", label: "Rescue", icon: IconLifebuoy },
     ],
   },
   {

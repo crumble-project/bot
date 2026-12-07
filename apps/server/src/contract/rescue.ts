@@ -226,6 +226,24 @@ export const rescueRestoredResponse = z
   })
   .openapi("RescueRestoredTask");
 
+export const rescueContinueInWorkspaceInput = z
+  .object({
+    botId: z.string().trim().min(1),
+  })
+  .strict();
+
+export const rescueContinueInWorkspaceResponse = z
+  .object({
+    id: z.string(),
+    gliaTaskId: z.string(),
+    execution: z.enum(["glia", "bot_workspace"]),
+    pendingExecution: z.literal("bot_workspace").nullable(),
+    botId: z.string(),
+    driver: z.enum(RESCUE_DRIVERS),
+    controlEpoch: z.number().int(),
+  })
+  .openapi("RescueContinuedInWorkspace");
+
 export type RescueConnectionToken = z.infer<
   typeof rescueConnectionTokenResponse
 >;
@@ -255,3 +273,11 @@ export type RescueDelegated = z.infer<typeof rescueDelegateResponse>;
 export type RescueControlTaken = z.infer<typeof rescueTakeControlResponse>;
 
 export type RescueLiveTask = z.infer<typeof rescueLiveTaskResponse>;
+
+export type RescueContinueInWorkspaceInput = z.infer<
+  typeof rescueContinueInWorkspaceInput
+>;
+
+export type RescueContinuedInWorkspace = z.infer<
+  typeof rescueContinueInWorkspaceResponse
+>;

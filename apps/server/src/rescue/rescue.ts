@@ -1,6 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { Context, Effect, Layer, Semaphore } from "effect";
+import { Context, Effect, Layer, Predicate, Semaphore } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import type {
   RescueArtifactSummary,
@@ -8,6 +8,8 @@ import type {
   RescueCompletedTask,
   RescueConnectionStatusView,
   RescueConnectionToken,
+  RescueContinueInWorkspaceInput,
+  RescueContinuedInWorkspace,
   RescueControlTaken,
   RescueCreateTaskInput,
   RescueCreatedTask,
@@ -30,6 +32,7 @@ import {
   RescueEpochConflict,
   RescueSandboxLost,
 } from "./control-hub";
+import type { BrokerJson } from "./control-hub";
 import { rescueArtifacts, rescueConnections, rescueTasks } from "./schema";
 
 export { RescueEpochConflict, RescueSandboxLost };
@@ -72,6 +75,11 @@ const sha256Hex = (token: string) => sha256Digest(token).toString("hex");
 
 const mintToken = (accountId: string) =>
   `${accountId}.${randomBytes(32).toString("base64url")}`;
+
+const isRunningState = (state: BrokerJson | undefined): boolean =>
+  Predicate.isObject(state) &&
+  !Array.isArray(state) &&
+  state["running"] === true;
 
 const artifactOf = (
   row: typeof rescueArtifacts.$inferSelect,
@@ -174,6 +182,10 @@ export class Rescue extends Context.Service<
     readonly getLiveTask: (
       taskId: string,
     ) => Effect.Effect<RescueLiveTask, NotFound>;
+    readonly continueInWorkspace: (
+      taskId: string,
+      input: RescueContinueInWorkspaceInput,
+    ) => Effect.Effect<RescueContinuedInWorkspace, InvalidInput | NotFound>;
   }
 >()("crumble/rescue/Rescue") {
   static readonly layer = (accountId: string) =>
@@ -185,6 +197,7 @@ export class Rescue extends Context.Service<
         const agents = yield* AgentRepository;
         const controlHub = yield* RescueControlHub;
         const lock = yield* Semaphore.make(1);
+        const pendingExecutions = new Map<string, "bot_workspace">();
 
         const [storedConnection] = yield* db
           .select()
@@ -1100,6 +1113,105 @@ export class Rescue extends Context.Service<
           return live;
         });
 
+        const continueInWorkspace = Effect.fn("Rescue.continueInWorkspace")(
+          function* (taskId: string, input: RescueContinueInWorkspaceInput) {
+            if (!(yield* agents.get(input.botId))) {
+              return yield* new InvalidInput({
+                message: `Unknown bot ${input.botId}`,
+              });
+            }
+
+            return yield* lock.withPermits(1)(
+              Effect.gen(function* () {
+                const [existing] = yield* db
+                  .select({
+                    id: rescueTasks.id,
+                    gliaTaskId: rescueTasks.gliaTaskId,
+                    driver: rescueTasks.driver,
+                    controlEpoch: rescueTasks.controlEpoch,
+                  })
+                  .from(rescueTasks)
+                  .where(eq(rescueTasks.id, taskId))
+                  .pipe(Effect.orDie);
+
+                if (!existing) {
+                  return yield* new NotFound({
+                    message: "Rescue task not found",
+                  });
+                }
+
+                if (controlHub.isConnected(existing.gliaTaskId)) {
+                  const state = yield* Effect.tryPromise({
+                    try: async () => {
+                      const handle = await controlHub.attachWatch(
+                        existing.gliaTaskId,
+                        () => {},
+                      );
+
+                      try {
+                        return handle.state;
+                      } finally {
+                        handle.unsubscribe();
+                      }
+                    },
+                    catch: () => undefined,
+                  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
+
+                  if (isRunningState(state)) {
+                    pendingExecutions.set(existing.id, "bot_workspace");
+
+                    const deferred: RescueContinuedInWorkspace = {
+                      id: existing.id,
+                      gliaTaskId: existing.gliaTaskId,
+                      execution: "glia",
+                      pendingExecution: "bot_workspace",
+                      botId: input.botId,
+                      driver: existing.driver,
+                      controlEpoch: existing.controlEpoch,
+                    };
+
+                    return deferred;
+                  }
+                }
+
+                pendingExecutions.delete(existing.id);
+                const now = yield* nowIso;
+
+                const [updated] = yield* db
+                  .update(rescueTasks)
+                  .set({
+                    execution: "bot",
+                    botId: input.botId,
+                    updatedAt: now,
+                  })
+                  .where(eq(rescueTasks.id, existing.id))
+                  .returning({
+                    id: rescueTasks.id,
+                    gliaTaskId: rescueTasks.gliaTaskId,
+                    botId: rescueTasks.botId,
+                    driver: rescueTasks.driver,
+                    controlEpoch: rescueTasks.controlEpoch,
+                  })
+                  .pipe(Effect.orDie);
+
+                const moved = required(updated, "Rescue task was not updated");
+
+                const result: RescueContinuedInWorkspace = {
+                  id: moved.id,
+                  gliaTaskId: moved.gliaTaskId,
+                  execution: "bot_workspace",
+                  pendingExecution: null,
+                  botId: required(moved.botId, "botId was not set"),
+                  driver: moved.driver,
+                  controlEpoch: moved.controlEpoch,
+                };
+
+                return result;
+              }),
+            );
+          },
+        );
+
         return Rescue.of({
           authenticate,
           issueConnectionToken,
@@ -1115,6 +1227,7 @@ export class Rescue extends Context.Service<
           delegate,
           takeControl,
           getLiveTask,
+          continueInWorkspace,
         });
       }),
     );

@@ -24,6 +24,8 @@ export const TERMINAL_PROGRAM = "xfce4-terminal";
 
 export const GUEST_DAEMON = "/usr/local/bin/pi-env";
 
+export const GUEST_AXON = "/usr/local/bin/axon";
+
 export const GUEST_CA_PATH =
   "/usr/local/share/ca-certificates/crumble-credentials.crt";
 

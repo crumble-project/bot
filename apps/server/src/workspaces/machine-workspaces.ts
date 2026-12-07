@@ -1,5 +1,6 @@
 import { errorText } from "../shared/errors";
 import net from "node:net";
+import { accessSync, constants, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -212,6 +213,24 @@ export function daemonPath(arch: NodeJS.Architecture = process.arch) {
     `pi-env-linux-${directory}`,
     "pi-env",
   );
+}
+
+export function axonGuestPath(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  const configured = env["CRUMBLE_AXON_GUEST_BIN"]?.trim();
+
+  if (!configured) {
+    return undefined;
+  }
+
+  try {
+    accessSync(configured, constants.R_OK);
+
+    return statSync(configured).isFile() ? configured : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 type Running = {
