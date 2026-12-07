@@ -104,6 +104,181 @@ import { listConversations, readEntries } from "./sqlite-archive";
 import type { ArchivedEntry } from "./sqlite-archive";
 import { prepareConversationStorage } from "./storage";
 
+const AXON_BUILTIN_SKIPPED_TOOLS = new Set([
+  "bash",
+  "edit",
+  "read",
+  "write",
+  "codemode",
+  "context_recall",
+]);
+
+const AXON_RESERVED_ALIASED_TOOLS = new Set([
+  "ls",
+  "grep",
+  "find",
+  "ask_user_question",
+  "web_search",
+  "fetch_content",
+]);
+
+const VALID_AXON_SCHEMA_TYPES = new Set([
+  "object",
+  "array",
+  "string",
+  "number",
+  "integer",
+  "boolean",
+]);
+
+const VALID_TOOL_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+function resolveClientToolName(rawName: string): string | null {
+  if (AXON_BUILTIN_SKIPPED_TOOLS.has(rawName)) {
+    return null;
+  }
+  const candidate = AXON_RESERVED_ALIASED_TOOLS.has(rawName)
+    ? `crumble_${rawName}`
+    : rawName;
+  if (
+    !VALID_TOOL_NAME_PATTERN.test(candidate) ||
+    candidate.startsWith("mcp__")
+  ) {
+    return null;
+  }
+  return candidate;
+}
+
+type SanitizedSchemaNode = {
+  type: string;
+  description?: string;
+  enum?: Array<string | number | boolean>;
+  properties?: Record<string, SanitizedSchemaNode>;
+  required?: Array<string>;
+  items?: SanitizedSchemaNode;
+};
+
+function sanitizeSchemaNode(node: unknown): SanitizedSchemaNode {
+  const parsed = jsonRecordSchema.safeParse(node);
+  if (!parsed.success) {
+    return { type: "string" };
+  }
+  const record = parsed.data;
+  const description =
+    typeof record["description"] === "string"
+      ? record["description"]
+      : undefined;
+
+  let resolvedType: string | undefined;
+  const rawType = record["type"];
+  if (typeof rawType === "string" && VALID_AXON_SCHEMA_TYPES.has(rawType)) {
+    resolvedType = rawType;
+  } else if (Array.isArray(rawType)) {
+    for (const entry of rawType) {
+      if (typeof entry === "string" && VALID_AXON_SCHEMA_TYPES.has(entry)) {
+        resolvedType = entry;
+        break;
+      }
+    }
+  }
+
+  const unionList = Array.isArray(record["anyOf"])
+    ? record["anyOf"]
+    : Array.isArray(record["oneOf"])
+      ? record["oneOf"]
+      : undefined;
+
+  if (!resolvedType && unionList) {
+    const literalEnums: Array<string | number | boolean> = [];
+    for (const branch of unionList) {
+      const branchParsed = jsonRecordSchema.safeParse(branch);
+      if (!branchParsed.success) {
+        continue;
+      }
+      const branchRec = branchParsed.data;
+      if (
+        typeof branchRec["const"] === "string" ||
+        typeof branchRec["const"] === "number" ||
+        typeof branchRec["const"] === "boolean"
+      ) {
+        literalEnums.push(branchRec["const"]);
+      } else if (
+        typeof branchRec["type"] === "string" &&
+        VALID_AXON_SCHEMA_TYPES.has(branchRec["type"])
+      ) {
+        const sanitized = sanitizeSchemaNode(branchRec);
+        if (description !== undefined && sanitized.description === undefined) {
+          return { ...sanitized, description };
+        }
+        return sanitized;
+      }
+    }
+    if (literalEnums.length > 0) {
+      const first = literalEnums[0];
+      const literalType =
+        typeof first === "number"
+          ? "number"
+          : typeof first === "boolean"
+            ? "boolean"
+            : "string";
+      return description !== undefined
+        ? { type: literalType, description, enum: literalEnums }
+        : { type: literalType, enum: literalEnums };
+    }
+  }
+
+  if (!resolvedType) {
+    if (jsonRecordSchema.safeParse(record["properties"]).success) {
+      resolvedType = "object";
+    } else if (record["items"] !== undefined) {
+      resolvedType = "array";
+    } else {
+      resolvedType = "string";
+    }
+  }
+
+  const out: SanitizedSchemaNode =
+    description !== undefined
+      ? { type: resolvedType, description }
+      : { type: resolvedType };
+
+  if (Array.isArray(record["enum"])) {
+    const validEnum = record["enum"].filter(
+      (item): item is string | number | boolean =>
+        typeof item === "string" ||
+        typeof item === "number" ||
+        typeof item === "boolean",
+    );
+    if (validEnum.length > 0) {
+      out.enum = validEnum;
+    }
+  }
+
+  if (resolvedType === "object") {
+    const propsParsed = jsonRecordSchema.safeParse(record["properties"]);
+    const sanitizedProps: Record<string, SanitizedSchemaNode> = {};
+    if (propsParsed.success) {
+      for (const [key, value] of Object.entries(propsParsed.data)) {
+        sanitizedProps[key] = sanitizeSchemaNode(value);
+      }
+    }
+    out.properties = sanitizedProps;
+    if (Array.isArray(record["required"])) {
+      const required = record["required"].filter(
+        (key): key is string =>
+          typeof key === "string" && key in sanitizedProps,
+      );
+      if (required.length > 0) {
+        out.required = required;
+      }
+    }
+  } else if (resolvedType === "array") {
+    out.items = sanitizeSchemaNode(record["items"]);
+  }
+
+  return out;
+}
+
 const ALLOWED_THINKING_LEVELS = new Set([
   "off",
   "minimal",
@@ -316,9 +491,9 @@ function toJsonParameters(
 ): RpcToolDeclaration["parameters"] {
   try {
     const cloned: unknown = structuredClone(parameters ?? {});
-    const parsed = jsonRecordSchema.safeParse(cloned);
-    if (parsed.success) {
-      return parsed.data;
+    const sanitized = sanitizeSchemaNode(cloned);
+    if (sanitized["type"] === "object") {
+      return sanitized;
     }
   } catch {}
   return { type: "object", properties: {} };
@@ -404,13 +579,14 @@ function createMinimalToolApi(
 
 function adaptBotTool(
   tool: BotTool,
+  exposedName: string,
   agentId: string,
   conversationId: string,
   models: Models,
 ): AxonClientTool {
   const localId = localConversationId(agentId, conversationId);
   return {
-    name: tool.name,
+    name: exposedName,
     description: tool.description,
     parameters: toJsonParameters(tool.parameters),
     read_only: tool.replay === "safe",
@@ -1052,12 +1228,19 @@ export class AxonAgentRuntime implements AgentRuntime {
     const seen = new Set<string>();
     const adapted: Array<AxonClientTool> = [];
     for (const tool of tools) {
-      if (seen.has(tool.name)) {
+      const exposedName = resolveClientToolName(tool.name);
+      if (!exposedName || seen.has(exposedName)) {
         continue;
       }
-      seen.add(tool.name);
+      seen.add(exposedName);
       adapted.push(
-        adaptBotTool(tool, agent.id, conversationId, this.callbacks.models),
+        adaptBotTool(
+          tool,
+          exposedName,
+          agent.id,
+          conversationId,
+          this.callbacks.models,
+        ),
       );
     }
 
