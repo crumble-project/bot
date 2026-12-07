@@ -59,7 +59,34 @@ import {
   uploadFileResponse,
   usageResponse,
 } from "./api-responses";
-import { body, define, defineVoiceGateway, empty, json } from "./route";
+import {
+  body,
+  define,
+  defineRescue,
+  defineVoiceGateway,
+  empty,
+  json,
+} from "./route";
+import {
+  rescueArtifactParams,
+  rescueArtifactSummaryResponse,
+  rescueCompleteTaskInput,
+  rescueCompleteTaskResponse,
+  rescueConnectionStatusResponse,
+  rescueConnectionTokenResponse,
+  rescueCreateTaskInput,
+  rescueCreateTaskResponse,
+  rescueDelegateInput,
+  rescueDelegateResponse,
+  rescueEpochConflictResponse,
+  rescueGliaTaskParams,
+  rescueRestoredResponse,
+  rescueScopedConnectionResponse,
+  rescueTakeControlInput,
+  rescueTakeControlResponse,
+  rescueTaskResponse,
+  rescueTasksResponse,
+} from "./rescue";
 import { isZodSchema } from "../shared/zod-guards";
 import { pushRoutes } from "./push";
 import { adminRoutes } from "./admin";
@@ -467,6 +494,152 @@ export const routes = {
       "Reports which lines the voice gateway registered with the telephone system. Accepted only while this token's /v1/voice/events stream is live, 409 otherwise; the owner sees the report in settings until that stream closes.",
     request: { body: body(voiceLinesReportInput) },
     responses: { 204: empty },
+  }),
+  issueRescueConnectionToken: define({
+    method: "post",
+    path: "/v1/rescue-connection/token",
+    operationId: "issueRescueConnectionToken",
+    description:
+      "Issues a rescue connection token for Glia, replacing any earlier active connection.",
+    responses: { 200: json(rescueConnectionTokenResponse) },
+  }),
+  getRescueConnection: define({
+    method: "get",
+    path: "/v1/rescue-connection",
+    operationId: "getRescueConnection",
+    description: "Returns the account's active rescue connection status.",
+    responses: { 200: json(rescueConnectionStatusResponse) },
+  }),
+  revokeRescueConnection: define({
+    method: "delete",
+    path: "/v1/rescue-connection",
+    operationId: "revokeRescueConnection",
+    description:
+      "Revokes the active rescue connection while preserving saved rescue tasks and artifacts.",
+    responses: { 204: empty },
+  }),
+  listRescueTasks: define({
+    method: "get",
+    path: "/v1/rescue-tasks",
+    operationId: "listRescueTasks",
+    description: "Lists rescued tasks for this account.",
+    responses: { 200: json(rescueTasksResponse) },
+  }),
+  delegateRescueTask: define({
+    method: "post",
+    path: "/v1/rescue-tasks/{id}/delegate",
+    operationId: "delegateRescueTask",
+    description: "Transfers control of a rescued task to a bot using CAS.",
+    request: { params: id, body: body(rescueDelegateInput) },
+    responses: {
+      200: json(rescueDelegateResponse),
+      409: json(rescueEpochConflictResponse, "Epoch conflict"),
+    },
+  }),
+  takeControlRescueTask: define({
+    method: "post",
+    path: "/v1/rescue-tasks/{id}/take-control",
+    operationId: "takeControlRescueTask",
+    description: "Takes control of a rescued task back for the user using CAS.",
+    request: { params: id, body: body(rescueTakeControlInput) },
+    responses: {
+      200: json(rescueTakeControlResponse),
+      409: json(rescueEpochConflictResponse, "Epoch conflict"),
+    },
+  }),
+  rescueConnectionInfo: defineRescue({
+    method: "get",
+    path: "/v1/rescue/connection",
+    operationId: "getScopedRescueConnection",
+    description: "Verifies the active Glia rescue connection token.",
+    responses: { 200: json(rescueScopedConnectionResponse) },
+  }),
+  createRescueTask: defineRescue({
+    method: "post",
+    path: "/v1/rescue/tasks",
+    operationId: "createRescueTask",
+    description:
+      "Registers a rescue task and mints single-task upload and control tokens.",
+    request: { body: body(rescueCreateTaskInput) },
+    responses: { 201: json(rescueCreateTaskResponse) },
+  }),
+  getRescueTask: defineRescue({
+    method: "get",
+    path: "/v1/rescue/tasks/{gliaTaskId}",
+    operationId: "getRescueTask",
+    description: "Reads a rescue task and its artifact summaries.",
+    request: { params: rescueGliaTaskParams },
+    responses: { 200: json(rescueTaskResponse) },
+  }),
+  uploadRescueArtifact: defineRescue({
+    method: "put",
+    path: "/v1/rescue/tasks/{gliaTaskId}/artifacts/{name}",
+    operationId: "uploadRescueArtifact",
+    description:
+      "Uploads a durable binary artifact for a rescue task using a write-only upload token or active connection token.",
+    request: {
+      params: rescueArtifactParams,
+      body: {
+        required: true,
+        content: {
+          "application/octet-stream": {
+            schema: z.string().openapi({ format: "binary" }),
+          },
+        },
+      },
+    },
+    responses: { 200: json(rescueArtifactSummaryResponse) },
+  }),
+  downloadRescueArtifact: defineRescue({
+    method: "get",
+    path: "/v1/rescue/tasks/{gliaTaskId}/artifacts/{name}",
+    operationId: "downloadRescueArtifact",
+    description: "Downloads a saved artifact blob for a rescue task.",
+    request: { params: rescueArtifactParams },
+    responses: {
+      200: {
+        description: "Artifact bytes with X-Rescue-SHA256 header",
+        content: {
+          "application/octet-stream": {
+            schema: z.string().openapi({ format: "binary" }),
+          },
+        },
+        headers: {
+          "X-Rescue-SHA256": {
+            schema: { type: "string" },
+            description: "SHA-256 hex digest of the artifact bytes.",
+          },
+        },
+      },
+    },
+  }),
+  completeRescueTask: defineRescue({
+    method: "post",
+    path: "/v1/rescue/tasks/{gliaTaskId}/complete",
+    operationId: "completeRescueTask",
+    description:
+      "Marks a finished rescue task as durably saved after verifying all recorded artifact blobs exist on disk.",
+    request: {
+      params: rescueGliaTaskParams,
+      body: {
+        required: false,
+        content: {
+          "application/json": {
+            schema: rescueCompleteTaskInput,
+          },
+        },
+      },
+    },
+    responses: { 200: json(rescueCompleteTaskResponse) },
+  }),
+  markRescueTaskRestored: defineRescue({
+    method: "post",
+    path: "/v1/rescue/tasks/{gliaTaskId}/restored",
+    operationId: "markRescueTaskRestored",
+    description:
+      "Marks a saved rescue task as restored to the user's laptop while keeping the durable server copy intact.",
+    request: { params: rescueGliaTaskParams },
+    responses: { 200: json(rescueRestoredResponse) },
   }),
   githubApps: define({
     method: "get",
@@ -1375,6 +1548,12 @@ export function contractApp() {
         "The voice gateway token the owner issues in settings. It reaches only /v1/voice/ routes, which accept nothing else.",
     },
   );
+  app.openAPIRegistry.registerComponent("securitySchemes", "RescueToken", {
+    type: "http",
+    scheme: "bearer",
+    description:
+      "Scoped rescue connection or task upload token for /v1/rescue/ routes, which accept nothing else.",
+  });
   app.openAPIRegistry.registerComponent("securitySchemes", "SessionCookie", {
     type: "apiKey",
     in: "cookie",

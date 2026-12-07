@@ -29,6 +29,7 @@ import { DefaultSkills } from "../../src/skills/default-skills";
 import type { DefaultSkill } from "../../src/skills/default-skills";
 import { OwnerSkills } from "../../src/skills/owner-skills";
 import { VoiceGateway } from "../../src/voice-gateway/voice-gateway";
+import { Rescue } from "../../src/rescue/rescue";
 import { CallRequests } from "../../src/voice-gateway/call-requests";
 import { BotWorkspaces } from "../../src/workspaces/workspace";
 import type { Workspaces } from "../../src/workspaces/workspace";
@@ -44,6 +45,7 @@ export type TestServices = {
   providerAuth?: ProviderSignInsAccess;
   viewerTickets?: ViewerTickets;
   voiceGateway?: VoiceGateway["Service"];
+  rescue?: Rescue["Service"];
   callRequests?: CallRequests["Service"];
 };
 
@@ -102,6 +104,13 @@ export const testVoiceGateway = (core: Runner<CoreServices>) =>
     ).pipe(Effect.map(Context.get(VoiceGateway))),
   );
 
+export const testRescue = (core: Runner<CoreServices>) =>
+  core.runSync(
+    Layer.buildWithScope(Rescue.layer("test-account"), Scope.makeUnsafe()).pipe(
+      Effect.map(Context.get(Rescue)),
+    ),
+  );
+
 function testServices(
   bots: TestBots,
   services: TestServices,
@@ -153,6 +162,7 @@ function testServices(
       VoiceGateway,
       services.voiceGateway ?? testVoiceGateway(bots.core),
     ),
+    Context.add(Rescue, services.rescue ?? testRescue(bots.core)),
   );
 
   return Context.add(
