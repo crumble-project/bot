@@ -41,7 +41,9 @@ import {
 import { listConversations, readEntries } from "./sqlite-archive";
 import { prepareConversationStorage } from "./storage";
 
-const AXON_REPO_DIR = "/Users/leonhardbreuer/Developer/axon";
+import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+
+const canRunAxon = canRunRealAxonTests();
 
 let binaryDir = "";
 let axonBin = "";
@@ -160,16 +162,12 @@ function toolResultText(
 }
 
 beforeAll(() => {
-  binaryDir = mkdtempSync(path.join(tmpdir(), "axon-bin-"));
-  axonBin = path.join(binaryDir, "axon");
-  const build = Bun.spawnSync(["go", "build", "-o", axonBin, "./cmd/axon"], {
-    cwd: AXON_REPO_DIR,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (build.exitCode !== 0) {
-    throw new Error(`Failed to build axon binary: ${build.stderr.toString()}`);
+  if (!canRunAxon) {
+    return;
   }
+  const resolved = resolveRealAxonBin("axon-bin-");
+  axonBin = resolved.axonBin;
+  binaryDir = resolved.tempDir ?? "";
 });
 
 afterEach(async () => {
@@ -198,7 +196,7 @@ afterAll(() => {
   }
 });
 
-describe("axon runtime stage A", () => {
+describe.skipIf(!canRunAxon)("axon runtime stage A", () => {
   test("Acceptance Test 7: isolated Soma config stays on host and guest env sees zero SOMA_TOKEN or user key", async () => {
     const workDir = makeTempDir("axon-t7-work-");
     const storageDir = path.join(makeTempDir("axon-t7-store-"), "conv-7");

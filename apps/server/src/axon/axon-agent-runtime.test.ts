@@ -25,7 +25,9 @@ import { BOT_TOOL } from "../contract/tools";
 import { formatEntryId } from "../shared/entry-ids";
 import { AxonAgentRuntime } from "./axon-agent-runtime";
 
-const AXON_REPO_DIR = "/Users/leonhardbreuer/Developer/axon";
+import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+
+const canRunAxon = canRunRealAxonTests();
 
 let binaryDir = "";
 let axonBin = "";
@@ -62,16 +64,12 @@ function trackRuntime(runtime: AxonAgentRuntime): AxonAgentRuntime {
 }
 
 beforeAll(() => {
-  binaryDir = mkdtempSync(path.join(tmpdir(), "axon-runtime-cutover-bin-"));
-  axonBin = path.join(binaryDir, "axon");
-  const build = Bun.spawnSync(["go", "build", "-o", axonBin, "./cmd/axon"], {
-    cwd: AXON_REPO_DIR,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (build.exitCode !== 0) {
-    throw new Error(`Failed to build axon binary: ${build.stderr.toString()}`);
+  if (!canRunAxon) {
+    return;
   }
+  const resolved = resolveRealAxonBin("axon-runtime-cutover-bin-");
+  axonBin = resolved.axonBin;
+  binaryDir = resolved.tempDir ?? "";
 });
 
 afterEach(async () => {
@@ -125,7 +123,7 @@ describe("resolveRuntimeMode", () => {
   });
 });
 
-describe("AxonAgentRuntime with real axon binary", () => {
+describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
   test("runs openChat -> submit -> wait -> snapshot -> history -> response -> close lifecycle", async () => {
     const dataDir = makeTempDir("crumble-axon-lifecycle-");
     const workDir = makeTempDir("crumble-axon-cwd-");
