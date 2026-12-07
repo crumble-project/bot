@@ -104,6 +104,38 @@ import { listConversations, readEntries } from "./sqlite-archive";
 import type { ArchivedEntry } from "./sqlite-archive";
 import { prepareConversationStorage } from "./storage";
 
+const ALLOWED_THINKING_LEVELS = new Set([
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]);
+
+function isValidProviderModel(ref: string): boolean {
+  const slash = ref.indexOf("/");
+  return slash > 0 && slash < ref.length - 1;
+}
+
+function toProviderModelRef(
+  provider: string | undefined,
+  model: string | undefined,
+): string | undefined {
+  const trimmed = model?.trim() ?? "";
+  if (!trimmed || trimmed === "default") {
+    return undefined;
+  }
+  if (isValidProviderModel(trimmed)) {
+    return trimmed;
+  }
+  const trimmedProvider = provider?.trim() ?? "";
+  if (trimmedProvider && trimmedProvider !== "soma") {
+    return `${trimmedProvider}/${trimmed}`;
+  }
+  return undefined;
+}
+
 type HistoryOptions = PageOptions & {
   includeActiveAssistant?: boolean | undefined;
 };
@@ -857,19 +889,70 @@ export class AxonAgentRuntime implements AgentRuntime {
 
     const knownModels = new Set<string>();
     for (const model of this.callbacks.models.getModels("soma")) {
-      knownModels.add(model.id);
+      if (isValidProviderModel(model.id)) {
+        knownModels.add(model.id);
+      }
     }
-    knownModels.add(agent.model);
-    if (agent.desktopModel?.model) {
-      knownModels.add(agent.desktopModel.model);
+
+    const desktopRef = toProviderModelRef(
+      agent.desktopModel?.provider,
+      agent.desktopModel?.model,
+    );
+    if (desktopRef && knownModels.has(desktopRef)) {
+      knownModels.add(desktopRef);
     }
+
+    let defaultModel = toProviderModelRef(agent.provider, agent.model);
+    if (
+      !defaultModel &&
+      agent.model.trim() &&
+      agent.model.trim() !== "default"
+    ) {
+      const suffix = `/${agent.model.trim()}`;
+      for (const candidate of knownModels) {
+        if (candidate.endsWith(suffix)) {
+          defaultModel = candidate;
+          break;
+        }
+      }
+    }
+    if (
+      defaultModel &&
+      knownModels.size > 0 &&
+      !knownModels.has(defaultModel)
+    ) {
+      const bare = defaultModel.slice(defaultModel.indexOf("/") + 1);
+      const suffix = `/${bare}`;
+      let matched: string | undefined;
+      for (const candidate of knownModels) {
+        if (candidate.endsWith(suffix)) {
+          matched = candidate;
+          break;
+        }
+      }
+      defaultModel = matched ?? [...knownModels][0];
+    }
+    if (!defaultModel) {
+      defaultModel = [...knownModels][0];
+    }
+    if (!defaultModel) {
+      throw new Error(
+        `No valid provider/model available on Soma for bot "${agent.name}" (configured: ${agent.provider}/${agent.model})`,
+      );
+    }
+    knownModels.add(defaultModel);
+
+    const rawThinking = agent.inference?.thinkingLevel ?? "off";
+    const defaultThinking = ALLOWED_THINKING_LEVELS.has(rawThinking)
+      ? rawThinking
+      : "off";
 
     return {
       kind: "soma",
       soma: { endpoint, token },
       models: [...knownModels],
-      defaultModel: agent.model,
-      defaultThinking: agent.inference?.thinkingLevel ?? "off",
+      defaultModel,
+      defaultThinking,
     };
   }
 
