@@ -11,7 +11,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
 export type ArchivedConversation = {
@@ -130,31 +129,22 @@ function withReadonlyDatabase<T>(dbPath: string, run: (db: Database) => T): T {
 
   const walPath = `${dbPath}-wal`;
   if (isWalHeader(dbPath)) {
-    if (hasNonEmptyFile(walPath)) {
-      const tempDir = mkdtempSync(path.join(tmpdir(), "crumble-sqlite-ro-"));
-      try {
-        const tempDbPath = path.join(tempDir, path.basename(dbPath));
-        copyFileSync(dbPath, tempDbPath);
-        copyFileSync(walPath, `${tempDbPath}-wal`);
-        const tempDb = new Database(tempDbPath);
-        try {
-          tempDb.exec("PRAGMA query_only = ON");
-          return run(tempDb);
-        } finally {
-          tempDb.close(false);
-        }
-      } finally {
-        rmSync(tempDir, { recursive: true, force: true });
-      }
-    }
-
-    const immutableUrl = new URL(pathToFileURL(path.resolve(dbPath)).href);
-    immutableUrl.searchParams.set("immutable", "1");
-    const db = new Database(immutableUrl.href, { readonly: true });
+    const tempDir = mkdtempSync(path.join(tmpdir(), "crumble-sqlite-ro-"));
     try {
-      return run(db);
+      const tempDbPath = path.join(tempDir, path.basename(dbPath));
+      copyFileSync(dbPath, tempDbPath);
+      if (hasNonEmptyFile(walPath)) {
+        copyFileSync(walPath, `${tempDbPath}-wal`);
+      }
+      const tempDb = new Database(tempDbPath);
+      try {
+        tempDb.exec("PRAGMA query_only = ON");
+        return run(tempDb);
+      } finally {
+        tempDb.close(false);
+      }
     } finally {
-      db.close(false);
+      rmSync(tempDir, { recursive: true, force: true });
     }
   }
 
