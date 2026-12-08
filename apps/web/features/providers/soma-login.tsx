@@ -12,6 +12,12 @@ const oauthPath = "/v1/providers/soma/oauth";
 const sessionPath = (id: string) =>
   `${oauthPath}/${encodeURIComponent(id)}` as const;
 
+function cancel(sessionId: string) {
+  void send<"cancelSomaOAuth">(sessionPath(sessionId), "DELETE").catch(
+    () => {},
+  );
+}
+
 function verificationLink(value: string) {
   const url = new URL(value);
 
@@ -48,34 +54,12 @@ export function SomaLogin({
     }
 
     let active = true;
-    let id: string | null = null;
-    let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const cancel = (sessionId: string) => {
-      void send<"cancelSomaOAuth">(sessionPath(sessionId), "DELETE").catch(
-        () => {},
-      );
-    };
-    const cleanup = () => {
+    stop.current = () => {
       active = false;
-      clearTimeout(pollTimer);
-      clearTimeout(expiryTimer);
-      if (id !== null) {
-        cancel(id);
-        id = null;
-      }
-    };
-    stop.current = cleanup;
-
-    const fail = (message: string) => {
-      cleanup();
-      setSession(null);
-      setBusy(false);
-      setError(message);
     };
 
     const start = async () => {
+      let id: string | undefined;
       try {
         const result = await call("startSomaOAuth", oauthPath, "POST", attempt);
         if (!active) {
@@ -84,52 +68,84 @@ export function SomaLogin({
         }
         id = result.id;
         const verificationUri = verificationLink(result.verificationUri);
-        const remaining = result.expiresAt - Date.now();
-        if (remaining <= 0) {
-          fail("This sign-in code has expired. Try again.");
-          return;
+        if (result.expiresAt <= Date.now()) {
+          throw new Error("This sign-in code has expired. Try again.");
         }
         setSession({ ...result, verificationUri });
-        expiryTimer = setTimeout(
-          () => fail("This sign-in code has expired. Try again."),
-          remaining,
-        );
+      } catch (error_) {
+        if (id !== undefined) {
+          cancel(id);
+        }
+        if (active) {
+          setBusy(false);
+          setError(
+            error_ instanceof Error
+              ? error_.message
+              : "Sign-in failed. Try again.",
+          );
+        }
+      }
+    };
+    void start();
 
-        const poll = async () => {
-          if (!active) {
-            return;
-          }
-          if (Date.now() >= result.expiresAt) {
-            fail("This sign-in code has expired. Try again.");
-            return;
-          }
-          try {
-            const response = await call(
-              "pollSomaOAuth",
-              sessionPath(result.id),
-              "POST",
-            );
-            if (!active) {
-              return;
-            }
-            if (response.configured) {
-              id = null;
-              cleanup();
-              connected();
-              return;
-            }
-            pollTimer = setTimeout(() => void poll(), result.interval * 1000);
-          } catch (error_) {
-            if (active) {
-              fail(
-                error_ instanceof Error
-                  ? error_.message
-                  : "Sign-in failed. Try again.",
-              );
-            }
-          }
-        };
-        pollTimer = setTimeout(() => void poll(), result.interval * 1000);
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  useEffect(() => {
+    if (!session) {
+      return;
+    }
+
+    let active = true;
+    let configured = false;
+    let pollTimer: ReturnType<typeof setTimeout>;
+    const cleanup = () => {
+      if (!active) {
+        return;
+      }
+      active = false;
+      clearTimeout(pollTimer);
+      clearTimeout(expiryTimer);
+      if (!configured) {
+        cancel(session.id);
+      }
+    };
+    stop.current = cleanup;
+    const fail = (message: string) => {
+      if (!active) {
+        return;
+      }
+      cleanup();
+      setSession(null);
+      setBusy(false);
+      setError(message);
+    };
+    const poll = async () => {
+      if (!active) {
+        return;
+      }
+      if (Date.now() >= session.expiresAt) {
+        fail("This sign-in code has expired. Try again.");
+        return;
+      }
+      try {
+        const response = await call(
+          "pollSomaOAuth",
+          sessionPath(session.id),
+          "POST",
+        );
+        if (!active) {
+          return;
+        }
+        if (response.configured) {
+          configured = true;
+          cleanup();
+          connected();
+          return;
+        }
+        pollTimer = setTimeout(() => void poll(), session.interval * 1000);
       } catch (error_) {
         if (active) {
           fail(
@@ -140,10 +156,18 @@ export function SomaLogin({
         }
       }
     };
-    void start();
+    const expiryTimer = setTimeout(
+      () => fail("This sign-in code has expired. Try again."),
+      Math.max(0, session.expiresAt - Date.now()),
+    );
+    pollTimer = setTimeout(() => void poll(), session.interval * 1000);
 
-    return cleanup;
-  }, [attempt]);
+    return () => {
+      cleanup();
+      clearTimeout(pollTimer);
+      clearTimeout(expiryTimer);
+    };
+  }, [session]);
 
   return (
     <EditorSheet
