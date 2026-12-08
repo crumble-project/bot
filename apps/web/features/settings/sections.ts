@@ -9,7 +9,6 @@ import {
   IconPlug,
   IconSparkles,
   IconUser,
-  IconUsers,
   IconVault,
   IconWebhook,
   IconWorld,
@@ -29,8 +28,7 @@ export type SettingsPath =
   | "/settings/event-relay"
   | "/settings/rescue"
   | "/settings/skills"
-  | "/settings/coding"
-  | "/settings/users";
+  | "/settings/coding";
 
 export type SettingsItem = {
   readonly to: SettingsPath;
@@ -87,7 +85,6 @@ const SETTINGS_GROUPS: ReadonlyArray<SettingsGroup> = [
     items: [
       { to: "/settings/skills", label: "Skills", icon: IconSparkles },
       { to: "/settings/coding", label: "Workspaces", icon: IconCode },
-      { to: "/settings/users", label: "Users", icon: IconUsers, admin: true },
     ],
   },
 ];

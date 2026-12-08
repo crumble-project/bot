@@ -15,11 +15,20 @@ export function returnPath(next: string | null | undefined): string {
     return "/";
   }
 
-  if (next.startsWith("//") || next.startsWith("/\\")) {
+  if (
+    next.startsWith("//") ||
+    next.includes("\\") ||
+    Array.from(next).some(
+      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+    )
+  ) {
     return "/";
   }
 
-  if (next === "/connect" || next.startsWith("/connect?")) {
+  const origin = "https://crumble.invalid";
+  const url = new URL(next, origin);
+
+  if (url.origin !== origin || url.pathname === "/connect") {
     return "/";
   }
 

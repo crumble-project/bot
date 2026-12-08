@@ -20,8 +20,11 @@ can't edit files, run commands, or use a desktop.
 
 ## Install
 
-Pick one of the three ways below. They all end with the server listening on
-`127.0.0.1:7337`.
+Configure [Authentik](/self-hosting/configuration#authentik) first. Normal server startup requires its full issuer URL, client ID, and client secret.
+Set `CRUMBLE_PUBLIC_URL` to your HTTPS origin and register its `/api/auth/callback/authentik` callback in Authentik.
+
+Choose Docker or Bun. The server listens on `127.0.0.1:7337`. For credential-free local development, use
+[`bun run dev:emulate`](/contributing#run-credential-free-local-development) instead.
 
 ### The Published Image
 
@@ -30,8 +33,11 @@ This is the quickest way to a running server:
 ```bash
 docker run -d --name crumble --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:7337:7337 -v crumble:/var/lib/crumble \
+  --env-file .env.authentik \
   ghcr.io/crumble-project/crumble-server:0.7.0
 ```
+
+Save your [Authentik variables](/self-hosting/configuration#authentik) in `.env.authentik` before running this command. Keep that file private.
 
 All data lives in the `crumble` volume, so the container itself is disposable.
 To upgrade, remove the container and run the same command with the new
@@ -39,7 +45,7 @@ version.
 
 ### Docker Compose
 
-Build the image from a checkout:
+Build the image from a checkout. Pass the required Authentik variables and `CRUMBLE_PUBLIC_URL` into the Compose service's environment:
 
 ```bash
 git clone https://github.com/crumble-project/bot.git
@@ -49,7 +55,7 @@ docker compose up -d --build
 
 ### Bun
 
-Run the server straight from a checkout:
+Run the server from a checkout with the required Authentik variables and `CRUMBLE_PUBLIC_URL` exported in your shell:
 
 ```bash
 git clone https://github.com/crumble-project/bot.git
@@ -61,16 +67,13 @@ bun run start
 If you're working on the server itself, use `bun run dev` instead, which
 restarts on every file change.
 
-## Create Your Account
+## Sign in
 
-Open `http://127.0.0.1:7337` and sign up with an email address and a
-password, or with a passkey alone. The first account is the server's
-**admin**.
+Open your configured public URL and select **Sign in with Authentik**. Your first sign-in creates your Crumble account.
+Admin access comes from the configured Authentik group, not account creation order.
 
-**Until an admin closes sign-up, anyone who can reach the server can create an
-account.** The server listens on `127.0.0.1` by default, so only your own
-machine can reach it. Before you open it to a network, close sign-up and read
-[Configuration](/self-hosting/configuration).
+If you already have local accounts, [link them explicitly](/self-hosting/configuration#link-existing-accounts) before disabling migration.
+Matching email addresses never link accounts automatically.
 
 Each account is a world of its own. Bots, chats, memories, provider sign-ins,
 and workspaces in one account are invisible to every other account on the

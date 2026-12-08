@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { signedOut } from "@/lib/session";
+import { useIdentity } from "@/lib/identity";
 import { queryClient } from "@/lib/api";
 import {
   authClient,
@@ -434,13 +435,86 @@ function Account() {
   );
 }
 
+function LinkAuthentik() {
+  const session = useSession();
+  const accounts = useQuery({
+    queryKey: ["identity-accounts", session.data?.user.id],
+    enabled: Boolean(session.data),
+    queryFn: async () => {
+      const result = await authClient.listAccounts();
+
+      if (result.error || !result.data) {
+        throw new Error(
+          result.error?.message ?? "Unable to check linked accounts.",
+        );
+      }
+
+      return result.data;
+    },
+  });
+  const linked = accounts.data?.some(
+    (account) => account.providerId === "authentik",
+  );
+  const link = useMutation({
+    mutationFn: async () => {
+      const result = await authClient.linkSocial({
+        provider: "authentik",
+        callbackURL: "/settings/general",
+      });
+
+      if (result.error) {
+        throw new Error(result.error.message);
+      }
+    },
+  });
+
+  return (
+    <Section title="Authentik">
+      <SettingRow
+        title={linked ? "Authentik linked" : "Link your existing account"}
+        description={
+          linked
+            ? "You can sign in with Authentik to use this account and its bots."
+            : "Sign in to Authentik to keep using this account and its bots."
+        }
+      >
+        {!linked && (
+          <Button
+            variant="outline"
+            disabled={
+              !session.data ||
+              accounts.isPending ||
+              accounts.isFetching ||
+              accounts.isError ||
+              link.isPending
+            }
+            onClick={() => link.mutate()}
+          >
+            Link Authentik
+          </Button>
+        )}
+      </SettingRow>
+      {accounts.error && <SectionError>{accounts.error.message}</SectionError>}
+      {!linked && link.error && (
+        <SectionError>{link.error.message}</SectionError>
+      )}
+    </Section>
+  );
+}
+
 export function GeneralSettings() {
+  const identity = useIdentity();
+
   return (
     <Page title="Account">
       <Appearance />
       <Account />
       <Notifications />
-      <Passkeys />
+      {identity.data?.authentik === false && <Passkeys />}
+      {identity.data?.authentik && identity.data.migration && <LinkAuthentik />}
+      {identity.error && (
+        <SectionError>Unable to load sign-in settings.</SectionError>
+      )}
     </Page>
   );
 }

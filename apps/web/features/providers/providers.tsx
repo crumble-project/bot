@@ -35,6 +35,7 @@ import {
 import type { Provider } from "./api";
 import { ProviderTile } from "./provider-tile";
 import { UsageView } from "./usage";
+import { SomaLogin } from "./soma-login";
 
 function keyStatus(provider: Provider, managers: Array<PasswordManager>) {
   if (!provider.apiKey.passwordManager) {
@@ -108,7 +109,11 @@ function ProviderActions({
       {!editing && (
         <DropdownMenuItem onClick={() => setEditing(true)}>
           <IconKey />
-          {provider.requiresBaseUrl ? "Edit connection" : "Replace key"}
+          {provider.provider === "soma"
+            ? "Reconnect"
+            : provider.requiresBaseUrl
+              ? "Edit connection"
+              : "Replace key"}
         </DropdownMenuItem>
       )}
       <DropdownMenuItem
@@ -146,9 +151,18 @@ function ProviderRow({ provider }: { provider: Provider }) {
       >
         <ProviderActions provider={provider} credential={credential} />
       </SettingRow>
-      {credential.editing && (
-        <ProviderKeySheet provider={provider} credential={credential} />
-      )}
+      {credential.editing &&
+        (provider.provider === "soma" ? (
+          <SomaLogin
+            baseUrl={provider.baseUrl ?? ""}
+            onClose={() => {
+              credential.setEditing(false);
+              credential.save.reset();
+            }}
+          />
+        ) : (
+          <ProviderKeySheet provider={provider} credential={credential} />
+        ))}
       {credential.save.isError && !credential.editing && (
         <div className="flex flex-col gap-2 px-3 pb-3 pl-14">
           <FieldError>{credential.save.error?.message}</FieldError>

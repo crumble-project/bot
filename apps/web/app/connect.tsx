@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { resetSession, returnPath } from "@/lib/session";
+import { useIdentity } from "@/lib/identity";
 import {
   authClient,
   INVITE_HEADER,
@@ -40,19 +41,21 @@ const MODE_COPY = {
 
 const invite = new URLSearchParams(location.search).get("invite") ?? undefined;
 
-function enter() {
+function enter(migration = false) {
   resetSession();
   window.location.assign(
-    returnPath(new URLSearchParams(location.search).get("next")),
+    migration
+      ? "/settings/general"
+      : returnPath(new URLSearchParams(location.search).get("next")),
   );
 }
 
-function usePasskeySignIn(mode: Mode) {
+function usePasskeySignIn(mode: Mode, migration: boolean) {
   const [attempt, setAttempt] = useState(0);
 
   const signIn = useMutation({
     mutationFn: async () => passkeyDone(await authClient.signIn.passkey()),
-    onSuccess: (done) => (done ? enter() : setAttempt((n) => n + 1)),
+    onSuccess: (done) => (done ? enter(migration) : setAttempt((n) => n + 1)),
     onError: () => setAttempt((n) => n + 1),
   });
 
@@ -72,7 +75,7 @@ function usePasskeySignIn(mode: Mode) {
 
       try {
         if (passkeyDone(await authClient.signIn.passkey({ autoFill: true }))) {
-          enter();
+          enter(migration);
         }
       } catch {}
     })();
@@ -81,12 +84,12 @@ function usePasskeySignIn(mode: Mode) {
       cancelled = true;
       WebAuthnAbortService.cancelCeremony();
     };
-  }, [mode, attempt]);
+  }, [mode, attempt, migration]);
 
   return signIn;
 }
 
-function useConnect(mode: Mode, credentials: Credentials) {
+function useConnect(mode: Mode, credentials: Credentials, migration: boolean) {
   const { email, password, name } = credentials;
 
   return useMutation({
@@ -107,7 +110,7 @@ function useConnect(mode: Mode, credentials: Credentials) {
         throw new Error(result.error.message);
       }
     },
-    onSuccess: enter,
+    onSuccess: () => enter(migration),
   });
 }
 
@@ -137,15 +140,17 @@ function canConnect(mode: Mode, { email, password, name }: Credentials) {
 }
 
 function PasskeyAction({
+  migration,
   mode,
   credentials,
   onStart,
 }: {
+  migration: boolean;
   mode: Mode;
   credentials: { email: string; name: string };
   onStart: () => void;
 }) {
-  const signIn = usePasskeySignIn(mode);
+  const signIn = usePasskeySignIn(mode, migration);
   const signUp = usePasskeySignUp(credentials);
   const action = mode === "sign-in" ? signIn : signUp;
 
@@ -233,7 +238,80 @@ function CredentialFields({
 }
 
 export function Connect() {
-  const [mode, setMode] = useState<Mode>(invite ? "sign-up" : "sign-in");
+  const identity = useIdentity();
+
+  if (!identity.data) {
+    return (
+      <div className="mx-auto mt-[20vh] w-full max-w-xs px-4" role="status">
+        {identity.error ? (
+          <FieldGroup>
+            <FieldError>Unable to load sign-in options.</FieldError>
+            <Button onClick={() => void identity.refetch()}>Try again</Button>
+          </FieldGroup>
+        ) : (
+          "Loading sign-in…"
+        )}
+      </div>
+    );
+  }
+
+  return identity.data.authentik ? (
+    <AuthentikConnect migration={identity.data.migration} />
+  ) : (
+    <LocalConnect />
+  );
+}
+
+function AuthentikConnect({ migration }: { migration: boolean }) {
+  const [linking, setLinking] = useState(false);
+  const signIn = useMutation({
+    mutationFn: async () => {
+      const result = await authClient.signIn.social({
+        provider: "authentik",
+        callbackURL: returnPath(
+          new URLSearchParams(location.search).get("next"),
+        ),
+        errorCallbackURL: "/connect?error=authentik",
+      });
+
+      if (result.error) {
+        throw new Error(result.error.message);
+      }
+    },
+  });
+
+  if (migration && linking) {
+    return <LocalConnect migration />;
+  }
+
+  return (
+    <div className="mx-auto mt-[20vh] w-full max-w-xs px-4">
+      <FieldGroup>
+        <h1 className="font-heading text-xl font-semibold">Crumble</h1>
+        <Button disabled={signIn.isPending} onClick={() => signIn.mutate()}>
+          Sign in with Authentik
+        </Button>
+        {(signIn.error ||
+          new URLSearchParams(location.search).has("error")) && (
+          <FieldError>
+            {signIn.error?.message ??
+              "Authentik sign-in failed. Please try again."}
+          </FieldError>
+        )}
+        {migration && (
+          <Button variant="ghost" onClick={() => setLinking(true)}>
+            Link an existing account
+          </Button>
+        )}
+      </FieldGroup>
+    </div>
+  );
+}
+
+function LocalConnect({ migration = false }: { migration?: boolean }) {
+  const [mode, setMode] = useState<Mode>(
+    !migration && invite ? "sign-up" : "sign-in",
+  );
 
   const [credentials, setCredentials] = useState({
     email: "",
@@ -243,7 +321,7 @@ export function Connect() {
 
   const copy = MODE_COPY[mode];
 
-  const connect = useConnect(mode, credentials);
+  const connect = useConnect(mode, credentials, migration);
   const error = connect.error;
 
   return (
@@ -272,20 +350,23 @@ export function Connect() {
         </Button>
         <PasskeyAction
           key={mode}
+          migration={migration}
           mode={mode}
           credentials={credentials}
           onStart={connect.reset}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => {
-            setMode(copy.other);
-            connect.reset();
-          }}
-        >
-          {copy.switch}
-        </Button>
+        {!migration && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              setMode(copy.other);
+              connect.reset();
+            }}
+          >
+            {copy.switch}
+          </Button>
+        )}
       </FieldGroup>
     </form>
   );

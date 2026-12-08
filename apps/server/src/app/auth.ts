@@ -28,6 +28,15 @@ import type { Invites } from "./invites";
 import { serverSettingsStore, serverTables } from "./server-settings";
 import type { ServerSettingsStore } from "./server-settings";
 
+import { createAuthMiddleware } from "better-auth/api";
+import {
+  authentikAccess,
+  authentikProfile,
+  authentikProvider,
+  authentikRole,
+} from "./authentik";
+import type { AuthentikConfig } from "./authentik";
+
 export const ADMIN_ROLE = "admin";
 
 const PasskeySignUp = Schema.fromJsonString(
@@ -136,11 +145,27 @@ const storedPins = fallingBackTo(
   [],
 );
 
-const userDatabaseHooks = (gate: SignUpGate, hooks: AccountHooks) =>
+const userDatabaseHooks = (
+  gate: SignUpGate,
+  hooks: AccountHooks,
+  identity?: AuthentikConfig,
+  roles = new WeakMap<object, string>(),
+  identityChanged = (_userId: string) => {},
+) =>
   ({
     user: {
       update: {
-        async after(user) {
+        async before(user, context) {
+          const role = context && roles.get(context);
+          if (identity && role) {
+            return { data: { ...user, role } };
+          }
+          return;
+        },
+        async after(user, context) {
+          if (context && roles.has(context)) {
+            identityChanged(user.id);
+          }
           hooks.onPinsChanged?.(
             user.id,
             storedPins.parse(user["pinnedConversations"]),
@@ -151,6 +176,13 @@ const userDatabaseHooks = (gate: SignUpGate, hooks: AccountHooks) =>
         async before(user, context) {
           if (!context) {
             throw signUpClosed();
+          }
+          if (identity) {
+            const role = roles.get(context);
+            if (!role) {
+              throw signUpClosed();
+            }
+            return { data: { ...user, role } };
           }
           const adapter = await getCurrentAdapter(context.context.adapter);
 
@@ -176,6 +208,9 @@ const userDatabaseHooks = (gate: SignUpGate, hooks: AccountHooks) =>
           }
         },
         async after(user, context) {
+          if (context && roles.has(context)) {
+            identityChanged(user.id);
+          }
           const invite = context?.headers?.get(INVITE_HEADER);
 
           if (invite) {
@@ -249,7 +284,10 @@ function authOptions(
   secretPath: string,
   gate: SignUpGate,
   hooks: AccountHooks,
+  identity?: AuthentikConfig,
+  identityChanged = (_userId: string) => {},
 ) {
+  const roles = new WeakMap<object, string>();
   const passkeyOrigin = passkeyOriginFor(baseURL);
 
   return {
@@ -258,15 +296,92 @@ function authOptions(
     secret: readFileSync(secretPath, "utf8").trim(),
     database,
     trustedOrigins: trustedOriginsFor(baseURL),
-    emailAndPassword: { enabled: true },
+    emailAndPassword: {
+      enabled: !identity || identity.migration,
+      disableSignUp: !!identity,
+    },
+    account: identity
+      ? {
+          encryptOAuthTokens: true,
+          accountLinking: {
+            enabled: true,
+            disableImplicitLinking: true,
+            updateUserInfoOnLink: true,
+          },
+        }
+      : undefined,
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (!identity) {
+          return;
+        }
+        if (
+          ctx.path === "/callback/:id" &&
+          ctx.params?.["id"] === "authentik"
+        ) {
+          return;
+        }
+        if (ctx.path === "/get-access-token" && !ctx.request && !ctx.headers) {
+          return;
+        }
+        const allowed = [
+          "/sign-in/social",
+          "/callback/authentik",
+          "/link-social",
+          "/get-session",
+          "/sign-out",
+          "/list-accounts",
+          "/update-user",
+          "/revoke-session",
+          "/revoke-sessions",
+          "/revoke-other-sessions",
+          "/list-sessions",
+        ];
+        if (identity.migration) {
+          allowed.push(
+            "/sign-in/email",
+            "/passkey/generate-authenticate-options",
+            "/passkey/verify-authentication",
+          );
+        }
+        if (!allowed.includes(ctx.path)) {
+          throw new APIError("FORBIDDEN", {
+            message: "Managed by Authentik",
+          });
+        }
+      }),
+    },
     session: { cookieCache: { enabled: false } },
     rateLimit: { enabled: true, storage: "database" },
-    user: { additionalFields: userPreferenceFields },
-    databaseHooks: userDatabaseHooks(gate, hooks),
+    user: {
+      additionalFields: userPreferenceFields,
+      validateUserInfo(data, context) {
+        if (!identity) {
+          return;
+        }
+        if (
+          data.source.method !== "oauth" ||
+          data.source.oauth?.providerId !== "authentik"
+        ) {
+          return { error: "authentik_required" };
+        }
+        const profile = authentikProfile.parse(data.source.oauth.profile);
+        roles.set(context, authentikRole(identity, profile.groups));
+        return;
+      },
+    },
+    databaseHooks: userDatabaseHooks(
+      gate,
+      hooks,
+      identity,
+      roles,
+      identityChanged,
+    ),
     plugins: [
       bearer(),
       admin(),
       serverTables(),
+      ...(identity ? [authentikProvider(identity)] : []),
       passkey({
         rpID: new URL(passkeyOrigin).hostname,
         rpName: "Crumble",
@@ -281,6 +396,7 @@ export async function createAuth(
   dataDir: string,
   baseURL: string,
   hooks: AccountHooks = {},
+  identity?: AuthentikConfig,
 ) {
   const secretPath = join(dataDir, ".auth-secret");
 
@@ -294,7 +410,16 @@ export async function createAuth(
   const database = new Database(join(dataDir, "auth.sqlite"));
   database.run("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   const gate = signUpGate();
-  const options = authOptions(database, baseURL, secretPath, gate, hooks);
+  const accessCache = new Map<string, { allowed: boolean; expires: number }>();
+  const options = authOptions(
+    database,
+    baseURL,
+    secretPath,
+    gate,
+    hooks,
+    identity,
+    (userId) => accessCache.delete(userId),
+  );
 
   try {
     const { runMigrations } = await getMigrations(options);
@@ -332,9 +457,122 @@ export async function createAuth(
     const inviteStore = invites(adapter);
 
     gate.connect(settings, inviteStore);
-    await ensureAdmin(adapter);
+    if (!identity) {
+      await ensureAdmin(adapter);
+    }
+    const context = await auth.$context;
+    const suspended = new Set<string>();
+    const exists = (id: string) =>
+      users
+        .select({ id: authUsers.id })
+        .from(authUsers)
+        .where(eq(authUsers.id, id))
+        .get() !== undefined;
+    const linkedAccount = async (id: string) =>
+      (await context.internalAdapter.findAccounts(id)).find(
+        (account) => account.providerId === "authentik",
+      );
+    const inFlight = new Map<string, Promise<boolean>>();
+    const verifyAccess = async (userId: string): Promise<boolean> => {
+      if (!exists(userId)) {
+        return false;
+      }
+      if (!identity) {
+        return true;
+      }
+      try {
+        const account = await linkedAccount(userId);
+        if (!account) {
+          if (identity.migration) {
+            return true;
+          }
+          suspended.add(userId);
+          await context.internalAdapter.deleteUserSessions(userId);
+          return false;
+        }
+        const tokens = await auth.api.getAccessToken({
+          body: { accountId: account.id, userId },
+        });
+        const role = await authentikAccess(
+          identity,
+          tokens.accessToken,
+          account.accountId,
+        );
+        if (role === null) {
+          suspended.add(userId);
+          await context.internalAdapter.deleteUserSessions(userId);
+          return false;
+        }
+        await adapter.update({
+          model: "user",
+          where: [{ field: "id", value: userId }],
+          update: { role },
+        });
+        suspended.delete(userId);
+        return true;
+      } catch {
+        suspended.add(userId);
+        return false;
+      }
+    };
+    const checkAccess = (userId: string, force = false): Promise<boolean> => {
+      const cached = accessCache.get(userId);
+      if (!force && cached && cached.expires > Date.now()) {
+        return Promise.resolve(cached.allowed);
+      }
+      const pending = inFlight.get(userId);
+      if (pending) {
+        return pending;
+      }
+      const checking = verifyAccess(userId)
+        .then((allowed) => {
+          accessCache.set(userId, { allowed, expires: Date.now() + 30_000 });
+          return allowed;
+        })
+        .finally(() => inFlight.delete(userId));
+      inFlight.set(userId, checking);
+      return checking;
+    };
+    if (identity && !identity.migration) {
+      const cutoverPath = join(dataDir, ".authentik-cutover");
+      if (!existsSync(cutoverPath)) {
+        await adapter.deleteMany({ model: "session", where: [] });
+        writeFileSync(cutoverPath, identity.issuer, {
+          mode: 0o600,
+          flag: "wx",
+        });
+      }
+      for (const user of await adapter.findMany<{ id: string }>({
+        model: "user",
+        limit: 1_000_000,
+      })) {
+        suspended.add(user.id);
+        if (!(await linkedAccount(user.id))) {
+          await context.internalAdapter.deleteUserSessions(user.id);
+        }
+      }
+    }
 
     return {
+      identity,
+      checkAccess,
+      activeUsers: async (): Promise<Array<string>> => {
+        const all = await adapter.findMany<{ id: string }>({
+          model: "user",
+          limit: 1_000_000,
+        });
+        const active: Array<string> = [];
+        for (const user of all) {
+          if (
+            !identity ||
+            identity.migration ||
+            (await linkedAccount(user.id))
+          ) {
+            active.push(user.id);
+          }
+        }
+        return active;
+      },
       auth,
       settings,
       invites: inviteStore,
@@ -348,11 +586,15 @@ export async function createAuth(
           ],
         })) > 0,
       hasUser: (id: string) =>
-        users
-          .select({ id: authUsers.id })
-          .from(authUsers)
-          .where(eq(authUsers.id, id))
-          .get() !== undefined,
+        exists(id) &&
+        (!identity ||
+          (!suspended.has(id) &&
+            (identity.migration ||
+              database
+                .query(
+                  "SELECT id FROM account WHERE userId = ? AND providerId = 'authentik' LIMIT 1",
+                )
+                .get(id) !== null))),
       close: () => database.close(),
     };
   } catch (error) {

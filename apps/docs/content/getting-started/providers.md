@@ -10,10 +10,32 @@ Crumble connects to models through [Soma](https://github.com/crumble-project/som
 ## Connect Soma
 
 1. Open **Settings** > **Providers**, find **Soma**, and select **Connect**.
-2. Enter the Soma server URL (such as `http://127.0.0.1:7662` or your Tailscale address) and bearer token (or a password manager reference).
-3. Save and pick any discovered Soma model for your bots.
+2. Enter your Soma server URL, such as `http://127.0.0.1:7662` or your Tailscale address.
+3. Select **Sign in**.
+4. Open the verification link and approve the displayed code in Soma.
+5. Pick a discovered Soma model for your bots.
 
-When no per-account Soma connection is saved, Crumble falls back to `SOMA_URL` and `SOMA_TOKEN` from the server environment if both are set.
+Crumble stores the approved bearer token encrypted for your account. Soma bearer tokens don't expire, so Crumble doesn't refresh them. You can revoke the token in Soma.
+
+## Device sign-in API
+
+Start sign-in with `POST /v1/providers/soma/oauth` and a JSON body containing `baseUrl`.
+The response contains `id`, `userCode`, `verificationUri`, `expiresAt`, and `interval`.
+`expiresAt` is the expiry time in milliseconds since the Unix epoch. `interval` is the minimum polling interval in seconds.
+
+Approve `userCode` at `verificationUri`, then poll with `POST /v1/providers/soma/oauth/{id}` without a request body.
+The response is `{ "configured": false }` while approval is pending and `{ "configured": true }` after Crumble stores the token.
+To cancel pending sign-in, send `DELETE /v1/providers/soma/oauth/{id}`; success returns `204`.
+These responses never contain the device code or bearer token.
+
+## Advanced and legacy connections
+
+The existing `PUT /v1/providers/soma` endpoint still accepts `baseUrl` with a bearer token in `value` or a password manager `reference`.
+Use this backward-compatible path only with a token supported by your Soma server.
+New Soma versions no longer support root tokens; use device sign-in to obtain a revocable bearer token.
+
+When no per-account Soma connection is saved, Crumble falls back to `SOMA_URL` and `SOMA_TOKEN` if both environment variables are set.
+`SOMA_TOKEN` must contain a bearer token supported by your Soma server, not a legacy root token on new Soma versions.
 
 ## Usage
 

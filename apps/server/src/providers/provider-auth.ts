@@ -4,6 +4,7 @@ import { ProviderCredentials } from "./provider-credentials";
 import type { ProviderCredentialStore } from "./provider-credentials";
 import { ProviderModels } from "./providers";
 import type { SecretInput } from "../contract/secrets";
+import { SomaSignIn } from "./soma/oauth";
 
 export type ProviderSignInsAccess = {
   readonly models: Models;
@@ -13,10 +14,39 @@ export type ProviderSignInsAccess = {
     baseUrl?: string,
   ) => Promise<void>;
   readonly signOut: (providerId: string) => Promise<void>;
+  readonly startSomaOAuth: SomaSignIn["start"];
+  readonly pollSomaOAuth: SomaSignIn["poll"];
+  readonly cancelSomaOAuth: SomaSignIn["cancel"];
   readonly status: (
     providerId: string,
   ) => ReturnType<ProviderCredentialStore["status"]>;
 };
+
+export function providerSignIns(
+  credentials: ProviderCredentialStore,
+  models: Models,
+): ProviderSignInsAccess {
+  const soma = new SomaSignIn(credentials);
+  return {
+    models,
+    setApiKey: (providerId, key, baseUrl) => {
+      if (providerId === "soma") {
+        soma.cancel();
+      }
+      return credentials.setApiKey(providerId, key, baseUrl);
+    },
+    signOut: (providerId) => {
+      if (providerId === "soma") {
+        soma.cancel();
+      }
+      return credentials.delete(providerId);
+    },
+    startSomaOAuth: (baseUrl) => soma.start(baseUrl),
+    pollSomaOAuth: (id) => soma.poll(id),
+    cancelSomaOAuth: (id) => soma.cancel(id),
+    status: (providerId) => credentials.status(providerId),
+  };
+}
 
 export class ProviderSignIns extends Context.Service<
   ProviderSignIns,
@@ -27,17 +57,13 @@ export class ProviderSignIns extends Context.Service<
     Effect.gen(function* () {
       const credentials = yield* ProviderCredentials;
       const models = yield* ProviderModels;
-
-      const access: ProviderSignInsAccess = {
-        models,
-        setApiKey: (providerId, key, baseUrl) =>
-          credentials.setApiKey(providerId, key, baseUrl),
-        signOut: (providerId) => credentials.delete(providerId),
-        status: (providerId) => credentials.status(providerId),
-      };
+      const access = providerSignIns(credentials, models);
 
       return yield* Effect.acquireRelease(Effect.succeed(access), () =>
-        Effect.promise(() => credentials.idle()),
+        Effect.promise(() => {
+          access.cancelSomaOAuth();
+          return credentials.idle();
+        }),
       );
     }),
   );

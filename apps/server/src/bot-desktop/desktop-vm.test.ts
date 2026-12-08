@@ -6,13 +6,16 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Effect } from "effect";
 import { createComputerUse } from "./computer-use";
 import { desktopControlResponse } from "../contract/api-responses";
-import { startServer } from "../app/server";
+import { startServer as startIdentityServer } from "../app/server";
 import { acquireWorkspaces } from "../workspaces/machine-workspaces";
 import { connectRfb } from "../../test/fixtures/rfb-client";
 import {
   WORKSPACE_BACKENDS,
   eventually,
 } from "../../test/fixtures/workspace-backends";
+
+const startServer = (options: Parameters<typeof startIdentityServer>[0]) =>
+  startIdentityServer({ ...options, identity: "local" });
 
 const namePrefix = `crumble-desktop-test-${process.pid}`;
 

@@ -106,6 +106,35 @@ export function registerProviderRoutes(options: ProviderRoutesOptions) {
     );
   });
 
+  register.plain(routes.startSomaOAuth, async (c) => {
+    const result = await providerAuth.startSomaOAuth(
+      c.req.valid("json").baseUrl,
+    );
+
+    return c.json(
+      {
+        id: result.id,
+        userCode: result.userCode,
+        verificationUri: result.verificationUri,
+        expiresAt: result.expiresAt,
+        interval: result.interval,
+      },
+      200,
+    );
+  });
+
+  register.plain(routes.pollSomaOAuth, async (c) => {
+    const result = await providerAuth.pollSomaOAuth(c.req.valid("param").id);
+
+    return c.json({ configured: result.configured }, 200);
+  });
+
+  register.plain(routes.cancelSomaOAuth, (c) => {
+    providerAuth.cancelSomaOAuth(c.req.valid("param").id);
+
+    return c.body(null, 204);
+  });
+
   register.plain(routes.putProvider, async (c) => {
     const name = provider.parse(c.req.param("provider"));
     const input = c.req.valid("json");

@@ -12,51 +12,68 @@ When you run `bun run dev`, the coding and desktop images default to their
 published `:main` versions. Every other startup command leaves both images
 unset.
 
-## Exposing the Server
+## Expose the server
 
-**Sign-up starts open, so anyone who can reach the server can create an
-account.** That's harmless on `127.0.0.1`, where it listens by default. To use
-it from other devices:
-
-1. Close sign-up, as described in [Users and Sign-Up](#users-and-sign-up).
+1. Configure [Authentik](#authentik) before starting the server.
 2. Put the server behind a reverse proxy that serves HTTPS.
-3. Set `CRUMBLE_PUBLIC_URL` to the public `https://` address.
+3. Set `CRUMBLE_PUBLIC_URL` to the public `https://` origin.
 
-If sign-in fails through the proxy or from another hostname, the server
-doesn't know its public address: `CRUMBLE_PUBLIC_URL` is missing or wrong.
+If sign-in fails through the proxy, check that `CRUMBLE_PUBLIC_URL` matches the browser address and Authentik callback.
 
-## Users and Sign-Up
+## Authentik
 
-The first account on a server is its **admin**. A server that had accounts
-before admins existed makes its oldest account the admin.
+Authentik is the only production identity source. Normal startup fails without these variables:
 
-Admins manage accounts in **Settings** > **Users**, a tab only admins see:
+```bash
+CRUMBLE_PUBLIC_URL=https://crumble.example
+CRUMBLE_AUTHENTIK_ISSUER=https://auth.example/application/o/crumble/
+CRUMBLE_AUTHENTIK_CLIENT_ID=CLIENT_ID
+CRUMBLE_AUTHENTIK_CLIENT_SECRET=CLIENT_SECRET
+```
 
-- **Users**: every account, with an action to make it an admin or a regular
-  user, or to remove it with all its bots and data. The server keeps at least
-  one admin.
-- **Invite**: creates a one-time link for one new account. The link is shown
-  once; revoke an unused one from the list.
-- **Open sign-up**: turn it off to allow new accounts only through invite
-  links.
+Replace `CLIENT_ID` and `CLIENT_SECRET` with your Authentik provider credentials. Replace the example origins with your addresses.
+The issuer must be the full provider issuer URL, including `/application/o/crumble/`, not just the Authentik origin.
 
-The settings every workspace shares are in **Settings** > **Coding**; see
-[Set Up Workspaces](/self-hosting/workspaces#workspace-settings).
+1. Create an OpenID Connect (OIDC) provider and application in Authentik.
+2. Register the exact callback `https://crumble.example/api/auth/callback/authentik`, using your `CRUMBLE_PUBLIC_URL` origin.
+3. Allow the scopes `openid profile email offline_access`.
+4. Configure userinfo to include `groups`, `email`, and `email_verified`.
+5. Assign application access and admin group membership in Authentik.
+6. Configure the environment variables and restart Crumble.
 
-Regular users manage only their own bots. Over the API, the admin routes are
-under `/v1/admin/`.
+Web and native users select **Sign in with Authentik**. First sign-in creates a new Crumble account automatically.
+Admins belong to `crumble-admins`, or the group named by `CRUMBLE_AUTHENTIK_ADMIN_GROUP`.
+There is no first-user promotion. Crumble has no production user creation, editing, deletion, invites, or sign-up settings.
+Manage identities and application access in Authentik. Admins still manage shared workspace settings in **Settings** > **Coding**.
 
-## Passkeys
+Crumble introspects OAuth tokens approximately every 60 seconds. Disabled users and revoked tokens lose session access on a subsequent check, not instantly.
+A denied check closes the account runtime: bots, automations, workspaces, and gateways stop. Data stays intact.
+Authentik outages also deny access and stop runtimes; later checks allow recovery when access is valid again.
+**Verify real Authentik disablement, revocation, group claims, and outage recovery before deployment.**
 
-Passkeys belong to the hostname of the server's address. The server takes it
-from `CRUMBLE_PUBLIC_URL`, then `BETTER_AUTH_URL`, then `localhost` when it
-listens on loopback.
+Signing out of Crumble ends only the Crumble session. It does not sign you out of Authentik globally.
 
-Browsers don't offer passkeys at an IP address, or at a plain `http://`
-address other than `localhost`. **Changing the hostname later invalidates
-every passkey.** Accounts then sign in with their passwords until they add new
-ones. An account created with a passkey alone has no password, so it can't sign
-in at the new hostname.
+### Link existing accounts
+
+Existing accounts must be linked explicitly. Matching email addresses never link accounts automatically.
+
+1. Stop Crumble and [back up the complete data directory](/self-hosting/backups), including encryption keys.
+2. Configure Authentik as described in [Authentik](#authentik).
+3. Set `CRUMBLE_AUTH_MIGRATION=1` and start Crumble.
+4. Ask each existing user to select **Link existing account** and sign in with their old email/password or passkey.
+5. Ask each user to open **Account**, select **Link Authentik**, and authenticate with Authentik.
+6. After users link their accounts, unset `CRUMBLE_AUTH_MIGRATION` and restart Crumble.
+
+Linking preserves the existing user ID, history, and bots. Migration temporarily permits old local sign-in only for this transition.
+Unlinked accounts fail closed after migration is disabled. Their data remains; Crumble does not delete them automatically.
+Keep the original hostname during migration if users need existing passkeys, which are bound to that hostname.
+
+### Local development
+
+Use `bun run dev:emulate` for an isolated, credential-free profile with local identity and scripted model replies.
+Ordinary `bun run dev` still requires Authentik configuration.
+Local identity is allowed only in isolated development profiles or explicit programmatic tests with `identity: 'local'`.
+Missing Authentik configuration never enables a production fallback.
 
 ## Encryption Key
 
@@ -149,20 +166,24 @@ and unread counters are unchanged.
 
 ## Environment Variables
 
-| Variable                          | Default            | Purpose                                                                                                   |
-| --------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------- |
-| `CRUMBLE_DATA_DIR`                | `./data`           | Where the server stores accounts and all account data.                                                    |
-| `CRUMBLE_HOST`                    | `127.0.0.1`        | Listen address. Keep it on loopback unless the server is behind HTTPS.                                    |
-| `CRUMBLE_PORT`                    | `7337`             | Listen port.                                                                                              |
-| `CRUMBLE_PUBLIC_URL`              | Unset              | Public `https://` address, used for sign-in and for MCP OAuth client metadata.                            |
-| `BETTER_AUTH_URL`                 | The listen address | Browser address for sign-in. `CRUMBLE_PUBLIC_URL` overrides it.                                           |
-| `CRUMBLE_MASTER_KEY`              | Unset              | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key). |
-| `CRUMBLE_SKILLS_DIR`              | `./skills`         | Directory of default skills (reloaded live; follows symlinked folders).                                   |
-| `CRUMBLE_WORKSPACE_BACKEND`       | Microsandbox       | Set to `railway` to run workspaces on Railway. See [Set Up Workspaces](/self-hosting/workspaces).         |
-| `CRUMBLE_WORKSPACE_IMAGE`         | Unset              | Microsandbox image for workspaces. Enables coding jobs.                                                   |
-| `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset              | Microsandbox image with a desktop. Enables bot desktops.                                                  |
-| `CRUMBLE_RAILWAY_REGION`          | Railway's default  | Region for new Railway workspaces, such as `europe-west4`.                                                |
-| `NODE_ENV`                        | Unset              | Set to `production` to minify the web app.                                                                |
+| Variable                          | Default           | Purpose                                                                                                   |
+| --------------------------------- | ----------------- | --------------------------------------------------------------------------------------------------------- |
+| `CRUMBLE_DATA_DIR`                | `./data`          | Where the server stores accounts and all account data.                                                    |
+| `CRUMBLE_HOST`                    | `127.0.0.1`       | Listen address. Keep it on loopback unless the server is behind HTTPS.                                    |
+| `CRUMBLE_PORT`                    | `7337`            | Listen port.                                                                                              |
+| `CRUMBLE_PUBLIC_URL`              | Unset             | Public `https://` address, used for sign-in and for MCP OAuth client metadata.                            |
+| `CRUMBLE_AUTHENTIK_ISSUER`        | Required          | Full Authentik provider issuer URL, including its application path.                                       |
+| `CRUMBLE_AUTHENTIK_CLIENT_ID`     | Required          | Authentik OIDC client ID.                                                                                 |
+| `CRUMBLE_AUTHENTIK_CLIENT_SECRET` | Required          | Authentik OIDC client secret.                                                                             |
+| `CRUMBLE_AUTHENTIK_ADMIN_GROUP`   | `crumble-admins`  | Authentik group granting admin access.                                                                    |
+| `CRUMBLE_AUTH_MIGRATION`          | Unset             | Set to `1` temporarily to link existing local accounts.                                                   |
+| `CRUMBLE_MASTER_KEY`              | Unset             | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key). |
+| `CRUMBLE_SKILLS_DIR`              | `./skills`        | Directory of default skills (reloaded live; follows symlinked folders).                                   |
+| `CRUMBLE_WORKSPACE_BACKEND`       | Microsandbox      | Set to `railway` to run workspaces on Railway. See [Set Up Workspaces](/self-hosting/workspaces).         |
+| `CRUMBLE_WORKSPACE_IMAGE`         | Unset             | Microsandbox image for workspaces. Enables coding jobs.                                                   |
+| `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset             | Microsandbox image with a desktop. Enables bot desktops.                                                  |
+| `CRUMBLE_RAILWAY_REGION`          | Railway's default | Region for new Railway workspaces, such as `europe-west4`.                                                |
+| `NODE_ENV`                        | Unset             | Set to `production` to minify the web app.                                                                |
 
 ## Upgrade from group chats
 

@@ -6,7 +6,10 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rescueResponse, startServer } from "../app/server";
+import {
+  rescueResponse,
+  startServer as startIdentityServer,
+} from "../app/server";
 import { agentResponse } from "../contract/api-responses";
 import {
   MAX_RESCUE_ARTIFACT_BYTES,
@@ -29,6 +32,9 @@ import { testAPI } from "../../test/support/api";
 import { Store } from "../../test/support/store";
 import { RescueBlobStore } from "./blob-store";
 import { RESCUE_TOKEN_HEADER } from "./rescue-api";
+
+const startServer = (options: Parameters<typeof startIdentityServer>[0]) =>
+  startIdentityServer({ ...options, identity: "local" });
 
 setDefaultTimeout(30_000);
 

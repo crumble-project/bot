@@ -2,7 +2,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startServer } from "../app/server";
+import { startServer as startIdentityServer } from "../app/server";
 import { agentResponse } from "../contract/api-responses";
 import {
   rescueConnectionTokenResponse,
@@ -21,6 +21,9 @@ import {
   RescueSandboxLost,
 } from "./control-hub";
 import type { BrokerReq, RescueControlEvent } from "./control-hub";
+
+const startServer = (options: Parameters<typeof startIdentityServer>[0]) =>
+  startIdentityServer({ ...options, identity: "local" });
 
 setDefaultTimeout(30_000);
 
