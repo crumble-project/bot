@@ -15,6 +15,14 @@ test("sign-in returns only to a path on this site", () => {
     "/\\evil.example",
     "/connect",
     "/connect?next=/x",
+    "/connect#fragment",
+    "/bots/../connect",
+    "/\n/evil.example",
+    "/\r/evil.example",
+    "/\t/evil.example",
+    "/\\\\evil.example",
+    "/bots/a\u0000",
+    "/bots/a\u007f",
   ])
     expect(returnPath(next)).toBe("/");
 });

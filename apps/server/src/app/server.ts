@@ -11,6 +11,9 @@ import { basename, dirname, resolve } from "node:path";
 import { websocket } from "@hono/bun";
 import type { BunWebSocketData } from "@hono/bun";
 import { createAuth, trustedOriginsFor } from "./auth";
+import { authentikConfig } from "./authentik";
+import type { AuthentikConfig } from "./authentik";
+import { NativeAuth } from "./native-auth";
 import { accountDir, accountsDir } from "./data-dir";
 import { DataDirLocked, lockDataDir } from "./data-lock";
 import { adminAPI } from "./admin-api";
@@ -148,6 +151,7 @@ async function closeTenants(tenants: Iterable<Promise<Tenant>>) {
 }
 
 type ServerOptions = {
+  identity?: AuthentikConfig | "local";
   emulate?: EmulateProfile;
   dataDir?: string;
   hostname?: string;
@@ -207,6 +211,9 @@ type Accounts = Awaited<ReturnType<typeof createAuth>>;
 type ServerState = {
   identity?: Accounts;
   admin?: ReturnType<typeof adminAPI>;
+  nativeAuth?: NativeAuth;
+  accessTimer?: ReturnType<typeof setInterval>;
+  accessSweep?: Promise<void>;
   closed: boolean;
   trustedOrigins: Array<string>;
   ready?: Promise<void>;
@@ -306,6 +313,16 @@ function tenantPool(pool: {
         .catch(() => {});
       rmSync(accountDir(dataDir, userId), { recursive: true, force: true });
     },
+    suspend: async (userId: string) => {
+      const pending = tenants.get(userId);
+      if (!pending) {
+        return;
+      }
+      await pending.then((context) => context.close());
+      if (tenants.get(userId) === pending) {
+        tenants.delete(userId);
+      }
+    },
     restore: (accounts: Accounts) => restoreTenants(dataDir, accounts, tenant),
 
     announcePins: (userId: string, pins: Array<string>) => {
@@ -351,7 +368,13 @@ async function accountResponse(
     return forward(pool, request, bunServer, owner);
   }
 
-  if (!session) {
+  if (
+    !session ||
+    !(await connectedAccounts(state).checkAccess(session.user.id))
+  ) {
+    if (session) {
+      await pool.suspend(session.user.id);
+    }
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }
 
@@ -458,6 +481,44 @@ function apiResponse(
   return accountResponse(state, pool, request, bunServer, path);
 }
 
+export function allowedIdentityPath(path: string, migration: boolean): boolean {
+  const allowed = new Set([
+    "/api/auth/sign-in/social",
+    "/api/auth/callback/authentik",
+    "/api/auth/get-session",
+    "/api/auth/sign-out",
+    "/api/auth/update-user",
+    "/api/auth/list-accounts",
+  ]);
+  if (migration) {
+    allowed.add("/api/auth/link-social");
+    allowed.add("/api/auth/sign-in/email");
+    allowed.add("/api/auth/passkey/generate-authenticate-options");
+    allowed.add("/api/auth/passkey/verify-authentication");
+  }
+  return allowed.has(path);
+}
+
+async function sweepAccess(state: ServerState, pool: TenantPool) {
+  const accounts = connectedAccounts(state);
+  const users = await accounts.activeUsers();
+  for (let offset = 0; offset < users.length && !state.closed; offset += 8) {
+    await Promise.all(
+      users.slice(offset, offset + 8).map(async (userId) => {
+        const active = await accounts.checkAccess(userId, true);
+        if (state.closed) {
+          return;
+        }
+        if (active) {
+          await pool.tenant(userId);
+        } else {
+          await pool.suspend(userId);
+        }
+      }),
+    );
+  }
+}
+
 const requestHandler =
   (
     state: ServerState,
@@ -480,7 +541,15 @@ const requestHandler =
     }
     const requestOrigin = request.headers.get("origin");
 
-    if (untrustedOrigin(request, requestOrigin, state.trustedOrigins)) {
+    const oidcCallback =
+      request.method === "GET" &&
+      requestOrigin === null &&
+      path === "/api/auth/callback/authentik";
+
+    if (
+      !oidcCallback &&
+      untrustedOrigin(request, requestOrigin, state.trustedOrigins)
+    ) {
       return Response.json({ error: "Untrusted origin" }, { status: 403 });
     }
 
@@ -489,7 +558,29 @@ const requestHandler =
     }
 
     if (path.startsWith("/api/auth/")) {
-      return connectedAccounts(state).auth.handler(request);
+      const accounts = connectedAccounts(state);
+      if (path === "/api/auth/crumble-config" && request.method === "GET") {
+        return Response.json(
+          {
+            authentik: Boolean(accounts.identity),
+            migration: accounts.identity?.migration ?? false,
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+      if (path.startsWith("/api/auth/native/")) {
+        return (
+          state.nativeAuth?.handle(request) ??
+          new Response("Not found", { status: 404 })
+        );
+      }
+      if (
+        accounts.identity &&
+        !allowedIdentityPath(path, accounts.identity.migration)
+      ) {
+        return new Response("Not found", { status: 404 });
+      }
+      return accounts.auth.handler(request);
     }
 
     const novnc = await novncResponse(path);
@@ -531,21 +622,47 @@ async function connectAccounts(
   pool: TenantPool,
   dataDir: string,
   origin: string,
+  identity: AuthentikConfig | undefined,
 ) {
-  state.identity = await createAuth(dataDir, origin, {
-    onPinsChanged: pool.announcePins,
-  });
+  state.identity = await createAuth(
+    dataDir,
+    origin,
+    {
+      onPinsChanged: pool.announcePins,
+    },
+    identity,
+  );
+  state.nativeAuth = new NativeAuth(state.identity, origin);
   state.admin = adminAPI({
     accounts: state.identity,
     origin: () => origin,
     removeAccount: pool.removeAccount,
     outdatedWorkspaces: pool.outdatedWorkspaces,
   });
+  if (identity) {
+    await sweepAccess(state, pool);
+    state.accessTimer = setInterval(() => {
+      if (!state.closed && !state.accessSweep) {
+        state.accessSweep = sweepAccess(state, pool)
+          .catch((error: unknown) => {
+            logError("Checking Authentik access failed", error);
+          })
+          .finally(() => {
+            delete state.accessSweep;
+          });
+      }
+    }, 60_000);
+    state.accessTimer.unref();
+  }
   await pool.restore(state.identity);
 }
 
 export async function startServer(options: ServerOptions = {}) {
   const { dataDir, publicUrl, hostname, port } = listenSettings(options);
+  const identity =
+    options.emulate || options.identity === "local"
+      ? undefined
+      : (options.identity ?? authentikConfig(process.env));
 
   const oauthClient = publicUrl
     ? clientDocument(publicOrigin(publicUrl))
@@ -571,8 +688,11 @@ export async function startServer(options: ServerOptions = {}) {
       return;
     }
     state.closed = true;
+    clearInterval(state.accessTimer);
+    state.nativeAuth?.close();
 
     try {
+      await state.accessSweep;
       await server?.stop(true);
       await pool.close();
     } finally {
@@ -591,7 +711,7 @@ export async function startServer(options: ServerOptions = {}) {
         ).origin;
 
     state.trustedOrigins = trustedOriginsFor(origin);
-    state.ready = connectAccounts(state, pool, dataDir, origin);
+    state.ready = connectAccounts(state, pool, dataDir, origin, identity);
     await state.ready;
 
     return { server, auth: connectedAccounts(state).auth, close };
@@ -618,7 +738,7 @@ if (import.meta.main) {
   ).catch(exitIfLocked);
 
   logInfo(`Crumble server listening on ${running.server.url}`);
-  logInfo("Open it to create an account or sign in.");
+  logInfo("Open it to sign in with Authentik.");
 
   if (!process.env[MASTER_KEY_VARIABLE]) {
     logInfo(

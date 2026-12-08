@@ -76,10 +76,14 @@ To start the server:
 
    ```bash
    bun install
-   bun run dev
+   bun run dev:emulate
    ```
 
-3. Open `http://127.0.0.1:7337` and create an account.
+3. Open `http://127.0.0.1:7338` and create an isolated local development account.
+
+This profile needs no identity or model credentials. Ordinary `bun run dev` requires
+[Authentik configuration](https://docs.crumbli.ng/self-hosting/configuration#authentik).
+Local identity is limited to isolated development profiles and explicit programmatic tests with `identity: 'local'`.
 
 ## Repository layout
 

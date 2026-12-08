@@ -36,7 +36,7 @@ import {
 } from "../../test/support/fake-password-manager";
 import { SecretValues } from "../secrets/secret-values";
 import { secretsLayer } from "../secrets/secrets";
-import type { ProviderSignInsAccess } from "../providers/provider-auth";
+import { providerSignIns } from "../providers/provider-auth";
 import { ProviderCredentials } from "../providers/provider-credentials";
 import { hostModels } from "../providers/providers";
 import { somaPlugin, somaProvider } from "../providers/soma/plugin";
@@ -1533,13 +1533,10 @@ describe("provider API keys from a password manager", () => {
     store.run(connectFakePasswordManager);
 
     const credentials = Context.get(vault, ProviderCredentials);
-    const providerAuth: ProviderSignInsAccess = {
-      models: hostModels(credentials, [{ provider: somaProvider({}) }]),
-      setApiKey: (providerId, key, baseUrl) =>
-        credentials.setApiKey(providerId, key, baseUrl),
-      signOut: (providerId) => credentials.delete(providerId),
-      status: (providerId) => credentials.status(providerId),
-    };
+    const providerAuth = providerSignIns(
+      credentials,
+      hostModels(credentials, [{ provider: somaProvider({}) }]),
+    );
 
     const app = testAPI(service, token, {
       scheduler,

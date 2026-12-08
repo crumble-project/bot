@@ -225,12 +225,6 @@ Avoid: Takeover, remote control, screen sharing.
 
 ### Admin
 
-A user who manages the server: its users, invite links, sign-up, and the settings every workspace shares, such as size and coding image. The first account is an admin; admins can make others admins.
+A user authorized through the identity provider's admin group to manage server-wide settings, such as workspace size and coding image.
 
 Avoid: Owner (each user owns their own bots), superuser, root.
-
-### Invite link
-
-A one-time link an admin creates so one person can create an account while sign-up is closed, with a password or a passkey.
-
-Avoid: Invitation code, referral.

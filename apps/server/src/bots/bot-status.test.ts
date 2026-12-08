@@ -744,7 +744,7 @@ describe("bot status across accounts", () => {
   test("another account's stream never sees a bot's status", async () => {
     const dataDir = mkdtempSync(join(tmpdir(), "bot-status-accounts-"));
     dirs.push(dataDir);
-    const running = await startServer({ dataDir, port: 0 });
+    const running = await startServer({ dataDir, port: 0, identity: "local" });
     closers.push(() => running.close());
 
     const signUp = async (suffix: string) => {

@@ -1433,6 +1433,46 @@ export const routes = {
     request: { query: z.object({ provider: z.string().optional() }) },
     responses: { 200: json(z.array(modelResponse)) },
   }),
+  startSomaOAuth: define({
+    method: "post",
+    path: "/v1/providers/soma/oauth",
+    operationId: "startSomaOAuth",
+    description:
+      "Starts Soma device sign-in. Approve userCode at verificationUri, then poll using id. No device code or bearer token is returned.",
+    request: { body: body(z.object({ baseUrl: z.string() })) },
+    responses: {
+      200: json(
+        z.object({
+          id: z.string(),
+          userCode: z.string(),
+          verificationUri: z.string(),
+          expiresAt: z.number().openapi({
+            description: "Sign-in expiry as milliseconds since the Unix epoch.",
+          }),
+          interval: z.number().openapi({
+            description: "Minimum polling interval in seconds.",
+          }),
+        }),
+      ),
+    },
+  }),
+  pollSomaOAuth: define({
+    method: "post",
+    path: "/v1/providers/soma/oauth/{id}",
+    operationId: "pollSomaOAuth",
+    description:
+      "Checks Soma device sign-in and stores the approved bearer token encrypted. Returns configured=false while approval is pending. No token is returned.",
+    request: { params: id },
+    responses: { 200: json(z.object({ configured: z.boolean() })) },
+  }),
+  cancelSomaOAuth: define({
+    method: "delete",
+    path: "/v1/providers/soma/oauth/{id}",
+    operationId: "cancelSomaOAuth",
+    description: "Cancels a pending Soma device sign-in.",
+    request: { params: id },
+    responses: { 204: empty },
+  }),
   putProvider: define({
     method: "put",
     path: "/v1/providers/{provider}",

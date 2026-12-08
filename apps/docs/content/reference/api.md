@@ -14,30 +14,55 @@ for the latest source is
 The API calls bots `agents`, so bot endpoints start with `/v1/agents`. The two
 words mean the same thing.
 
-## Authenticating
+## Authentication
 
-Every `/v1` request needs an account session, except routes under
-`/v1/voice/`. `GET /health` and `GET /openapi.json` are public.
+Every `/v1` request needs a Crumble account session, except routes under `/v1/voice/`.
+`GET /health` and `GET /openapi.json` are public.
 
-Sign in to get a session token:
+Production users sign in through Authentik. Local email/password sign-in is available only during
+[explicit account migration](/self-hosting/configuration#link-existing-accounts) or in isolated development and test profiles.
+There is no production user CRUD, invite API, or sign-up setting. Admin access follows the configured Authentik group.
 
-```bash
-curl --fail-with-body http://127.0.0.1:7337/api/auth/sign-in/email \
-  -H 'Content-Type: application/json' \
-  --data '{"email":"YOUR_EMAIL","password":"YOUR_PASSWORD"}'
-```
+Browsers use the `better-auth.session_token` cookie. Cookie-authenticated writes require an `Origin` matching the server's configured address.
+Signing out ends the Crumble session, not the global Authentik session.
 
-Copy `token` from the JSON response and send it as a bearer token:
+### Native sign-in
+
+Native clients use the system browser and Proof Key for Code Exchange (PKCE):
+
+1. Generate a random `state`, a code verifier, and its S256 code challenge.
+2. Open `GET /api/auth/native/start?redirect_uri=CALLBACK&state=STATE&code_challenge=CHALLENGE` in the browser.
+3. Complete Authentik sign-in.
+4. Validate the returned `state` against the original value.
+5. Exchange the returned `code` with `POST /api/auth/native/exchange` and JSON `{ "code": "CODE", "codeVerifier": "VERIFIER" }`.
+6. Use the response's `token` as a Crumble bearer token for `/v1` requests.
+
+Replace `CALLBACK` with a URL-encoded allowed callback, `STATE` with the random state, and `CHALLENGE` with the S256 challenge.
+Replace `CODE` with the returned code and `VERIFIER` with the original code verifier.
+Allowed callbacks match exactly:
+
+- `ng.crumbli.ios:/auth/callback`
+- `ng.crumbli.mac:/auth/callback`
+- `ng.crumbli.mac.dev:/auth/callback`
+- `ng.crumbli.android:/auth/callback`
+
+The browser returns only `code` and `state`. Codes expire after 60 seconds and can be used once.
+No identity provider token appears in the callback URL. The exchange returns `{ "token": "CRUMBLE_BEARER_TOKEN" }`, not an Authentik token.
+
+Replace `SESSION_TOKEN` with that Crumble token and the example origin with your server's public URL:
 
 ```bash
 curl --fail-with-body \
   -H "Authorization: Bearer SESSION_TOKEN" \
-  http://127.0.0.1:7337/v1/capabilities
+  https://crumble.example/v1/capabilities
 ```
 
-Browsers use the `better-auth.session_token` cookie instead. If a
-cookie-authenticated write fails while reads work, check the `Origin` header:
-it has to match the server's address.
+### Access checks
+
+Crumble introspects OAuth tokens approximately every 60 seconds; disablement and revocation are not instantaneous.
+Denied checks invalidate session access and close the account runtime, stopping bots, automations, workspaces, and gateways while retaining data.
+Authentik outages fail closed. Later checks allow recovery when access is valid again.
+Verify actual Authentik disablement and revocation behavior before deployment.
 
 Routes under `/v1/voice/` are for the [voice gateway](/concepts/voice-gateway)
 and take only the voice gateway token as the bearer token, never a session.
@@ -62,7 +87,7 @@ The token reaches no other route.
 | **Event relay**          | `/v1/event-relay`, `/v1/event-sources`, `/v1/event-sources/{id}`                                                                                                                                                                                                                |
 | **Voice gateway**        | `/v1/voice-gateway`, `/v1/voice-gateway/token`                                                                                                                                                                                                                                  |
 | **Voice gateway token**  | `GET /v1/voice/events`, `POST /v1/voice/lines/{username}/messages`, `GET /v1/voice/lines/{username}/events`, `GET /v1/voice/lines/{username}/executions/{executionId}`, `PUT /v1/voice/lines`, `PUT /v1/voice/lines/{username}/calls/{callId}`, `POST /v1/voice/calls/{callId}` |
-| **Providers & models**   | `/v1/providers`, `/v1/providers/{provider}`, `POST /v1/providers/{provider}/login`, `/v1/provider-logins/{id}`, `POST /v1/provider-logins/{id}/responses`, `/v1/models`, `/v1/usage`                                                                                            |
+| **Providers & models**   | `/v1/providers`, `/v1/providers/{provider}`, `POST /v1/providers/soma/oauth`, `POST /v1/providers/soma/oauth/{id}`, `DELETE /v1/providers/soma/oauth/{id}`, `/v1/models`, `/v1/usage`                                                                                           |
 | **Password managers**    | `/v1/password-managers`, `/v1/password-managers/{id}`                                                                                                                                                                                                                           |
 | **MCP servers**          | `/v1/mcp-servers`, `/v1/mcp-servers/{id}`, `/v1/mcp-servers/{id}/oauth`, `POST /v1/mcp-servers/{id}/oauth/callback`                                                                                                                                                             |
 

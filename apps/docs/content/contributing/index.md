@@ -45,7 +45,7 @@ Use Bun 1.4.4 and Node.js 24 or later. From the `bot` root:
    ```
 
 2. Open `http://127.0.0.1:7338`.
-3. Sign up through the normal local account flow, or sign in to an existing account in this profile.
+3. Create a local development account, or sign in to an existing account in this isolated profile.
 4. Create a bot with the preconfigured **Emulate (local)** provider and one of the scenario models.
 5. Send the bot a message.
 
@@ -77,7 +77,9 @@ bun run check:emulate
 ```
 
 This command is local-only. It does not run in CI, default tests, or `bun run check`.
-Existing `fauxProvider` tests are retained. Normal `bun run dev` and `bun run start` behavior is unchanged.
+Existing `fauxProvider` tests are retained. Ordinary `bun run dev` and `bun run start` require
+[Authentik configuration](/self-hosting/configuration#authentik) and fail startup without it.
+Local identity is limited to isolated development profiles and explicit programmatic tests with `identity: 'local'`.
 
 ## Running the Checks
 

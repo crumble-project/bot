@@ -145,9 +145,13 @@ function registerServerRoutes(register: AdminRegister, options: AdminOptions) {
 
   register(routes.serverSettings, (c) => c.json(settings.get(), 200));
 
-  register(routes.updateServerSettings, async (c) =>
-    c.json(await settings.update(c.req.valid("json")), 200),
-  );
+  register(routes.updateServerSettings, async (c) => {
+    const input = c.req.valid("json");
+    if (options.accounts.identity && input.signUpOpen !== undefined) {
+      return c.json({ error: "Access is managed in Authentik" }, 400);
+    }
+    return c.json(await settings.update(input), 200);
+  });
 }
 
 export function adminAPI(options: AdminOptions) {
@@ -161,7 +165,7 @@ export function adminAPI(options: AdminOptions) {
       headers: c.req.raw.headers,
     });
 
-    if (!session) {
+    if (!session || !(await accounts.checkAccess(session.user.id))) {
       return c.json({ error: "Sign in required" }, 401);
     }
 
@@ -173,8 +177,10 @@ export function adminAPI(options: AdminOptions) {
     return next();
   });
 
-  registerUserRoutes(register, options);
-  registerInviteRoutes(register, options);
+  if (!accounts.identity) {
+    registerUserRoutes(register, options);
+    registerInviteRoutes(register, options);
+  }
   registerServerRoutes(register, options);
 
   app.onError(handleApiError);

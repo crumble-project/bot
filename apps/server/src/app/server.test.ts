@@ -26,7 +26,14 @@ import {
   scriptRunResponse,
 } from "../contract/api-responses";
 import { EMULATE_MODEL_IDS } from "../providers/emulate-profile";
-import { startServer, voiceGatewayResponse } from "./server";
+import {
+  startServer as startIdentityServer,
+  voiceGatewayResponse,
+  allowedIdentityPath,
+} from "./server";
+
+const startServer = (options: Parameters<typeof startIdentityServer>[0]) =>
+  startIdentityServer({ ...options, identity: "local" });
 import type { Workspaces } from "../workspaces/workspace";
 import {
   DesktopNotConfigured,
@@ -887,5 +894,34 @@ test.serial(
     }
   },
 );
+
+test("Authentik auth boundary exposes only session, profile, and OIDC endpoints", () => {
+  for (const path of [
+    "/api/auth/sign-in/social",
+    "/api/auth/callback/authentik",
+    "/api/auth/get-session",
+    "/api/auth/sign-out",
+    "/api/auth/update-user",
+  ]) {
+    expect(allowedIdentityPath(path, false)).toBe(true);
+  }
+  for (const path of [
+    "/api/auth/sign-up/email",
+    "/api/auth/sign-in/email",
+    "/api/auth/link-social",
+    "/api/auth/unlink-account",
+    "/api/auth/passkey/generate-register-options",
+    "/api/auth/passkey/verify-registration",
+    "/api/auth/get-access-token",
+    "/api/auth/admin/create-user",
+    "/api/auth/callback/other",
+  ]) {
+    expect(allowedIdentityPath(path, false)).toBe(false);
+  }
+  expect(allowedIdentityPath("/api/auth/sign-in/email", true)).toBe(true);
+  expect(allowedIdentityPath("/api/auth/link-social", true)).toBe(true);
+  expect(allowedIdentityPath("/api/auth/sign-up/email", true)).toBe(false);
+  expect(allowedIdentityPath("/api/auth/admin/create-user", true)).toBe(false);
+});
 
 export { signIn, signUp };

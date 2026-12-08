@@ -17,7 +17,10 @@ import { McpServers } from "../../src/integrations/mcp-servers";
 import { MessageGateway } from "../../src/message-gateway/message-gateway";
 import { pluginProviders, Plugins } from "../../src/plugins/plugins";
 import type { CrumblePlugin } from "../../src/plugins/plugins";
-import { ProviderSignIns } from "../../src/providers/provider-auth";
+import {
+  ProviderSignIns,
+  providerSignIns,
+} from "../../src/providers/provider-auth";
 import type { ProviderSignInsAccess } from "../../src/providers/provider-auth";
 import { ProviderCredentials } from "../../src/providers/provider-credentials";
 import { hostModels } from "../../src/providers/providers";
@@ -158,13 +161,7 @@ function testServices(
             pluginProviders([somaPlugin({})]),
           );
 
-          return {
-            models,
-            setApiKey: (providerId, key, baseUrl) =>
-              credentials.setApiKey(providerId, key, baseUrl),
-            signOut: (providerId) => credentials.delete(providerId),
-            status: (providerId) => credentials.status(providerId),
-          };
+          return providerSignIns(credentials, models);
         })(),
     ),
     Context.add(BotRequests, noBotRequests),

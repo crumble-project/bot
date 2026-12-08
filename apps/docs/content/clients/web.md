@@ -7,8 +7,8 @@ sidebar:
 ---
 
 The server serves the web app at its root, such as `http://127.0.0.1:7337`.
-Sign in with the account you created when you
-[installed the server](/getting-started/server).
+Select **Sign in with Authentik**. Your first sign-in creates your Crumble account.
+If you have an older local account, follow the [account linking procedure](/self-hosting/configuration#link-existing-accounts) instead.
 
 ## Sidebar
 
@@ -64,22 +64,13 @@ opening it will say. Select **Approve** to dial or **Decline** to refuse; see
 After you decide, a card collapses to show the outcome. Bot request decisions
 also appear as centered notices in the chat.
 
-## Passkeys
+## Account access
 
-A passkey signs you in with your device's screen lock or a security key
-instead of your password. Your password keeps working either way.
+Manage your sign-in methods in Authentik, not Crumble.
+During migration only, select **Link existing account**, sign in with your old email/password or passkey, then select **Account** > **Link Authentik**.
+This preserves your bots and history; matching email addresses never link accounts automatically.
 
-To add one, sign in with your password, then select **Add passkey** in
-**Settings** > **General**. Next time, select **Sign in with a passkey**, or
-pick the passkey your browser offers in the email field. Open a passkey's
-**More** menu to rename or remove it.
-
-If your browser doesn't offer to create a passkey, check the address. Passkeys
-need a hostname, so on the server's own machine open
-`http://localhost:7337` rather than `127.0.0.1`. A passkey belongs to the
-address you added it on and stops working if the server's address changes,
-though you can rename or remove it from any address. See
-[Configuration](/self-hosting/configuration#passkeys).
+Signing out ends your Crumble session only. Your Authentik session remains active.
 
 ## Notifications
 

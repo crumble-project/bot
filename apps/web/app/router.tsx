@@ -31,7 +31,6 @@ import { GITHUB_APP_WEB_PATHS } from "@crumble/server/contract/github-apps";
 import { MCP_OAUTH_WEB_PATH } from "@crumble/server/contract/mcp-oauth";
 import { CodingPage } from "@/features/settings/coding";
 import { GitHubAppCallback } from "@/features/github-apps/github-apps";
-import { UsersPage } from "@/features/settings/admin-settings";
 import { LoginsSettings } from "@/features/logins/logins";
 import { BotDesktop } from "@/features/bot-desktop/desktop";
 import {
@@ -63,6 +62,7 @@ const connectRoute = createRoute({
   validateSearch: z.object({
     next: z.string().optional(),
     invite: z.string().optional(),
+    error: z.string().optional(),
   }),
   beforeLoad: async ({ search }) => {
     const session = await authClient.getSession();
@@ -244,12 +244,6 @@ const webSearchRoute = createRoute({
   component: WebSearchPage,
 });
 
-const usersRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/users",
-  component: UsersPage,
-});
-
 const settingsCredentialsRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/credentials",
@@ -346,7 +340,6 @@ export const router = createRouter({
         settingsLoginsRoute,
         settingsIntegrationsRoute,
         codingRoute,
-        usersRoute,
         messageGatewaysRoute,
         messageGatewayRoute,
         voiceGatewayRoute,

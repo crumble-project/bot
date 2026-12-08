@@ -5,7 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { error } from "../contract/route";
 import { openWebSocket } from "../shared/web-socket";
-import { startServer } from "./server";
+import { startServer as startIdentityServer } from "./server";
+
+const startServer = (options: Parameters<typeof startIdentityServer>[0]) =>
+  startIdentityServer({ ...options, identity: "local" });
 import type { Workspaces } from "../workspaces/workspace";
 
 setDefaultTimeout(30_000);

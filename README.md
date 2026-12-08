@@ -10,10 +10,10 @@ Requires Bun (see [`.bun-version`](.bun-version)):
 
 ```bash
 bun install
-bun run dev
+bun run dev:emulate
 ```
 
-Open `http://127.0.0.1:7337` to create an account. For Docker, workspaces, environment variables, and backups, see [Install the Server](https://docs.crumbli.ng/getting-started/server) and [Configuration](https://docs.crumbli.ng/self-hosting/configuration).
+Open `http://127.0.0.1:7338` to create an isolated local development account. This profile needs no identity or model credentials. Normal `bun run dev` and production startup require [Authentik configuration](https://docs.crumbli.ng/self-hosting/configuration#authentik). For Docker, workspaces, environment variables, and backups, see [Install the Server](https://docs.crumbli.ng/getting-started/server) and [Configuration](https://docs.crumbli.ng/self-hosting/configuration).
 
 ## Develop
 
