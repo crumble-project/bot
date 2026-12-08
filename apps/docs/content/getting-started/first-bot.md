@@ -10,7 +10,7 @@ its instructions pay off for months.
 
 1. In the web app, click **+** next to **Bots** in the sidebar.
 2. Pick an avatar, choose its body and eye colors, and enter a name.
-3. Choose a model and a reasoning level.
+3. Choose a provider, select a model from its dropdown, and choose a reasoning level.
 4. Write the bot's instructions: who it is, what it's responsible for, and how
    it should talk to you.
 5. Turn on the [capabilities](/concepts#capabilities) you want. You can change

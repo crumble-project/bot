@@ -239,9 +239,12 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
     expect(
       container.querySelector<HTMLButtonElement>('[form="bot"]')?.disabled,
     ).toBe(true);
-    expect(container.querySelector<HTMLInputElement>("#model")?.value).toBe(
-      "first",
-    );
+    expect(
+      container.querySelector(
+        'button#model[role="combobox"] [data-slot="select-value"]',
+      )?.textContent,
+    ).toBe("first");
+    expect(container.querySelector("input#model, datalist")).toBeNull();
 
     const retry = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Retry",
@@ -254,9 +257,12 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
       () =>
         !container.querySelector<HTMLButtonElement>('[form="bot"]')?.disabled,
     );
-    expect(container.querySelector<HTMLInputElement>("#model")?.value).toBe(
-      "first",
-    );
+    expect(
+      container.querySelector(
+        'button#model[role="combobox"] [data-slot="select-value"]',
+      )?.textContent,
+    ).toBe("first");
+    expect(container.querySelector("input#model, datalist")).toBeNull();
     expect(container.querySelector<HTMLInputElement>("#name")?.value).toBe(
       "My draft",
     );

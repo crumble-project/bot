@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose bot and desktop-job models from a dropdown instead of typing model IDs. Existing saved model selections stay unchanged.
+
 - Breaking: use Authentik as the only production identity source. Configure the OIDC issuer, client ID, and client secret before startup. Admin access comes from the configured Authentik group, not the first account. Local user management, invites, and sign-up settings are removed. Back up existing data, temporarily enable `CRUMBLE_AUTH_MIGRATION=1`, and explicitly link each old account through **Account** > **Link Authentik**; email addresses never auto-link. Linking preserves user IDs, bots, and history. Disable migration after linking; unlinked accounts lose access but retain data. Periodic token introspection denies access and stops account runtimes on revocation or Authentik outages, with recovery checks. Native clients use browser sign-in and a short-lived, one-use code exchange for a Crumble bearer token. See [configuration](https://docs.crumbli.ng/self-hosting/configuration#authentik).
 
 - Connect Soma by entering its URL, selecting **Sign in**, and approving the displayed code in Soma. Crumble stores the revocable bearer token encrypted; Soma tokens don't expire and need no refresh. Add `POST /v1/providers/soma/oauth` to start device sign-in, and `POST` and `DELETE /v1/providers/soma/oauth/{id}` to poll or cancel it. Responses never expose device codes or tokens. Manual `PUT /v1/providers/soma` credentials and the `SOMA_URL`/`SOMA_TOKEN` environment fallback remain available; new Soma versions no longer accept legacy root tokens.

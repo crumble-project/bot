@@ -66,7 +66,9 @@ const modelsHint = (configured: boolean, modelCount: number) => {
     return "Add an API key or sign in for this provider in Settings to load its models.";
   }
 
-  return modelCount ? `${modelCount} models available.` : "Type a model ID.";
+  return modelCount
+    ? `${modelCount} models available.`
+    : "No models available for this provider.";
 };
 
 const webProviderItems = [
@@ -138,24 +140,39 @@ function ModelField({
     enabled: provider !== "",
   });
 
-  const hint = modelsHint(configured, models.data?.length ?? 0);
+  const [savedModel] = useState(value);
+  const items = (models.data ?? []).map((model) => ({
+    label: model.name,
+    value: model.id,
+  }));
+  if (savedModel && !items.some((item) => item.value === savedModel)) {
+    items.unshift({ label: savedModel, value: savedModel });
+  }
+  const placeholder = !provider
+    ? "Choose a provider first"
+    : models.isFetching && !models.data
+      ? "Loading models…"
+      : "Select a model";
+  const hint =
+    models.isFetching && !models.data
+      ? "Loading models…"
+      : models.isError
+        ? "Could not load models. Check this provider in Settings."
+        : modelsHint(configured, models.data?.length ?? 0);
 
   return (
     <>
-      <Input
-        id={id}
-        list={`${id}-options`}
-        placeholder={models.isFetching ? "Loading…" : "Model ID"}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      />
-      <datalist id={`${id}-options`}>
-        {models.data?.map((model) => (
-          <option key={model.id} value={model.id}>
-            {model.name}
-          </option>
-        ))}
-      </datalist>
+      <Select
+        items={[{ label: placeholder, value: null }, ...items]}
+        value={value || null}
+        disabled={!provider || items.length === 0}
+        onValueChange={(next) => onChange(next ?? "")}
+      >
+        <SelectTrigger id={id} className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectOptions items={items} />
+      </Select>
       <FieldDescription>{hint}</FieldDescription>
     </>
   );
@@ -426,6 +443,7 @@ function DesktopModelFields({
         <Field>
           <FieldLabel htmlFor="desktop-model">Desktop job model</FieldLabel>
           <ModelField
+            key={desktopProvider}
             id="desktop-model"
             provider={desktopProvider}
             configured={isConfigured(providers, desktopProvider)}
@@ -617,6 +635,7 @@ function ModelSettings({
         <Field>
           <FieldLabel htmlFor="model">Model</FieldLabel>
           <ModelField
+            key={provider}
             id="model"
             provider={provider}
             configured={isConfigured(providers, provider)}
