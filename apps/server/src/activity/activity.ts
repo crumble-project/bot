@@ -23,6 +23,7 @@ export type OperationalActivity = {
   agentId: string;
   agentName: string;
   entryId: string;
+  order?: number;
   timestamp?: number;
   kind: ActivityKind;
   details: ActivityDetails;
@@ -59,6 +60,10 @@ function activityOf(
 
   if (message.timestamp !== undefined) {
     item.timestamp = message.timestamp;
+  }
+
+  if (message.order !== undefined) {
+    item.order = message.order;
   }
 
   return item;
@@ -223,10 +228,13 @@ type Key = { t: number; e: number; id: string };
 
 const entryNumber = (entryId: string) => parseEntryId(entryId) || 0;
 
+const orderOf = (item: { order?: number | undefined; entryId: string }) =>
+  item.order ?? entryNumber(item.entryId);
+
 function keyOf(item: FeedItem): Key {
   return {
     t: item.timestamp ?? 0,
-    e: item.kind === "change" ? 0 : entryNumber(item.entryId),
+    e: item.kind === "change" ? 0 : orderOf(item),
     id: item.id,
   };
 }
@@ -279,7 +287,7 @@ function oldestMessageKey(messages: Array<TranscriptMessage>) {
   return messages.reduce<Key | null>((min, message) => {
     const key = {
       t: message.timestamp ?? 0,
-      e: entryNumber(message.entryId),
+      e: orderOf(message),
       id: "",
     };
 
@@ -484,6 +492,14 @@ function nextCursor(
   };
 }
 
+function withoutOrder(item: FeedItem): FeedItem {
+  if (item.kind === "change") {
+    return item;
+  }
+  const { order: _order, ...visible } = item;
+  return visible;
+}
+
 export async function activityPage<A extends Pick<Agent, "id" | "name">>(
   options: ActivityPageOptions<A>,
 ) {
@@ -509,7 +525,7 @@ export async function activityPage<A extends Pick<Agent, "id" | "name">>(
     (heads.at(-1) ?? 0) < changeQueue.length;
 
   return {
-    activities,
+    activities: activities.map(withoutOrder),
     hasMore,
     nextCursor: hasMore
       ? encodeCursor(nextCursor(activities, hints, cursor))

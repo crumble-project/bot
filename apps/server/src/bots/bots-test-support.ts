@@ -14,7 +14,7 @@ import type { BotNotices } from "../bot-ports/bot-notices";
 import type { ConversationRepository } from "../bot-store/conversation-repository";
 import type { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "./runtime";
-import type { AgentRuntime } from "./runtime";
+import type { AgentRuntimeService } from "./runtime";
 import type { Library } from "../files/library";
 import type { ChatAttention } from "../push/chat-attention";
 
@@ -37,18 +37,20 @@ type StandaloneServices =
 
 type StoreServices = Exclude<StandaloneServices, Bots | BotRuntime>;
 
-export function standaloneBots<
-  S extends { runtime: Runner<StoreServices>; close(): void },
->(
-  store: S,
-  runtime: AgentRuntime,
-): BotsAccess & {
+type StandaloneStore = { runtime: Runner<StoreServices>; close(): void };
+
+type StandaloneBots<S extends StandaloneStore, R> = BotsAccess & {
   store: S;
   core: S["runtime"];
-  runtime: AgentRuntime;
+  runtime: R;
   effects: Runner<StandaloneServices>;
   close(): Promise<void>;
-} {
+};
+
+export function standaloneBots<
+  S extends StandaloneStore,
+  R extends AgentRuntimeService = AgentRuntimeService,
+>(store: S, runtime: R): StandaloneBots<S, R> {
   const bots = ManagedRuntime.make(
     Bots.layer.pipe(
       Layer.provideMerge(Layer.succeed(BotRuntime, runtime)),

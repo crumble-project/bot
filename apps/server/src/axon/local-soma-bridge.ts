@@ -3,6 +3,8 @@ import { Type } from "@earendil-works/pi-ai";
 import type {
   Api,
   AssistantMessage,
+  ImageContent,
+  TextContent,
   Context as PiAiContext,
   JsonObject,
   Message,
@@ -71,6 +73,7 @@ const streamRequestSchema = z.object({
       .nullish()
       .transform((value) => value ?? []),
   }),
+  blobs: z.record(z.string(), z.string()).nullish(),
 });
 
 type DecodedMessage = z.infer<typeof messageSchema>;
@@ -83,20 +86,43 @@ const THINKING_LEVELS = new Map<string, ThinkingLevel>([
   ["xhigh", "xhigh"],
 ]);
 
+type BlobLookup = (name: string) => Uint8Array | undefined;
+
+function contentBlocks(
+  blocks: Array<z.infer<typeof blockSchema>>,
+  blob: BlobLookup,
+): Array<TextContent | ImageContent> {
+  return blocks.flatMap((block): Array<TextContent | ImageContent> => {
+    if (block.type === "text" && block.text !== undefined) {
+      return [{ type: "text", text: block.text }];
+    }
+    const bytes =
+      block.type === "image" && block.blob !== undefined && block.mime
+        ? blob(block.blob)
+        : undefined;
+    return bytes && block.mime
+      ? [
+          {
+            type: "image",
+            data: Buffer.from(bytes).toString("base64"),
+            mimeType: block.mime,
+          },
+        ]
+      : [];
+  });
+}
+
 function toPiMessages(
   messages: Array<DecodedMessage>,
   model: Model<Api>,
+  blob: BlobLookup,
 ): Array<Message> {
   const now = Date.now();
   const result: Array<Message> = [];
 
   for (const message of messages) {
     if (message.role === "user") {
-      const content = message.blocks.flatMap((block) =>
-        block.type === "text" && block.text !== undefined
-          ? [{ type: "text" as const, text: block.text }]
-          : [],
-      );
+      const content = contentBlocks(message.blocks, blob);
       const user: UserMessage = {
         role: "user",
         content: content.length ? content : "",
@@ -107,11 +133,7 @@ function toPiMessages(
     }
 
     if (message.role === "tool") {
-      const content = message.blocks.flatMap((block) =>
-        block.type === "text" && block.text !== undefined
-          ? [{ type: "text" as const, text: block.text }]
-          : [],
-      );
+      const content = contentBlocks(message.blocks, blob);
       const toolResult: ToolResultMessage = {
         role: "toolResult",
         toolCallId: message.callId ?? "",
@@ -218,20 +240,42 @@ function parseProviderModel(
   return { provider: upstream ?? "local", model: modelId };
 }
 
+function upstreamError(message: string | undefined) {
+  return {
+    provider: true,
+    kind: "other",
+    status: 500,
+    retryAfterMs: 0,
+    message: message ?? "Model stream error",
+  };
+}
+
+export type BridgeInference = {
+  temperature?: number;
+  maxTokens?: number;
+};
+
 export type LocalSomaBridge = {
   readonly endpoint: string;
-  readonly token: string;
+  readonly tokenFor: (inference: BridgeInference) => string;
   readonly close: () => void;
 };
 
 export function startLocalSomaBridge(models: Models): LocalSomaBridge {
-  const token = randomBytes(24).toString("hex");
+  const tokens = new Map<string, BridgeInference>();
+  const tokenByInference = new Map<string, string>();
+  const blobs = new Map<string, Uint8Array>();
+  const streams = new Map<string, AbortController>();
 
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
-      if (request.headers.get("authorization") !== `Bearer ${token}`) {
+      const authorization = request.headers.get("authorization") ?? "";
+      const inference = authorization.startsWith("Bearer ")
+        ? tokens.get(authorization.slice("Bearer ".length))
+        : undefined;
+      if (!inference) {
         return new Response(
           JSON.stringify({
             provider: false,
@@ -279,6 +323,29 @@ export function startLocalSomaBridge(models: Models): LocalSomaBridge {
         );
       }
 
+      const blobHash = /^\/v1\/blobs\/([0-9a-f]{64})$/.exec(url.pathname)?.[1];
+      if (blobHash && request.method === "PUT") {
+        blobs.set(blobHash, new Uint8Array(await request.arrayBuffer()));
+        return new Response(null, { status: 204, headers: SOMA_HEADERS });
+      }
+
+      if (url.pathname === "/v1/abort" && request.method === "POST") {
+        const body = z
+          .object({ stream: z.string() })
+          .safeParse(await request.json());
+        const aborter = body.success
+          ? streams.get(body.data.stream)
+          : undefined;
+        if (!aborter) {
+          return new Response("Not found", {
+            status: 404,
+            headers: SOMA_HEADERS,
+          });
+        }
+        aborter.abort();
+        return new Response(null, { status: 204, headers: SOMA_HEADERS });
+      }
+
       if (url.pathname === "/v1/stream" && request.method === "POST") {
         const parsed = streamRequestSchema.safeParse(await request.json());
         if (!parsed.success) {
@@ -295,6 +362,16 @@ export function startLocalSomaBridge(models: Models): LocalSomaBridge {
         }
 
         const req = parsed.data.request;
+        const names = parsed.data.blobs ?? {};
+        const missing = [...new Set(Object.values(names))].filter(
+          (hash) => !blobs.has(hash),
+        );
+        if (missing.length > 0) {
+          return new Response(JSON.stringify({ missing }), {
+            status: 409,
+            headers: SOMA_HEADERS,
+          });
+        }
         const { provider, model: modelId } = parseProviderModel(
           parsed.data.upstream ?? req.upstream,
           req.model,
@@ -325,11 +402,20 @@ export function startLocalSomaBridge(models: Models): LocalSomaBridge {
 
         const piContext: PiAiContext = {
           ...(req.system && { systemPrompt: req.system }),
-          messages: toPiMessages(req.messages, model),
+          messages: toPiMessages(req.messages, model, (name) => {
+            const hash = names[name];
+            return hash === undefined ? undefined : blobs.get(hash);
+          }),
           ...(tools.length > 0 && { tools }),
         };
 
-        const options: SimpleStreamOptions = { signal: request.signal };
+        const streamId = `local-${randomUUID()}`;
+        const aborter = new AbortController();
+        streams.set(streamId, aborter);
+        const options: SimpleStreamOptions = {
+          signal: AbortSignal.any([request.signal, aborter.signal]),
+          ...inference,
+        };
         const reasoning = req.thinking
           ? THINKING_LEVELS.get(req.thinking)
           : undefined;
@@ -337,7 +423,6 @@ export function startLocalSomaBridge(models: Models): LocalSomaBridge {
           options.reasoning = reasoning;
         }
 
-        const streamId = `local-${randomUUID()}`;
         const encoder = new TextEncoder();
 
         const body = new ReadableStream<Uint8Array>({
@@ -359,18 +444,6 @@ export function startLocalSomaBridge(models: Models): LocalSomaBridge {
               }
 
               const final = await stream.result();
-              if (final.stopReason === "error" && final.content.length === 0) {
-                send({
-                  error: {
-                    provider: true,
-                    kind: "upstream",
-                    status: 500,
-                    retryAfterMs: 0,
-                    message: final.errorMessage ?? "Model stream error",
-                  },
-                });
-                return;
-              }
               send({
                 done: true,
                 message: {
@@ -386,18 +459,18 @@ export function startLocalSomaBridge(models: Models): LocalSomaBridge {
                     cost: final.usage.cost.total,
                   },
                 },
+                ...(final.stopReason === "error" && {
+                  error: upstreamError(final.errorMessage),
+                }),
               });
             } catch (error) {
               send({
-                error: {
-                  provider: true,
-                  kind: "upstream",
-                  status: 500,
-                  retryAfterMs: 0,
-                  message: errorText(error),
-                },
+                done: true,
+                message: { role: "assistant", blocks: [], stopReason: "error" },
+                error: upstreamError(errorText(error)),
               });
             } finally {
+              streams.delete(streamId);
               controller.close();
             }
           },
@@ -418,7 +491,17 @@ export function startLocalSomaBridge(models: Models): LocalSomaBridge {
 
   return {
     endpoint: server.url.origin,
-    token,
+    tokenFor: (inference) => {
+      const key = JSON.stringify(inference);
+      const known = tokenByInference.get(key);
+      if (known) {
+        return known;
+      }
+      const token = randomBytes(24).toString("hex");
+      tokens.set(token, inference);
+      tokenByInference.set(key, token);
+      return token;
+    },
     close: () => {
       void server.stop(true);
     },

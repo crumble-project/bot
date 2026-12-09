@@ -1,8 +1,9 @@
-import { expect, test } from "bun:test";
-import { parallelKind, open, until } from "../../test/support/jobs";
+import { expect } from "bun:test";
+import { axonTest as test } from "../../test/support/axon-runtime";
+import { open, until } from "../../test/support/jobs";
 
 test("jobs of other kinds run side by side", async () => {
-  const { gates, say } = await open(parallelKind);
+  const { gates, say } = await open("coding");
 
   await say("start a");
   await say("start b");
@@ -12,7 +13,7 @@ test("jobs of other kinds run side by side", async () => {
 });
 
 test("a job's report reaches the owner whatever its name holds", async () => {
-  const { gates, say, messages } = await open(parallelKind);
+  const { gates, say, messages } = await open("coding");
 
   await say("start a]b");
   await until(() => gates.started.includes("a]b"));

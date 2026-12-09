@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Breaking: bots run on the Axon runtime only. The server starts the `axon` binary, which the server image includes; elsewhere, put `axon` on `PATH` or set `CRUMBLE_AXON_BIN` to its path. The `CRUMBLE_RUNTIME` variable is removed. Chats and jobs from earlier versions stay in `agents/<bot ID>.sqlite` files in the data directory, but nothing reads them, so every bot starts with an empty chat; deleting a bot doesn't remove its file. Profiles, memory, skills, files, and schedules are unchanged. Back up the data directory before upgrading.
 - Bot profiles are portable folders. Download a bot’s identity, memory, `avatar.json`, and bot-specific skills, edit them offline, then import the folder as a new bot or update the original. Existing bots keep their IDs. Back up the entire data directory before upgrading.
 - Open chats use current profile content on the next turn. The profile editor, folder update, and memory tool report conflicts instead of silently overwriting newer edits.
 

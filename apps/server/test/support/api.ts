@@ -8,7 +8,7 @@ import { ScriptRuns } from "../../src/automations/script-runs";
 import { ViewerTickets } from "../../src/bot-desktop/desktop-viewer";
 import { BotRequests } from "../../src/bot-requests/bot-requests";
 import type { BotsAccess } from "../../src/bots/bots";
-import type { AgentRuntime } from "../../src/bots/runtime";
+import type { AgentRuntimeService } from "../../src/bots/runtime";
 import { EventSources } from "../../src/event-sources/event-sources";
 import { Library } from "../../src/files/library";
 import { McpIntegrations } from "../../src/integrations/integrations";
@@ -55,7 +55,7 @@ export type TestServices = {
 
 type TestBots = BotsAccess & {
   core: Runner<CoreServices>;
-  runtime: AgentRuntime;
+  runtime: AgentRuntimeService;
 };
 
 const mocked = <I, S extends object>(
@@ -88,7 +88,6 @@ const noIntegrations = mocked(McpIntegrations, {
   failure: () => null,
   extensionsForAgent: () =>
     Promise.reject(unreached("McpIntegrations.extensionsForAgent")),
-  codemodeNamespaces: () => unreached("McpIntegrations.codemodeNamespaces"),
   disconnect: () => Effect.void,
 });
 

@@ -6,9 +6,9 @@ import type { Execution } from "../shared/domain";
 import type { BotsAnnouncements } from "./bots-announcements";
 import type { BotsContext } from "./bots-context";
 import type { BotsNotifications } from "./bots-notifications";
-import type { AgentRuntime } from "./runtime";
+import type { AgentRuntimeService } from "./runtime";
 
-type SubmissionOutcome = Awaited<ReturnType<AgentRuntime["wait"]>>;
+type SubmissionOutcome = Awaited<ReturnType<AgentRuntimeService["wait"]>>;
 
 type MonitorDeps = {
   notifications: BotsNotifications;

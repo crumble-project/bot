@@ -1,6 +1,5 @@
 import type {
   ConversationId,
-  DocumentId,
   EntryId,
   Id,
   SubmissionId,
@@ -23,9 +22,6 @@ export const entryIdOf = (value: number): EntryId => durableId<EntryId>(value);
 
 export const conversationIdOf = (value: number): ConversationId =>
   durableId<ConversationId>(value);
-
-export const documentIdOf = (value: number): DocumentId =>
-  durableId<DocumentId>(value);
 
 export const submissionIdOf = (value: number): SubmissionId =>
   durableId<SubmissionId>(value);

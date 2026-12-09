@@ -1,6 +1,10 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Effect } from "effect";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import {
+  canRunAxon,
+  scriptedSomaServer,
+} from "../../test/support/axon-runtime";
 import { Store } from "../../test/support/store";
 import { agentInput } from "../contract/agents";
 import { scheduleInput } from "../contract/schedules";
@@ -568,9 +572,10 @@ test.serial(
   },
 );
 
-test.serial(
+test.serial.skipIf(!canRunAxon)(
   "an account recovers script runs and dispatches due scripts into the bot chat",
   async () => {
+    using soma = scriptedSomaServer();
     const dataDir = mkdtempSync(join(tmpdir(), "crumble-account-scripts-"));
     let tenant: Awaited<ReturnType<typeof createTenant>> | undefined;
 
@@ -581,7 +586,11 @@ test.serial(
 
       try {
         const agent = store.createAgent(
-          agentInput.parse({ name: "Runner", tools: ["coding"] }),
+          agentInput.parse({
+            name: "Runner",
+            tools: ["coding"],
+            ...soma.model,
+          }),
         );
 
         const schedule = store.createSchedule(

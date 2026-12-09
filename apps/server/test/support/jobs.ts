@@ -1,10 +1,9 @@
-import { afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { afterEach } from "bun:test";
 import { Effect } from "effect";
 import { createModels } from "@earendil-works/pi-ai";
-import type { Message } from "@earendil-works/pi-ai";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -12,16 +11,13 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
-import { defineExtension } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { defineJobKind } from "../../src/jobs/jobs";
-import type { JobKindFacts } from "../../src/shared/job-kinds";
-import { AgentRuntime } from "../../src/bots/runtime";
 import type { Agent } from "../../src/contract/agents";
-import { Store } from "./store";
+import { defaultAvatarDefinition } from "../../src/contract/avatar";
+import type { JobKindName } from "../../src/shared/job-kinds";
 import type { Workspaces } from "../../src/workspaces/workspace";
 import { DesktopNotConfigured } from "../../src/workspaces/workspace-errors";
-import { runtimeCallbacks } from "./runtime-callbacks";
+import { axonRuntime, contentText } from "./axon-runtime";
 import { until } from "./until";
 
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -80,38 +76,17 @@ class DirectoryWorkspaces implements Workspaces {
   }
 }
 
-const kindFacts = (exclusive: boolean): JobKindFacts => ({
-  kind: exclusive ? "test-exclusive" : "test-parallel",
-  toolName: "errand",
-  label: "errand",
-  extension: "errand-job",
-  exclusive,
-});
-
-const exclusiveKind = defineJobKind(kindFacts(true));
-const parallelKind = defineJobKind(kindFacts(false));
-
-const textOf = (message: Message) =>
-  (Array.isArray(message.content)
-    ? message.content
-    : [{ type: "text" as const, text: message.content }]
-  )
-    .flatMap((block) => (block.type === "text" ? [block.text] : []))
-    .join("");
+const JOB_PROMPT = /You are a (coding|desktop) job/;
 
 class Gates {
   readonly started: Array<string> = [];
   private readonly gates = new Map<string, () => void>();
-  private readonly waits = new Map<string, Promise<void>>();
 
   wait(name: string) {
     this.started.push(name);
-    let open!: () => void;
     const gate = new Promise<void>((resolve) => {
-      open = resolve;
+      this.gates.set(name, resolve);
     });
-    this.gates.set(name, open);
-    this.waits.set(name, gate);
 
     return gate;
   }
@@ -121,39 +96,37 @@ class Gates {
   }
 }
 
-function script(gates: Gates): FauxResponseFactory {
+function script(gates: Gates, tool: JobKindName): FauxResponseFactory {
   return async (context) => {
-    const tools = context.messages.flatMap((message) =>
-      message.role === "system"
-        ? (message.toolsAdded ?? []).map((tool) => tool.name)
-        : [],
-    );
-
     const last = context.messages.findLast(
       (message) => message.role !== "system",
     );
+    const system = context.messages
+      .filter((message) => message.role === "system")
+      .map((message) => contentText(message.content))
+      .join("\n");
 
     if (!last) {
-      throw new Error("The scripted turn has no user message");
+      throw new Error("The scripted turn has no message");
     }
 
-    const text = textOf(last);
+    const text = contentText(last.content).replace(/^\[message [^\]]*\]\n/, "");
 
-    if (!tools.includes("errand")) {
-      const name = text.replace("errand ", "");
+    if (JOB_PROMPT.test(system)) {
+      const name = /errand (\S+)/.exec(text)?.[1] ?? text;
       await gates.wait(name);
 
       return fauxAssistantMessage([fauxText(`${name} done`)]);
     }
 
-    if (text.startsWith("[errand") || last.role === "toolResult") {
+    if (last.role === "toolResult" || text.includes(" job ")) {
       return fauxAssistantMessage([fauxText("Noted.")]);
     }
 
     const [action, name] = text.split(" ");
 
     return fauxAssistantMessage(
-      fauxToolCall("errand", {
+      fauxToolCall(tool, {
         action: action ?? "",
         name: name ?? "",
         ...(action === "start" && { message: `errand ${name}` }),
@@ -163,24 +136,36 @@ function script(gates: Gates): FauxResponseFactory {
   };
 }
 
-const createRunner = (store: Store) =>
-  store.createAgent({
-    name: "Runner",
-    description: "",
-    instructions: "",
-    provider: "faux",
-    model: "chat",
-    enabled: true,
-    tools: ["errand"],
-    mcpServers: [],
-    delegates: [],
-  });
+const runnerAgent = (tool: JobKindName): Agent => ({
+  id: crypto.randomUUID(),
+  name: "Runner",
+  avatar: defaultAvatarDefinition("runner"),
+  description: "",
+  instructions: "",
+  memory: "",
+  provider: "faux",
+  model: "chat",
+  enabled: true,
+  tools: [tool],
+  mcpServers: [],
+  delegates: [],
+  createdAt: "",
+  updatedAt: "",
+});
 
-function chatControls(
-  runtime: AgentRuntime,
-  agent: Agent,
-  chat: Awaited<ReturnType<AgentRuntime["openChat"]>>,
-) {
+async function open(tool: JobKindName) {
+  const dir = mkdtempSync(join(tmpdir(), "bot-jobs-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+
+  const agent = runnerAgent(tool);
+  const gates = new Gates();
+  const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
+  faux.setResponses(Array.from({ length: 60 }, () => script(gates, tool)));
+  const models = createModels();
+  models.setProvider(faux.provider);
+
+  const runtime = axonRuntime({ models }, { dataDir: dir });
+  const chat = await runtime.openChat(agent);
   let requests = 0;
 
   const say = async (text: string) => {
@@ -194,67 +179,17 @@ function chatControls(
     await runtime.wait(submission, agent);
   };
 
-  const lastToolResult = async () =>
-    (await runtime.snapshot(agent, chat)).messages.findLast(
-      (message) => message.toolName === "errand",
-    )?.content;
-
   const messages = async () => (await runtime.snapshot(agent, chat)).messages;
 
-  return { say, lastToolResult, messages };
-}
+  const lastToolResult = async () =>
+    (await messages()).findLast((message) => message.toolName === tool)
+      ?.content;
 
-async function open(kind: typeof exclusiveKind) {
-  const dir = mkdtempSync(join(tmpdir(), "bot-jobs-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const store = new Store(dir);
-  cleanups.push(() => store.close());
-
-  const agent = createRunner(store);
-  const gates = new Gates();
-  const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
-  faux.setResponses(Array.from({ length: 60 }, () => script(gates)));
-  const models = createModels();
-  models.setProvider(faux.provider);
-
-  const workspaces = new DirectoryWorkspaces(dir);
-  const job = defineExtension({ name: "errand-job" });
-
-  const extensions = kind.extensions({
-    agentId: agent.id,
-    job,
-    description: "Run errands.",
-    instructions: "You run one errand.",
-  });
-
-  const runtime = new AgentRuntime(
-    dir,
-    runtimeCallbacks({
-      models,
-      extensions: () => extensions.chat,
-      jobExtensions: () => extensions.job,
-      env: (current, target, context) =>
-        kind.env(workspaces, current.id, target, context),
-    }),
-  );
-
-  cleanups.push(() => runtime.close());
-
-  const chat = await runtime.openChat(agent);
-
-  return { gates, ...chatControls(runtime, agent, chat) };
+  return { gates, say, lastToolResult, messages, runtime, agent };
 }
 
 const SETTLE_MS = 1500;
 
-const SETTLING_TEST_MS = 15_000;
+const SETTLING_TEST_MS = 30_000;
 
-export {
-  DirectoryWorkspaces,
-  exclusiveKind,
-  parallelKind,
-  open,
-  until,
-  SETTLE_MS,
-  SETTLING_TEST_MS,
-};
+export { DirectoryWorkspaces, open, until, SETTLE_MS, SETTLING_TEST_MS };

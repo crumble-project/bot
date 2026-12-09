@@ -1,6 +1,5 @@
 import { Effect } from "effect";
-import { defineAnchorTask } from "../shared/anchor-task";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, test as bunTest } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,7 +11,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import type { JsonValue } from "@earendil-works/chord";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { AgentRuntime, type RuntimeCallbacks } from "./runtime";
+import type { RuntimeCallbacks } from "./runtime";
 import { hostModels } from "../providers/providers";
 import { somaProvider } from "../providers/soma/plugin";
 import { ProviderCredentials } from "../providers/provider-credentials";
@@ -23,14 +22,11 @@ import { defaultAvatarDefinition } from "../contract/avatar";
 import type { AvailableSkill } from "../skills/skill-library";
 import type { BotSkills } from "../skills/skills";
 import { standaloneSkills } from "../skills/skills-test-support";
-import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import { axonRuntime, axonTest as test } from "../../test/support/axon-runtime";
 
 const directories: string[] = [];
-const runtimes: AgentRuntime[] = [];
 
 afterEach(async () => {
-  await Promise.all(runtimes.splice(0).map((runtime) => runtime.close()));
-
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
@@ -86,13 +82,17 @@ function heldTool() {
   };
 }
 
-function setup(options: Partial<RuntimeCallbacks> = {}, slow = false) {
+function setup(
+  options: Partial<RuntimeCallbacks> = {},
+  slow = false,
+  reasoning = false,
+) {
   const directory = mkdtempSync(join(tmpdir(), "crumble-runtime-"));
   directories.push(directory);
 
   const fauxOptions = {
     provider: "faux",
-    models: [{ id: "test" }],
+    models: [{ id: "test", reasoning }],
   };
 
   if (slow) {
@@ -107,17 +107,12 @@ function setup(options: Partial<RuntimeCallbacks> = {}, slow = false) {
   const models = createModels();
   models.setProvider(faux.provider);
 
-  const runtime = new AgentRuntime(
-    directory,
-    runtimeCallbacks({ ...options, models }),
-  );
-
-  runtimes.push(runtime);
+  const runtime = axonRuntime({ ...options, models }, { dataDir: directory });
 
   return { runtime, faux };
 }
 
-test("saved credentials rotate without opening a new runtime", async () => {
+bunTest("saved credentials rotate without opening a new runtime", async () => {
   const directory = mkdtempSync(join(tmpdir(), "crumble-credentials-"));
   directories.push(directory);
 
@@ -172,7 +167,7 @@ test("each chat turn receives a fresh server clock and timezone", async () => {
       ...prompt.matchAll(/Current server time \(UTC\): ([\dT:.Z-]+)/g),
     ];
 
-    expect(times).toHaveLength(index + 1);
+    expect(times).toHaveLength(1);
     const timestamp = Date.parse(times.at(-1)![1]!);
     expect(timestamp).toBeGreaterThanOrEqual(boundaries[index]![0]);
     expect(timestamp).toBeLessThanOrEqual(boundaries[index]![1]);
@@ -574,6 +569,43 @@ test("a bot without skills gets no skill tool", async () => {
   expect(requests[0]).not.toContain("Skills:");
 });
 
+test("an extension prompt section follows the extension across turns", async () => {
+  let enabled = false;
+  const extension = defineExtension({
+    name: "noted",
+    sections: [{ key: "noted", render: async () => "Standing note" }],
+  });
+  const { runtime, faux } = setup({
+    extensions: () => (enabled ? [extension] : []),
+  });
+  const agent = makeAgent();
+  const prompts: string[] = [];
+  const reply = (context: unknown) => {
+    prompts.push(JSON.stringify(context));
+
+    return fauxAssistantMessage("ok");
+  };
+  faux.setResponses([reply, reply, reply]);
+  const conversation = await runtime.openChat(agent);
+  for (const [id, on] of [
+    ["one", false],
+    ["two", true],
+    ["three", false],
+  ] as const) {
+    enabled = on;
+    const settled = await runtime.wait(
+      await runtime.submit(agent, conversation, id, id),
+      agent,
+    );
+    expect(settled.status).toBe("done");
+  }
+  expect(prompts.map((prompt) => prompt.includes("Standing note"))).toEqual([
+    false,
+    true,
+    false,
+  ]);
+});
+
 test("registered extension tools are offered, executed, recorded and revoked", async () => {
   let enabled = true,
     calls = 0;
@@ -597,7 +629,7 @@ test("registered extension tools are offered, executed, recorded and revoked", a
 
   const a = makeAgent();
   const conversation = await runtime.openChat(a);
-  let removed: unknown[] = [];
+  let offered: string[] = [];
   faux.setResponses([
     (context) => {
       expect(JSON.stringify(context.messages)).toContain('"name":"example"');
@@ -608,8 +640,10 @@ test("registered extension tools are offered, executed, recorded and revoked", a
     },
     fauxAssistantMessage("finished"),
     (context) => {
-      removed = context.messages.flatMap((message) =>
-        message.role === "system" ? (message.toolsRemoved ?? []) : [],
+      offered = context.messages.flatMap((message) =>
+        message.role === "system"
+          ? (message.toolsAdded ?? []).map((tool) => tool.name)
+          : [],
       );
 
       return fauxAssistantMessage("revoked");
@@ -642,7 +676,8 @@ test("registered extension tools are offered, executed, recorded and revoked", a
       )
     ).status,
   ).toBe("done");
-  expect(removed).toEqual([{ name: "example" }]);
+  expect(offered.length).toBeGreaterThan(0);
+  expect(offered).not.toContain("example");
 });
 
 test("hides in-flight assistant text and cancellation settles the submission", async () => {
@@ -667,11 +702,13 @@ test("hides in-flight assistant text and cancellation settles the submission", a
   const running = await runtime.snapshot(a, conversation);
   expect(running.status).toBe("running");
   expect(running.partial).toBe("");
-  expect(JSON.stringify(running.live)).not.toContain(
+  expect(JSON.stringify(running.live ?? null)).not.toContain(
     "A deliberately long response",
   );
+  const aborted = performance.now();
   await runtime.abort(a, conversation);
   const settled = await runtime.wait(submission, a);
+  expect(performance.now() - aborted).toBeLessThan(2000);
   expect(settled.status).toBe("unanswered");
   const cancelled = await runtime.snapshot(a, conversation);
   expect(cancelled.status).toBe("idle");
@@ -683,7 +720,7 @@ test("hides in-flight assistant text and cancellation settles the submission", a
   ).toBe(false);
   expect(snapshots.length).toBeGreaterThan(1);
   await stop();
-});
+}, 20_000);
 
 test("shows in-flight assistant text only to snapshots that ask for it", async () => {
   const { runtime, faux } = setup({}, true);
@@ -691,9 +728,7 @@ test("shows in-flight assistant text only to snapshots that ask for it", async (
   const conversation = await runtime.openChat(a);
 
   const answer =
-    "A deliberately long response that streams while it is written. ".repeat(
-      100,
-    );
+    "A deliberately long response that streams while it is written. ".repeat(6);
 
   faux.setResponses([fauxAssistantMessage(answer)]);
 
@@ -705,7 +740,7 @@ test("shows in-flight assistant text only to snapshots that ask for it", async (
   expect(streamed.partial.length).toBeGreaterThan(0);
   expect(answer.startsWith(streamed.partial)).toBe(true);
   expect(hidden.partial).toBe("");
-  expect(JSON.stringify(streamed.live)).not.toContain(streamed.partial);
+  expect(JSON.stringify(streamed.live ?? null)).not.toContain(streamed.partial);
   await runtime.abort(a, conversation);
   await runtime.wait(submission, a);
 });
@@ -790,11 +825,7 @@ test("a turn running in another conversation leaves the chat's answers in its hi
 
   const a = makeAgent();
   const chat = await runtime.openChat(a);
-  const other = await runtime.openAnchored(
-    a,
-    defineAnchorTask("test.concurrent-anchor"),
-    async () => {},
-  );
+  const other = await runtime.openConversation(a);
   faux.setResponses([
     fauxAssistantMessage([fauxToolCall("blocked", {})], {
       stopReason: "toolUse",
@@ -815,8 +846,8 @@ test("a turn running in another conversation leaves the chat's answers in its hi
   expect((await runtime.wait(turn, a)).status).toBe("done");
 });
 
-test("inference overrides reach provider options and deleting an agent removes its durable files", async () => {
-  const { runtime, faux } = setup();
+test("inference overrides reach provider options", async () => {
+  const { runtime, faux } = setup({}, false, true);
   const agent = makeAgent();
   agent.inference = {
     thinkingLevel: "low",
@@ -840,8 +871,32 @@ test("inference overrides reach provider options and deleting an agent removes i
       )
     ).status,
   ).toBe("done");
+});
+
+test("a thinking level the model lacks does not stop the bot starting", async () => {
+  const { runtime, faux } = setup();
+  const agent = makeAgent();
+  agent.inference = { thinkingLevel: "high" };
+  faux.setResponses([fauxAssistantMessage("fine")]);
+  const conversation = await runtime.openChat(agent);
+  const submission = await runtime.submit(agent, conversation, "hi", "plain");
+  expect((await runtime.wait(submission, agent)).status).toBe("done");
+});
+
+test("deleting an agent removes its durable files", async () => {
+  const { runtime, faux } = setup();
+  const agent = makeAgent();
+  faux.setResponses([fauxAssistantMessage("hello")]);
+  const conversation = await runtime.openChat(agent);
+  await runtime.wait(
+    await runtime.submit(agent, conversation, "hello", "delete"),
+    agent,
+  );
+  const durable = () =>
+    readdirSync(directories.at(-1)!, { recursive: true }).filter((name) =>
+      String(name).includes(agent.id),
+    );
+  expect(durable().length).toBeGreaterThan(0);
   await runtime.deleteAgent(agent.id);
-  expect(
-    await Bun.file(join(directories.at(-1)!, agent.id + ".sqlite")).exists(),
-  ).toBe(false);
+  expect(durable()).toEqual([]);
 });

@@ -23,6 +23,7 @@ const streamRequest = z.object({
 
 export function startScriptedSomaServer(options: {
   token: string;
+  replyDelayMs?: number;
   onStream?: (
     info: z.infer<typeof streamRequest>["request"] & { turn: number },
   ) => void;
@@ -104,6 +105,7 @@ export function startScriptedSomaServer(options: {
 
       if (url.pathname === "/v1/stream") {
         turn += 1;
+        await Bun.sleep(options.replyDelayMs ?? 0);
         const body = streamRequest.parse(await request.json());
         options.onStream?.({ turn, ...body.request });
 

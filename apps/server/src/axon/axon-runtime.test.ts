@@ -35,7 +35,10 @@ import {
 } from "./shell-env";
 import { prepareConversationStorage } from "./storage";
 
-import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+import {
+  canRunRealAxonTests,
+  resolveRealAxonBin,
+} from "../../test/support/axon-bin";
 
 const canRunAxon = canRunRealAxonTests();
 

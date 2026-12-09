@@ -36,7 +36,7 @@ pieces fit.
 
 ## Run credential-free local development
 
-Use Bun 1.4.4 and Node.js 24 or later. From the `bot` root:
+Use Bun 1.4.4 and Node.js 24 or later. Bots run on the `axon` binary: put it on `PATH`, or set `CRUMBLE_AXON_BIN` to its path. The server image includes it. From the `bot` root:
 
 1. Start Crumble and Emulate:
 

@@ -1,9 +1,5 @@
 import type { Context } from "@earendil-works/chord";
-import type {
-  ConversationId,
-  DocumentReader,
-  PromptSection,
-} from "@earendil-works/pi-durable";
+import type { PromptSection } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
 
@@ -74,20 +70,10 @@ export async function readWorkspaceNotes(
   }
 }
 
-export const workspaceNotesSection = (
-  isJob: (
-    reader: DocumentReader,
-    conversationId: ConversationId,
-    context: Context,
-  ) => Promise<boolean>,
-  writable: boolean,
-): PromptSection => ({
+export const workspaceNotesSection = (writable: boolean): PromptSection => ({
   key: WORKSPACE_NOTES_SECTION,
   render: async (input, context) => {
-    if (
-      !input.env ||
-      !(await isJob(input.read, input.conversationId, context))
-    ) {
+    if (!input.env) {
       return;
     }
 

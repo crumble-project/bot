@@ -25,16 +25,9 @@ const TEXT_TYPES = new Set([
 
 export const ATTACHMENT_KINDS = ["image", "text"] as const;
 
-export type AttachmentInfo = {
-  name: string;
-  mimeType: string;
-  size: number;
-  kind: (typeof ATTACHMENT_KINDS)[number];
-};
-
 export function attachmentKind(
   mimeType: string,
-): AttachmentInfo["kind"] | null {
+): (typeof ATTACHMENT_KINDS)[number] | null {
   if (IMAGE_TYPES.has(mimeType)) {
     return "image";
   }

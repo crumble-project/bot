@@ -32,16 +32,6 @@ export const reviewRequest = (executionId: string) => `review:${executionId}`;
 export const rescueRequest = (taskId: string, detail: string) =>
   `rescue:${taskId}:${detail}`;
 
-export const jobTurnId = (
-  jobKind: string,
-  agentId: string,
-  conversationId: string,
-  submissionId: string,
-) => `${jobKind}-job:${agentId}:${conversationId}:${submissionId}`;
-
-export const jobDeliveryRequest = (jobKind: string, taskId: number) =>
-  `${jobKind}:${taskId}`;
-
 export const jobReportRequest = (jobKind: string, taskId: number) =>
   `${jobKind}-report:${taskId}`;
 

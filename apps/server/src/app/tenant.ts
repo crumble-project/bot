@@ -10,7 +10,6 @@ import { BotActivity } from "../bots/bot-activity";
 import { BotExtensions } from "../bot-ports/bot-extensions";
 import { markQuestionTools } from "../bots/mark-question";
 import { reactionTools } from "../bots/reaction";
-import { codemodeTools } from "../integrations/codemode";
 import { configuredWebSearchTools } from "../web-search/web-search-tools";
 import { Scheduler, schedulerAccess } from "../automations/scheduler";
 import type { SchedulerAccess } from "../automations/scheduler";
@@ -52,7 +51,6 @@ import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
 import { jobAnswers, jobNeeds, jobQuestions, jobTools } from "./job-wiring";
 import {
-  conversationEnv,
   jobExtensions,
   pluginJobKinds,
   pluginProviders,
@@ -170,8 +168,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
         secret: secretText(yield* Secrets),
         env: options.emulate ? {} : process.env,
         workspaces: yield* BotWorkspaces,
-        questionGraceMs: () =>
-          options.serverSettings().questionGraceMinutes * 60_000,
         desktopControl: desktopControlAccess(run),
         credentials: credentialsAccess(run),
         logins: {
@@ -214,9 +210,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
       return BotRuntime.layer(join(dataDir, "agents"), {
         jobExtensions: (agent) => jobExtensions(jobKinds, agent).job,
-        conversationKinds: () => [],
-        env: (agent, target, context) =>
-          conversationEnv(jobKinds, agent, target, context),
       });
     }),
   );
@@ -297,7 +290,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const sandboxedTools = Layer.mergeAll(
     integrationTools,
-    codemodeTools,
     displayTools,
     configuredWebSearchTools,
     reactionTools,

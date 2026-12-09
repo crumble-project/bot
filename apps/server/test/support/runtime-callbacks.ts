@@ -54,7 +54,5 @@ export const runtimeCallbacks = (
   existingFiles: () => Effect.succeed(new Set()),
   extensions: () => [],
   jobExtensions: () => [],
-  conversationKinds: () => [],
-  env: () => {},
   ...overrides,
 });

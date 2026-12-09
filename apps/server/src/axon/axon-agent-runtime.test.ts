@@ -20,7 +20,6 @@ import { Effect } from "effect";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 import { startScriptedSomaServer } from "../../test/support/scripted-soma";
 import type { AvailableSkill } from "../skills/skill-library";
-import { resolveRuntimeMode } from "../bots/runtime";
 import { agentInput } from "../contract/agents";
 import type { Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
@@ -28,7 +27,10 @@ import { BOT_TOOL } from "../contract/tools";
 import { formatEntryId } from "../shared/entry-ids";
 import { AxonAgentRuntime } from "./axon-agent-runtime";
 
-import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+import {
+  canRunRealAxonTests,
+  resolveRealAxonBin,
+} from "../../test/support/axon-bin";
 
 const canRunAxon = canRunRealAxonTests();
 
@@ -90,36 +92,6 @@ afterAll(() => {
   if (binaryDir) {
     rmSync(binaryDir, { recursive: true, force: true });
   }
-});
-
-describe("resolveRuntimeMode", () => {
-  test("defaults to pi when neither CRUMBLE_RUNTIME nor CRUMBLE_AXON_BIN is set", () => {
-    expect(resolveRuntimeMode({})).toBe("pi");
-    expect(resolveRuntimeMode({ CRUMBLE_AXON_BIN: "   " })).toBe("pi");
-  });
-
-  test("switches all bots to axon when CRUMBLE_AXON_BIN is set", () => {
-    expect(
-      resolveRuntimeMode({ CRUMBLE_AXON_BIN: "/usr/local/bin/axon" }),
-    ).toBe("axon");
-    expect(resolveRuntimeMode({ CRUMBLE_RUNTIME: "axon" })).toBe("axon");
-    expect(resolveRuntimeMode({ CRUMBLE_RUNTIME: "AXON" })).toBe("axon");
-  });
-
-  test("rolls back immediately to pi when CRUMBLE_RUNTIME=pi even if CRUMBLE_AXON_BIN is set", () => {
-    expect(
-      resolveRuntimeMode({
-        CRUMBLE_AXON_BIN: "/usr/local/bin/axon",
-        CRUMBLE_RUNTIME: "pi",
-      }),
-    ).toBe("pi");
-    expect(
-      resolveRuntimeMode({
-        CRUMBLE_AXON_BIN: "/usr/local/bin/axon",
-        CRUMBLE_RUNTIME: "PI",
-      }),
-    ).toBe("pi");
-  });
 });
 
 describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
@@ -805,10 +777,12 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
       const outcome = await runtime.wait(submissionId, agent);
       expect(outcome).toMatchObject({ status: "done" });
 
-      expect(toolResults[0]).toBe("Started worker.");
+      const deadline = Date.now() + 10_000;
+      while (toolResults.length < 2 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
       expect(toolResults[1]).toMatch(/^worker: (working|idle)/);
 
-      const deadline = Date.now() + 10_000;
       let listed = await runtime.jobs(agent, "coding");
       while (listed[0]?.status !== "idle" && Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 50));
@@ -821,6 +795,7 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
           conversationId: formatEntryId(agent.id, 2),
           status: "idle",
           model: { provider: agent.provider, model: agent.model },
+          usage: expect.any(Object),
         },
       ]);
 

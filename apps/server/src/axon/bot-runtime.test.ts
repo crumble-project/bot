@@ -33,7 +33,10 @@ import {
 import { AxonRpcProtocolError } from "./rpc-client";
 import type { RpcCoreEventNotification } from "./rpc-client";
 
-import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+import {
+  canRunRealAxonTests,
+  resolveRealAxonBin,
+} from "../../test/support/axon-bin";
 
 const canRunAxon = canRunRealAxonTests();
 

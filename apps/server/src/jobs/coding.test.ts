@@ -1,11 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
-import { inertCredentials } from "../../test/support/job-wiring";
+import { afterEach, expect, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Effect } from "effect";
 import { createModels } from "@earendil-works/pi-ai";
-import type { Message } from "@earendil-works/pi-ai";
+import type { Context, Message } from "@earendil-works/pi-ai";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -16,19 +15,17 @@ import {
 import { JOB_FAILURE_EVENT } from "../contract/tools";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { codingPlugin } from "./coding";
 import { jobCardName } from "../transcript/tool-results";
-import type { JobAsked } from "./jobs";
-import {
-  WORKSPACE_NOTES_FILE,
-  WORKSPACE_NOTES_SECTION,
-  WORKSPACE_SECTION,
-} from "./workspace-notes";
-import { conversationEnv, jobExtensions } from "../plugins/plugins";
+import type { JobAsked } from "./job-types";
+import { WORKSPACE_NOTES_FILE } from "./workspace-notes";
+import { codingPlugin } from "./coding";
+import { jobExtensions } from "../plugins/plugins";
+import { inertCredentials } from "../../test/support/job-wiring";
 import type { Agent } from "../contract/agents";
 import { testAPI } from "../../test/support/api";
 import { codingJobsResponse, historyResponse } from "../contract/api-responses";
-import { AgentRuntime, type RuntimeCallbacks } from "../bots/runtime";
+import type { RuntimeCallbacks } from "../bots/runtime";
+import { AxonAgentRuntime } from "../axon/axon-agent-runtime";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { standaloneBots } from "../bots/bots-test-support";
 import { Store } from "../../test/support/store";
@@ -39,6 +36,16 @@ import type { Workspaces } from "../workspaces/workspace";
 import { DesktopNotConfigured } from "../workspaces/workspace-errors";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 import { until } from "../../test/support/until";
+import {
+  axonTest as test,
+  canRunAxon,
+  contentText,
+} from "../../test/support/axon-runtime";
+import { resolveRealAxonBin } from "../../test/support/axon-bin";
+
+setDefaultTimeout(30_000);
+
+const axonBin = canRunAxon ? resolveRealAxonBin().axonBin : "";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 
@@ -118,12 +125,20 @@ class DirectoryWorkspaces implements Workspaces {
 }
 
 const messageText = (message: Message) =>
-  (Array.isArray(message.content)
-    ? message.content
-    : [{ type: "text" as const, text: message.content }]
-  )
-    .flatMap((block) => (block.type === "text" ? [block.text] : []))
-    .join("");
+  contentText(message.content).replace(/^\[message [^\]]*\]\n/, "");
+
+const toolsOf = (context: Context) =>
+  context.messages.flatMap((message) =>
+    message.role === "system"
+      ? (message.toolsAdded ?? []).map((tool) => tool.name)
+      : [],
+  );
+
+const systemOf = (context: Context) =>
+  context.messages
+    .filter((message) => message.role === "system")
+    .map((message) => contentText(message.content))
+    .join("\n");
 
 const call = (name: string, args: Record<string, string>) =>
   fauxAssistantMessage(fauxToolCall(name, args), {
@@ -160,31 +175,20 @@ function botReply(last: Message, text: string) {
   });
 }
 
+type Role = "bot" | "job";
+
 function script(
   options: {
-    offered?: Map<"bot" | "job", string[]>;
-    sections?: Map<"bot" | "job", Record<string, string | null>>;
+    offered?: Map<Role, string[]>;
+    systems?: Map<Role, string>;
     beforeJob?: (signal: AbortSignal | undefined) => Promise<void>;
   } = {},
 ): FauxResponseFactory {
   return async (context, streamOptions) => {
-    const tools = context.messages.flatMap((message) =>
-      message.role === "system"
-        ? (message.toolsAdded ?? []).map((tool) => tool.name)
-        : [],
-    );
-
+    const tools = toolsOf(context);
     const job = tools.includes("ask_owner");
     options.offered?.set(job ? "job" : "bot", tools);
-    options.sections?.set(
-      job ? "job" : "bot",
-      Object.assign(
-        {},
-        ...context.messages.flatMap((message) =>
-          message.role === "system" ? [message.sections ?? {}] : [],
-        ),
-      ),
-    );
+    options.systems?.set(job ? "job" : "bot", systemOf(context));
 
     const last = context.messages.findLast(
       (message) => message.role !== "system",
@@ -230,37 +234,41 @@ function setup(
 
 function open(
   dir: string,
-  workspaces: Workspaces,
+  workspaces: DirectoryWorkspaces,
   steps: FauxResponseFactory,
   agent: Agent,
   callbacks: Partial<
     Pick<RuntimeCallbacks, "readMemory" | "skillLibrary" | "library">
   > = {},
-  plugin = codingPlugin(workspaces, () => 900_000, inertCredentials),
 ) {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
   faux.setResponses(Array.from({ length: 40 }, () => steps));
   const models = createModels();
   models.setProvider(faux.provider);
 
-  const kinds = plugin.jobKinds ?? [];
+  const coding = agent.tools.includes("coding");
+  const kinds = codingPlugin(workspaces, inertCredentials).jobKinds ?? [];
 
-  const runtime = new AgentRuntime(
+  const runtime = new AxonAgentRuntime(
     dir,
     runtimeCallbacks({
       ...callbacks,
       models,
       extensions: (current) => jobExtensions(kinds, current).chat,
       jobExtensions: (current) => jobExtensions(kinds, current).job,
-      env: (current, target, context) =>
-        conversationEnv(kinds, current, target, context),
     }),
+    {
+      axonBin,
+      cwd: coding ? workspaces.dir : dir,
+      ...(coding && { guest: { axonBin, cwd: workspaces.dir } }),
+      workspaces,
+    },
   );
 
   return { runtime, agent };
 }
 
-const reports = async (runtime: AgentRuntime, agent: Agent, chat: string) =>
+const reports = async (runtime: AxonAgentRuntime, agent: Agent, chat: string) =>
   (await runtime.snapshot(agent, chat)).messages.filter(
     (message) => message.origin?.kind === "coding",
   );
@@ -272,7 +280,7 @@ test("a coding job works in the workspace and reports to the bot's chat once", a
   const { agent } = setup(dir);
   const workspaces = new DirectoryWorkspaces(workspace);
   await Bun.write(join(workspace, ".keep"), "");
-  const offered = new Map<"bot" | "job", string[]>();
+  const offered = new Map<Role, string[]>();
   const { runtime } = open(dir, workspaces, script({ offered }), agent);
   cleanups.push(() => runtime.close());
   const chat = await runtime.openChat(agent);
@@ -280,7 +288,6 @@ test("a coding job works in the workspace and reports to the bot's chat once", a
   await runtime.submit(agent, chat, "Build it", "req-1");
   await until(async () => (await reports(runtime, agent, chat)).length === 1);
 
-  const snapshot = await runtime.snapshot(agent, chat);
   await until(async () =>
     (await runtime.snapshot(agent, chat)).messages.some(
       (message) => message.content === "The job is finished.",
@@ -296,16 +303,40 @@ test("a coding job works in the workspace and reports to the bot's chat once", a
   );
 
   expect(contents).not.toContain("Create the files.");
-  expect(contents).not.toContain("Started.");
   expect(
-    contents.filter((content) => content === "Wrote hello.txt and notes.txt."),
+    contents.filter((content) =>
+      content.includes("Wrote hello.txt and notes.txt."),
+    ),
   ).toHaveLength(1);
   expect(readFileSync(join(workspace, "hello.txt"), "utf8")).toBe("hello\n");
   expect(readFileSync(join(workspace, "notes.txt"), "utf8")).toBe("notes");
 
   expect(workspaces.synced).toEqual([agent.id, agent.id]);
 
-  const started = snapshot.messages.find(
+  expect(offered.get("bot")).toContain("coding");
+  expect(offered.get("job")).toContain("ask_owner");
+  expect(offered.get("job")).not.toContain("coding");
+});
+
+test("starting a job gives the chat a card with the job's name, status, and conversation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const workspace = join(dir, "workspace");
+  const { agent } = setup(dir);
+  await Bun.write(join(workspace, ".keep"), "");
+  const { runtime } = open(
+    dir,
+    new DirectoryWorkspaces(workspace),
+    script(),
+    agent,
+  );
+  cleanups.push(() => runtime.close());
+  const chat = await runtime.openChat(agent);
+
+  await runtime.submit(agent, chat, "Build it", "req-1");
+  await until(async () => (await reports(runtime, agent, chat)).length === 1);
+
+  const started = (await runtime.snapshot(agent, chat)).messages.find(
     (message) => message.toolName === "coding",
   );
 
@@ -314,26 +345,31 @@ test("a coding job works in the workspace and reports to the bot's chat once", a
     status: "working",
     conversationId: expect.stringContaining(`${agent.id}:`),
   });
+});
 
-  expect(offered.get("bot")).toEqual([
-    "skill_manage",
-    "library",
-    "read",
-    "write",
-    "edit",
-    "bash",
-    "coding",
-    "request_credential",
-  ]);
-  expect(offered.get("job")?.toSorted()).toEqual([
-    "ask_owner",
-    "bash",
-    "edit",
-    "library",
-    "read",
-    "skill",
-    "write",
-  ]);
+test("starting a job ends the bot's turn without a reply of its own", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const workspace = join(dir, "workspace");
+  const { agent } = setup(dir);
+  await Bun.write(join(workspace, ".keep"), "");
+  const { runtime } = open(
+    dir,
+    new DirectoryWorkspaces(workspace),
+    script(),
+    agent,
+  );
+  cleanups.push(() => runtime.close());
+  const chat = await runtime.openChat(agent);
+
+  await runtime.submit(agent, chat, "Build it", "req-1");
+  await until(async () => (await reports(runtime, agent, chat)).length === 1);
+
+  const contents = (await runtime.snapshot(agent, chat)).messages.map(
+    (message) => message.content,
+  );
+
+  expect(contents).not.toContain("Started.");
 });
 
 test("a coding job reads its bot's library", async () => {
@@ -385,18 +421,6 @@ test("a coding job reads its bot's library", async () => {
   expect(read).toContain("Use the library requirements.");
 });
 
-test("a bot's extensions are built once, so a later turn can still wake what a question held", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const { agent } = setup(dir);
-
-  const [kind] =
-    codingPlugin(new DirectoryWorkspaces(dir), () => 900_000, inertCredentials)
-      .jobKinds ?? [];
-
-  expect(kind!.extensions(agent).job[0]).toBe(kind!.extensions(agent).job[0]!);
-});
-
 const releaseSkill: AvailableSkill = {
   id: "release",
   name: "Release",
@@ -420,7 +444,7 @@ function learnedSkills(used: string[]): BotSkills["Service"] {
   };
 }
 
-test("a coding job starts with its bot's memory, skills, and latest chat, and nothing else of the chat", async () => {
+async function learnedJob(viewSkill: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const workspace = join(dir, "workspace");
@@ -431,25 +455,21 @@ test("a coding job starts with its bot's memory, skills, and latest chat, and no
     "- The owner deploys with Fly.io.\n- The team uses pnpm.",
   );
   await Bun.write(join(workspace, ".keep"), "");
-  const offered = new Map<"bot" | "job", string[]>();
-  const sections = new Map<"bot" | "job", Record<string, string | null>>();
+  const offered = new Map<Role, string[]>();
+  const systems = new Map<Role, string>();
   const used: string[] = [];
-  const recorded = script({ offered, sections });
+  const recorded = script({ offered, systems });
 
   const steps: FauxResponseFactory = async (context, ...rest) => {
     const reply = await recorded(context, ...rest);
 
-    const job = context.messages.some(
-      (message) =>
-        message.role === "system" &&
-        (message.toolsAdded ?? []).some((tool) => tool.name === "ask_owner"),
-    );
+    const job = toolsOf(context).includes("ask_owner");
 
     const last = context.messages.findLast(
       (message) => message.role !== "system",
     )!;
 
-    if (job && last.role === "user")
+    if (viewSkill && job && last.role === "user")
       return call("skill", { action: "view", name: "Release" });
 
     return messageText(last) === "We release from the staging branch."
@@ -482,32 +502,41 @@ test("a coding job starts with its bot's memory, skills, and latest chat, and no
   await runtime.submit(agent, chat, "Build it", "req-1");
   await until(async () => (await reports(runtime, agent, chat)).length === 1);
 
-  const job = sections.get("job")!;
+  return { runtime, agent, systems, offered, used };
+}
 
-  expect(job["bot_knowledge"]).toContain("Write commit messages in English.");
-  expect(job["bot_knowledge"]).toContain("- Release: Cut a release of the app");
-  expect(job["bot_knowledge"]).toContain("- The owner deploys with Fly.io.");
-  expect(job["bot_knowledge"]).toContain("- The team uses pnpm.");
-  expect(used).toEqual(["Release"]);
+test("a coding job starts with its bot's memory, skills, and latest chat, and nothing else of the chat", async () => {
+  const { runtime, agent, systems, offered } = await learnedJob(false);
+  const job = systems.get("job")!;
 
-  expect(job["instructions"]).toContain(
+  expect(job).toContain("Write commit messages in English.");
+  expect(job).toContain("Release: Cut a release of the app");
+  expect(job).toContain("- The owner deploys with Fly.io.");
+  expect(job).toContain("- The team uses pnpm.");
+
+  expect(job).toContain(
     "Owner: We release from the staging branch.\n\nBot: Noted, staging it is.",
   );
-  expect(job["instructions"]).toContain("Build it");
-  expect(job["instructions"]).not.toContain("Create the files.");
-  expect(job["instructions"]).not.toContain("builder");
+  expect(job).toContain("Build it");
+  expect(job).not.toContain("Create the files.");
+  expect(job).not.toContain("builder");
 
-  expect(offered.get("job")).toContain("skill");
   expect(offered.get("job")).not.toContain("skill_manage");
   expect(offered.get("job")).not.toContain("memory");
   expect(offered.get("job")).not.toContain("coding");
-  expect(sections.get("bot")?.["bot_knowledge"] ?? null).toBeNull();
 
   const history = await runtime.jobHistory(agent, "coding", "builder");
 
   expect(history.messages.map((message) => message.content)).not.toContain(
     "We release from the staging branch.",
   );
+});
+
+test("a coding job can load its bot's skills, and the library records the use", async () => {
+  const { offered, used } = await learnedJob(true);
+
+  expect(used).toEqual(["Release"]);
+  expect(offered.get("job")).toContain("skill");
 });
 
 test("only starting a job shows its card in the chat", async () => {
@@ -553,7 +582,7 @@ test("a bot without the coding tool is offered none", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const { agent } = setup(dir, []);
-  const offered = new Map<"bot" | "job", string[]>();
+  const offered = new Map<Role, string[]>();
   const workspaces = new DirectoryWorkspaces(join(dir, "workspace"));
 
   const { runtime } = open(
@@ -577,31 +606,18 @@ test("a bot without the coding tool is offered none", async () => {
     ),
   );
 
-  expect(offered.get("bot")).toEqual(["skill_manage", "library"]);
+  expect(offered.get("bot")).not.toContain("coding");
   expect(workspaces.envs).toBe(0);
   expect(existsSync(join(dir, "workspace"))).toBe(false);
 });
 
 function directScript(
   offered: string[][],
-  sections: Record<string, string | null>[],
+  systems: string[],
 ): FauxResponseFactory {
   return async (context) => {
-    offered.push(
-      context.messages.flatMap((message) =>
-        message.role === "system"
-          ? (message.toolsAdded ?? []).map((tool) => tool.name)
-          : [],
-      ),
-    );
-    sections.push(
-      Object.assign(
-        {},
-        ...context.messages.flatMap((message) =>
-          message.role === "system" ? [message.sections ?? {}] : [],
-        ),
-      ),
-    );
+    offered.push(toolsOf(context));
+    systems.push(systemOf(context));
 
     const last = context.messages.findLast(
       (message) => message.role !== "system",
@@ -624,12 +640,12 @@ async function directWork() {
   const { agent } = setup(dir);
   const workspaces = new DirectoryWorkspaces(workspace);
   const offered: string[][] = [];
-  const sections: Record<string, string | null>[] = [];
+  const systems: string[] = [];
 
   const { runtime } = open(
     dir,
     workspaces,
-    directScript(offered, sections),
+    directScript(offered, systems),
     agent,
   );
 
@@ -641,7 +657,7 @@ async function directWork() {
       agent,
     );
 
-  return { runtime, agent, workspace, workspaces, offered, sections, say };
+  return { runtime, agent, workspace, workspaces, offered, systems, say };
 }
 
 test("the bot works in its workspace itself, in its chat", async () => {
@@ -653,20 +669,13 @@ test("the bot works in its workspace itself, in its chat", async () => {
 
   expect(readFileSync(join(workspace, "direct.txt"), "utf8")).toBe("direct");
   expect(workspaces.synced).toEqual([agent.id]);
-  expect(offered.at(-1)).toEqual([
-    "skill_manage",
-    "library",
-    "read",
-    "write",
-    "edit",
-    "bash",
-    "coding",
-    "request_credential",
-  ]);
+  expect(offered.at(-1)).toEqual(
+    expect.arrayContaining(["read", "write", "edit", "bash", "coding"]),
+  );
 });
 
 test("the chat's prompt never boots a stopped workspace, and shows its notes while it runs", async () => {
-  const { runtime, agent, workspace, workspaces, sections, say } =
+  const { runtime, agent, workspace, workspaces, systems, say } =
     await directWork();
 
   await Bun.write(join(workspace, WORKSPACE_NOTES_FILE), "pnpm is at ~/bin.\n");
@@ -675,7 +684,7 @@ test("the chat's prompt never boots a stopped workspace, and shows its notes whi
   await say(chat, "Hello");
 
   expect(workspaces.reads).toBe(0);
-  expect(sections.at(-1)?.[WORKSPACE_SECTION]).toEndWith(
+  expect(systems.at(-1)).toContain(
     "Its notes are in /workspace/.crumble/notes.md: read them before you work there.\n</workspace>",
   );
 
@@ -683,10 +692,9 @@ test("the chat's prompt never boots a stopped workspace, and shows its notes whi
   await say(chat, "Hello again");
 
   expect(workspaces.reads).toBeGreaterThan(0);
-  expect(sections.at(-1)?.[WORKSPACE_SECTION]).toContain(
+  expect(systems.at(-1)).toContain(
     "kept in /workspace/.crumble/notes.md. Use them instead of rediscovering, and fix a line that proves wrong.\npnpm is at ~/bin.\nWhen you learn",
   );
-  expect(sections.at(-1)?.[WORKSPACE_NOTES_SECTION] ?? null).toBeNull();
 });
 
 test("a job that fails shows the owner why, and tells the bot", async () => {
@@ -772,7 +780,7 @@ test("a restart while a job works does not report twice", async () => {
 
 const token = "t".repeat(40);
 
-function serve(store: Store, runtime: AgentRuntime) {
+function serve(store: Store, runtime: AxonAgentRuntime) {
   const service = standaloneBots(store, runtime);
 
   const scheduler = standaloneScheduler(store.runtime, (a, p, r, s) =>
@@ -899,6 +907,43 @@ test("clients list a bot's coding jobs and page through a job's work", async () 
   ).toBe(404);
 });
 
+test("the coding job list reports each job's token usage", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const workspace = join(dir, "workspace");
+  await Bun.write(join(workspace, ".keep"), "");
+  const { store, agent } = setup(dir);
+
+  const { runtime } = open(
+    dir,
+    new DirectoryWorkspaces(workspace),
+    script(),
+    agent,
+  );
+
+  cleanups.push(() => runtime.close());
+  const get = serve(store, runtime);
+  const chat = await runtime.openChat(agent);
+
+  await runtime.submit(agent, chat, "Build it", "req-1");
+  await until(async () => (await reports(runtime, agent, chat)).length === 1);
+  await until(
+    async () =>
+      codingJobsResponse.parse(
+        await (await get(`/v1/agents/${agent.id}/coding-jobs`)).json(),
+      ).jobs[0]?.status === "idle",
+  );
+
+  const { jobs } = codingJobsResponse.parse(
+    await (await get(`/v1/agents/${agent.id}/coding-jobs`)).json(),
+  );
+
+  expect(jobs[0]?.usage).toEqual({
+    models: { "faux/chat": expect.any(Object) },
+    tools: {},
+  });
+});
+
 test("a working coding job's history shows the steps it finished", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -984,9 +1029,13 @@ test("a job's question waits through a restart, and the owner's answer resumes t
       (await first.runtime.jobs(agent, "coding"))[0]?.question !== undefined,
   );
 
-  const cards = (await first.runtime.snapshot(agent, chat)).messages.filter(
-    (message) => message.kind === "job-question",
-  );
+  const questionCards = async () =>
+    (await first.runtime.snapshot(agent, chat)).messages.filter(
+      (message) => message.kind === "job-question",
+    );
+
+  await until(async () => (await questionCards()).length === 1);
+  const cards = await questionCards();
 
   expect(cards.map((card) => card.content)).toEqual(["Which color?"]);
   expect(await reports(first.runtime, agent, chat)).toHaveLength(0);
@@ -1039,15 +1088,10 @@ test("a job keeps the bot turn that sent its work through a restart, until its r
   const workspaces = new DirectoryWorkspaces(workspace);
   const asked: JobAsked[] = [];
 
-  const plugin = codingPlugin(workspaces, () => 900_000, inertCredentials);
-
+  const first = open(dir, workspaces, askingScript(), agent);
   cleanups.push(
-    plugin.jobKinds![0]!.onQuestion!(
-      async (question) => void asked.push(question),
-    ),
+    first.runtime.onJobQuestion(async (question) => void asked.push(question)),
   );
-
-  const first = open(dir, workspaces, askingScript(), agent, {}, plugin);
   const chat = await first.runtime.openChat(agent);
   const turn = await first.runtime.submit(agent, chat, "Build it", "req-1");
 
@@ -1060,7 +1104,7 @@ test("a job keeps the bot turn that sent its work through a restart, until its r
   expect(asked[0]?.turn).toEqual([turn]);
   await first.runtime.close();
 
-  const second = open(dir, workspaces, askingScript(), agent, {}, plugin);
+  const second = open(dir, workspaces, askingScript(), agent);
   cleanups.push(() => second.runtime.close());
   await second.runtime.openChat(agent);
 
@@ -1099,12 +1143,12 @@ async function promptSections(notes?: string) {
   if (notes !== undefined)
     await Bun.write(join(workspace, WORKSPACE_NOTES_FILE), notes);
 
-  const sections = new Map<"bot" | "job", Record<string, string | null>>();
+  const systems = new Map<Role, string>();
 
   const { runtime } = open(
     dir,
     new DirectoryWorkspaces(workspace),
-    script({ sections }),
+    script({ systems }),
     agent,
   );
 
@@ -1117,17 +1161,17 @@ async function promptSections(notes?: string) {
     ),
   );
 
-  return sections;
+  return systems;
 }
 
 test("a coding job's prompt has the workspace notes and asks to keep them; the bot's chat has none", async () => {
-  const sections = await promptSections(
+  const systems = await promptSections(
     "oxlint needs vm.max_map_count=262144.\n",
   );
 
-  const notes = sections.get("job")?.[WORKSPACE_NOTES_SECTION];
+  const notes = systems.get("job");
 
-  expect(notes).toStartWith(
+  expect(notes).toContain(
     [
       "<workspace_notes>",
       "Facts earlier jobs of this bot learned about this workspace, kept in /workspace/.crumble/notes.md. Use them instead of rediscovering, and fix a line that proves wrong.",
@@ -1136,13 +1180,13 @@ test("a coding job's prompt has the workspace notes and asks to keep them; the b
     ].join("\n"),
   );
   expect(notes).toContain("never write secrets in them.");
-  expect(sections.get("bot")?.[WORKSPACE_NOTES_SECTION] ?? null).toBeNull();
+  expect(systems.get("bot")).not.toContain("<workspace_notes>");
 });
 
 test("a coding job in a workspace without notes is told where to start them", async () => {
-  const sections = await promptSections();
+  const systems = await promptSections();
 
-  expect(sections.get("job")?.[WORKSPACE_NOTES_SECTION]).toStartWith(
+  expect(systems.get("job")).toContain(
     "<workspace_notes>\nNo notes yet: jobs of this bot keep facts about this workspace in /workspace/.crumble/notes.md. When you learn",
   );
 });

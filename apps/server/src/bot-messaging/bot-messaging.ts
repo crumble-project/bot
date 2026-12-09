@@ -17,7 +17,7 @@ import {
 } from "../shared/request-ids";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { Bots } from "../bots/bots";
-import type { JobAsked, TurnWork } from "../jobs/jobs";
+import type { JobAsked, TurnWork } from "../jobs/job-types";
 import { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "../bots/runtime";
 import { InvalidInput, Forbidden, NotFound, Conflict } from "../shared/errors";

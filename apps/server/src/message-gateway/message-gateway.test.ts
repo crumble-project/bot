@@ -12,7 +12,7 @@ import { AgentRepository } from "../bot-store/agent-repository";
 import { Bots } from "../bots/bots";
 import { ConversationRepository } from "../bot-store/conversation-repository";
 import { ExecutionRepository } from "../bot-store/execution-repository";
-import { BotRuntime, type AgentRuntime } from "../bots/runtime";
+import { BotRuntime, type AgentRuntimeService } from "../bots/runtime";
 import { SettingsRepository } from "../shared/settings-repository";
 import { SecretRepository } from "../secrets/secret-repository";
 import { secretsLayer } from "../secrets/secrets";
@@ -144,7 +144,7 @@ async function fixture(
 
         return [responseText];
       },
-    } as AgentRuntime),
+    } as AgentRuntimeService),
     Layer.effect(
       Bots,
       Effect.gen(function* () {

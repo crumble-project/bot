@@ -1,17 +1,9 @@
-import type { Context as PiContext } from "@earendil-works/chord";
 import type { Provider } from "@earendil-works/pi-ai";
-import type { EnvTarget } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { Extension } from "@earendil-works/pi-durable";
 import type { Agent } from "../contract/agents";
 import { Context } from "effect";
 import { PLUGIN_CONTRIBUTIONS } from "../contract/plugins";
 import type { ChatAdapter } from "../message-gateway/adapter";
-import type {
-  JobAnswer,
-  JobAsked,
-  JobExtensions,
-  JobFinished,
-} from "../jobs/jobs";
 import type { WebSearchProvider } from "../web-search/provider";
 import type { PasswordManagerVendor } from "../secrets/password-manager";
 import type { WorkspaceBackendOptions } from "../workspaces/machine-workspaces";
@@ -22,20 +14,15 @@ export type ProviderContribution = {
   requiresBaseUrl?: boolean;
 };
 
+export type JobExtensions = {
+  chat: Array<Extension>;
+  job: Array<Extension>;
+};
+
 export type JobKindContribution = {
   kind: string;
   enabled: (agent: Agent) => boolean;
   extensions: (agent: Agent) => JobExtensions;
-  env: (
-    agentId: string,
-    target: EnvTarget,
-    context: PiContext,
-  ) => Promise<ExecutionEnv | undefined>;
-  botEnv?: (agentId: string) => ExecutionEnv;
-  onAnswer: (listener: (answer: JobAnswer) => void) => () => void;
-  onQuestion?: (listener: (asked: JobAsked) => Promise<void>) => () => void;
-  onFinished?: (listener: (finished: JobFinished) => void) => () => void;
-  onChange?: (listener: (agentId: string) => void) => () => void;
 };
 
 export type WorkspaceBackend = (
@@ -136,25 +123,6 @@ export const jobExtensions = (
     job: enabled.flatMap((extensions) => extensions.job),
   };
 };
-
-export async function conversationEnv(
-  kinds: ReadonlyArray<JobKindContribution>,
-  agent: Agent,
-  target: EnvTarget,
-  context: PiContext,
-) {
-  for (const kind of kinds) {
-    const env = await kind.env(agent.id, target, context);
-
-    if (env) {
-      return env;
-    }
-  }
-
-  return kinds
-    .find((kind) => kind.botEnv && kind.enabled(agent))
-    ?.botEnv?.(agent.id);
-}
 
 export class Plugins extends Context.Service<
   Plugins,

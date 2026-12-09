@@ -5,6 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { error } from "../contract/route";
 import { openWebSocket } from "../shared/web-socket";
+import {
+  canRunAxon,
+  scriptedSomaServer,
+} from "../../test/support/axon-runtime";
 import { startServer as startIdentityServer } from "./server";
 
 const startServer = (options: Parameters<typeof startIdentityServer>[0]) =>
@@ -62,9 +66,10 @@ function json(headers: Record<string, string>) {
   return { ...headers, "content-type": "application/json" };
 }
 
-test.serial(
+test.serial.skipIf(!canRunAxon)(
   "users have isolated bots, memories, provider credentials, and SSE streams",
   async () => {
+    using soma = scriptedSomaServer({ env: false });
     const dataDir = mkdtempSync(join(tmpdir(), "crumble-multi-user-"));
     let running: Awaited<ReturnType<typeof startServer>> | undefined;
 
@@ -76,7 +81,7 @@ test.serial(
       const created = await fetch(new URL("/v1/agents", running.server.url), {
         method: "POST",
         headers: json(first),
-        body: JSON.stringify({ name: "Private bot" }),
+        body: JSON.stringify({ name: "Private bot", ...soma.model }),
       });
 
       expect(created.status).toBe(201);
@@ -196,8 +201,8 @@ test.serial(
           method: "PUT",
           headers: json(first),
           body: JSON.stringify({
-            baseUrl: "http://127.0.0.1:7662",
-            value: "first-provider-secret",
+            baseUrl: soma.url,
+            value: soma.token,
           }),
         },
       );

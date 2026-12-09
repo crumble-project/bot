@@ -2,7 +2,7 @@ import type { Working } from "./working";
 import type { BotStatus } from "../contract/bot-status";
 import type { BotStatusChange } from "./bots-status";
 import { Context, Effect, Layer } from "effect";
-import type { JobAnswer } from "../jobs/jobs";
+import type { JobAnswer } from "../jobs/job-types";
 import type { JobKindName } from "../shared/job-kinds";
 import type { Agent } from "../contract/agents";
 import type { Execution } from "../shared/domain";
@@ -14,7 +14,7 @@ import type { Access, Runner } from "../shared/runner";
 import { botsContext } from "./bots-context";
 import { botsService } from "./bots-service";
 import type {
-  AgentRuntime,
+  AgentRuntimeService,
   RuntimeSnapshot,
   RuntimeWatch,
   SnapshotOptions,
@@ -54,13 +54,12 @@ export type ChatSnapshot = Omit<RuntimeSnapshot, "messages"> & {
   error: string | null;
 };
 
-type Page<K extends keyof AgentRuntime> = AgentRuntime[K] extends (
-  ...args: Array<never>
-) => Promise<infer A>
-  ? A extends { messages: Array<TranscriptMessage> }
-    ? Omit<A, "messages"> & { messages: Array<ReferencedMessage> }
-    : A
-  : never;
+type Page<K extends keyof AgentRuntimeService> =
+  AgentRuntimeService[K] extends (...args: Array<never>) => Promise<infer A>
+    ? A extends { messages: Array<TranscriptMessage> }
+      ? Omit<A, "messages"> & { messages: Array<ReferencedMessage> }
+      : A
+    : never;
 
 export class Bots extends Context.Service<
   Bots,

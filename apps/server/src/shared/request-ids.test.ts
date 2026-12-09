@@ -4,7 +4,6 @@ import {
   delegationRequest,
   eventRequest,
   gatewayRequest,
-  jobDeliveryRequest,
   jobQuestionRequest,
   jobReportRequest,
   noticeRequest,
@@ -29,7 +28,6 @@ describe("request IDs", () => {
     [botRequestRequest("b1"), "bot-request:b1"],
     [gatewayRequest("discord", "u1"), "gateway:discord:u1"],
     [reviewRequest("x1"), "review:x1"],
-    [jobDeliveryRequest("coding", 42), "coding:42"],
     [jobReportRequest("desktop", 42), "desktop-report:42"],
   ])("%s keeps its format", (built, stored) => {
     expect(built).toBe(stored);
@@ -67,7 +65,6 @@ describe("request IDs", () => {
       { kind: "gateway", adapterId: "discord", id: "u1" },
     ],
     [reviewRequest("x1"), { kind: "review", executionId: "x1" }],
-    [jobDeliveryRequest("coding", 42), { kind: "other" }],
     [jobReportRequest("desktop", 42), { kind: "other" }],
     ["0b0e1f2a-5b1c-4a9e-8f00-000000000000", { kind: "other" }],
     ["delegate:", { kind: "other" }],

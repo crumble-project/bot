@@ -30,12 +30,11 @@ export type PluginHost = {
   desktopControl: DesktopControlAccess;
   credentials: CredentialsAccess;
   logins: DesktopLogins;
-  questionGraceMs: () => number;
 };
 
 export const builtinPlugins = (host: PluginHost): Array<CrumblePlugin> => [
   somaPlugin(host.env),
-  codingPlugin(host.workspaces, host.questionGraceMs, host.credentials),
+  codingPlugin(host.workspaces, host.credentials),
   desktopPlugin(host.workspaces, host.desktopControl, host.logins),
   exaPlugin(host.secret),
   discordPlugin(),
