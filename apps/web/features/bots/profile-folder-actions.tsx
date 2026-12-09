@@ -13,8 +13,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
-import { apiRaw, HttpError } from "@/lib/api";
-import { agentPath } from "./api";
+import { apiRaw, HttpError, queryClient } from "@/lib/api";
+import { botSkillsQuery } from "@/features/skills/api";
+import { agentPath, invalidateBots } from "./api";
 import type { Bot } from "./api";
 import { readProfileFolder } from "./profile-folder";
 import type { ProfileFolder } from "./profile-folder";
@@ -25,6 +26,11 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
   const [replacement, setReplacement] = useState<ProfileFolder | null>(null);
   const [message, setMessage] = useState("");
   const [importedId, setImportedId] = useState<string | null>(null);
+  const [local, setLocal] = useState<{
+    pending: "read" | "download" | null;
+    readError: Error | null;
+    downloadError: Error | null;
+  }>({ pending: null, readError: null, downloadError: null });
   const upload = useMutation({
     mutationFn: async ({
       folder,
@@ -42,7 +48,13 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
         : z.object({ id: z.string() }).parse(await response.json()).id;
     },
     retry: false,
-    onSuccess: (id) => {
+    onSuccess: async (id, { update }) => {
+      await invalidateBots();
+      if (update && bot) {
+        await queryClient.invalidateQueries({
+          queryKey: botSkillsQuery(bot.id).queryKey,
+        });
+      }
       setReplacement(null);
       setImportedId(id);
       setMessage(
@@ -52,22 +64,34 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
       );
     },
   });
-  const read = useMutation({
-    mutationFn: readProfileFolder,
-    retry: false,
-    onSuccess: (folder) => {
+  const read = async (files: Array<File>) => {
+    setLocal((state) => ({ ...state, pending: "read", readError: null }));
+    try {
+      const folder = await readProfileFolder(files);
       if (mode.current === "update") {
         setReplacement(folder);
       } else {
         upload.mutate({ folder, update: false });
       }
-    },
-  });
-  const download = useMutation({
-    mutationFn: async () => {
-      if (!bot) {
-        return;
-      }
+    } catch (error) {
+      setLocal((state) => ({
+        ...state,
+        readError: error instanceof Error ? error : new Error(String(error)),
+      }));
+    } finally {
+      setLocal((state) => ({ ...state, pending: null }));
+    }
+  };
+  const download = async () => {
+    if (!bot) {
+      return;
+    }
+    setLocal((state) => ({
+      ...state,
+      pending: "download",
+      downloadError: null,
+    }));
+    try {
       const response = await apiRaw(`${agentPath(bot.id)}/folder`);
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement("a");
@@ -75,19 +99,26 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
       link.download = `${encodeURIComponent(bot.id)}-profile.tar`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
-    retry: false,
-  });
-  const busy = read.isPending || upload.isPending || download.isPending;
+    } catch (error) {
+      setLocal((state) => ({
+        ...state,
+        downloadError:
+          error instanceof Error ? error : new Error(String(error)),
+      }));
+    } finally {
+      setLocal((state) => ({ ...state, pending: null }));
+    }
+  };
+  const busy = local.pending !== null || upload.isPending;
   const choose = (value: "import" | "update") => {
     mode.current = value;
-    read.reset();
+    setLocal((state) => ({ ...state, readError: null }));
     upload.reset();
     setMessage("");
     setImportedId(null);
     picker.current?.click();
   };
-  const error = read.error ?? upload.error ?? download.error;
+  const error = local.readError ?? upload.error ?? local.downloadError;
   const errorText =
     error instanceof HttpError && error.status === 409
       ? "This bot's profile changed. Nothing was replaced. Download a fresh folder and reconcile your edits, keeping revision.txt. Your form draft is unchanged."
@@ -102,7 +133,7 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
             variant="outline"
             size="sm"
             disabled={busy}
-            onClick={() => download.mutate()}
+            onClick={() => void download()}
           >
             Download profile (.tar)
           </Button>
@@ -138,7 +169,7 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
             const files = Array.from(event.currentTarget.files ?? []);
             event.currentTarget.value = "";
             if (files.length) {
-              read.mutate(files);
+              void read(files);
             }
           }}
         />

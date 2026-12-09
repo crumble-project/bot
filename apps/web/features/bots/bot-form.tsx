@@ -200,11 +200,11 @@ function profilePatch(bot: Bot, values: BotInput): RequestBody<"updateAgent"> {
 }
 
 export function BotForm({ bot }: { bot?: Bot }) {
-  return <BotFormDraft key={bot?.id ?? "new"} bot={bot} />;
+  return <BotFormDraft key={bot?.id ?? "new"} initialBot={bot} />;
 }
 
-function BotFormDraft({ bot: currentBot }: { bot: Bot | undefined }) {
-  const [bot] = useState(currentBot);
+function BotFormDraft({ initialBot }: { initialBot: Bot | undefined }) {
+  const [bot] = useState(() => initialBot);
   const fields = useBotFields(bot && inputOf(bot), bot?.id);
   const { save, duplicate, remove } = useBotMutations(bot);
 

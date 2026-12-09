@@ -9,12 +9,10 @@ import { agentFixture } from "@/test/agent-fixture";
 import { settle, waitFor } from "@/test/wait-for";
 import { botsQuery } from "@/features/bots/api";
 
-const requestBody = z
-  .object({
-    avatar: z.object({ color: z.string() }).passthrough(),
-    expectedProfileRevision: z.string(),
-  })
-  .strict();
+const requestBody = z.strictObject({
+  avatar: z.looseObject({ color: z.string() }),
+  expectedProfileRevision: z.string(),
+});
 
 test("avatar conflicts preserve the draft and its original revision after a background refresh", async () => {
   const window = new Window({ url: "http://localhost" });
