@@ -1,122 +1,53 @@
+import "reflect-metadata";
 import { randomBytes } from "node:crypto";
 import tls from "node:tls";
-import { BitString, Integer, OctetString, Utf8String } from "asn1js";
-import type { BaseBlock } from "asn1js";
 import {
-  AltName,
-  AttributeTypeAndValue,
-  AuthorityKeyIdentifier,
-  BasicConstraints,
-  Certificate,
-  CryptoEngine,
-  ExtKeyUsage,
-  Extension,
-  GeneralName,
-  RelativeDistinguishedNames,
-  setEngine,
-} from "pkijs";
+  AuthorityKeyIdentifierExtension,
+  BasicConstraintsExtension,
+  cryptoProvider,
+  ExtendedKeyUsage,
+  ExtendedKeyUsageExtension,
+  KeyUsageFlags,
+  KeyUsagesExtension,
+  PemConverter,
+  SubjectAlternativeNameExtension,
+  SubjectKeyIdentifierExtension,
+  X509Certificate,
+  X509CertificateGenerator,
+} from "@peculiar/x509";
 import { Context, Effect, Layer } from "effect";
 import { accessOf } from "../shared/runner";
 import type { Access, Runner } from "../shared/runner";
 import { AgentCredentialRepository } from "./agent-credential-repository";
 
 const KEY_ALGORITHM = { name: "ECDSA", namedCurve: "P-256" } as const;
+const SIGN_ALGORITHM = { name: "ECDSA", hash: "SHA-256" } as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const AUTHORITY_DAYS = 3650;
 const HOST_DAYS = 7;
-
 const RENEW_MS = DAY_MS;
+const AUTHORITY_NAME = "CN=Crumble credential proxy";
 
-const COMMON_NAME = "2.5.4.3";
-const BASIC_CONSTRAINTS = "2.5.29.19";
-const KEY_USAGE = "2.5.29.15";
-const SUBJECT_KEY_ID = "2.5.29.14";
-const AUTHORITY_KEY_ID = "2.5.29.35";
-const SUBJECT_ALT_NAME = "2.5.29.17";
-const EXTENDED_KEY_USAGE = "2.5.29.37";
-const SERVER_AUTH = "1.3.6.1.5.5.7.3.1";
+cryptoProvider.set(crypto);
 
-const CA_KEY_USAGE = 0x06;
-const SERVER_KEY_USAGE = 0x80;
-
-setEngine("crumble", new CryptoEngine({ name: "crumble", crypto }));
-
-const pem = (label: string, der: ArrayBuffer) =>
-  `-----BEGIN ${label}-----\n${Buffer.from(der)
-    .toString("base64")
-    .replaceAll(/.{64}/g, "$&\n")
-    .trimEnd()}\n-----END ${label}-----\n`;
-
-const der = (text: string) =>
-  Uint8Array.from(
-    Buffer.from(
-      text.replaceAll(/-----[A-Z ]+-----/g, "").replaceAll(/\s/g, ""),
-      "base64",
-    ),
-  ).buffer;
-
-const commonName = (value: string) =>
-  new RelativeDistinguishedNames({
-    typesAndValues: [
-      new AttributeTypeAndValue({
-        type: COMMON_NAME,
-        value: new Utf8String({ value }),
-      }),
-    ],
-  });
-
-const extension = (extnID: string, critical: boolean, value: BaseBlock) =>
-  new Extension({ extnID, critical, extnValue: value.toBER(false) });
-
-const keyUsage = (bits: number) =>
-  new BitString({ valueHex: Uint8Array.of(bits).buffer });
-
-async function keyIdentifier(certificate: Certificate) {
-  return crypto.subtle.digest(
-    "SHA-1",
-    certificate.subjectPublicKeyInfo.subjectPublicKey.valueBlock.valueHexView.slice(),
+const pkcs8Pem = async (key: CryptoKey) =>
+  PemConverter.encode(
+    await crypto.subtle.exportKey("pkcs8", key),
+    "PRIVATE KEY",
   );
-}
 
-export function serialNumber(bytes: Uint8Array) {
+export function serialNumber(bytes: Uint8Array): string {
   const serial = Uint8Array.from(bytes);
 
   serial[0] = ((serial[0] ?? 0) & 0x7f) | 0x40;
 
-  return new Integer({ valueHex: serial });
+  return Buffer.from(serial).toString("hex");
 }
-
-async function signed(
-  options: {
-    subject: string;
-    issuer: string;
-    days: number;
-    publicKey: CryptoKey;
-    signingKey: CryptoKey;
-  },
-  extensions: (certificate: Certificate) => Promise<Array<Extension>>,
-) {
-  const certificate = new Certificate();
-  certificate.version = 2;
-  certificate.serialNumber = serialNumber(randomBytes(16));
-  certificate.subject = commonName(options.subject);
-  certificate.issuer = commonName(options.issuer);
-  certificate.notBefore.value = new Date(Date.now() - DAY_MS);
-  certificate.notAfter.value = new Date(Date.now() + options.days * DAY_MS);
-  await certificate.subjectPublicKeyInfo.importKey(options.publicKey);
-  certificate.extensions = await extensions(certificate);
-  await certificate.sign(options.signingKey, "SHA-256");
-
-  return certificate;
-}
-
-const AUTHORITY_NAME = "Crumble credential proxy";
 
 type Authority = {
-  certificate: Certificate;
+  certificate: X509Certificate;
   certificatePem: string;
   key: CryptoKey;
-  keyId: ArrayBuffer;
 };
 
 type HostContext = { context: tls.SecureContext; expires: number };
@@ -153,19 +84,19 @@ export class CredentialAuthorities extends Context.Service<
           (await run(repository.getAuthority(agentId))) ??
           (await run(repository.saveAuthority(agentId, await newAuthority())));
 
-        const certificate = Certificate.fromBER(der(saved.certificate));
+        const certificate = new X509Certificate(saved.certificate);
+        const keyDer = PemConverter.decodeFirst(saved.key);
 
         return {
           certificate,
           certificatePem: saved.certificate,
           key: await crypto.subtle.importKey(
             "pkcs8",
-            der(saved.key),
+            keyDer,
             KEY_ALGORITHM,
             false,
             ["sign"],
           ),
-          keyId: await keyIdentifier(certificate),
         };
       };
 
@@ -187,56 +118,39 @@ export class CredentialAuthorities extends Context.Service<
       ): Promise<HostContext> => {
         const issuer = await authority(agentId);
         const keys = await hostKeys;
+        const now = Date.now();
+        const notAfter = new Date(now + HOST_DAYS * DAY_MS);
 
-        const certificate = await signed(
-          {
-            subject: host,
-            issuer: AUTHORITY_NAME,
-            days: HOST_DAYS,
-            publicKey: keys.publicKey,
-            signingKey: issuer.key,
-          },
-          async () => [
-            extension(
-              BASIC_CONSTRAINTS,
-              true,
-              new BasicConstraints({ cA: false }).toSchema(),
-            ),
-            extension(KEY_USAGE, true, keyUsage(SERVER_KEY_USAGE)),
-            extension(
-              EXTENDED_KEY_USAGE,
+        const certificate = await X509CertificateGenerator.create({
+          serialNumber: serialNumber(randomBytes(16)),
+          subject: `CN=${host}`,
+          issuer: AUTHORITY_NAME,
+          notBefore: new Date(now - DAY_MS),
+          notAfter,
+          signingAlgorithm: SIGN_ALGORITHM,
+          publicKey: keys.publicKey,
+          signingKey: issuer.key,
+          extensions: [
+            new BasicConstraintsExtension(false, undefined, true),
+            new KeyUsagesExtension(KeyUsageFlags.digitalSignature, true),
+            new ExtendedKeyUsageExtension([ExtendedKeyUsage.serverAuth], false),
+            new SubjectAlternativeNameExtension(
+              [{ type: "dns", value: host }],
               false,
-              new ExtKeyUsage({ keyPurposes: [SERVER_AUTH] }).toSchema(),
             ),
-            extension(
-              SUBJECT_ALT_NAME,
+            await AuthorityKeyIdentifierExtension.create(
+              issuer.certificate,
               false,
-              new AltName({
-                altNames: [new GeneralName({ type: 2, value: host })],
-              }).toSchema(),
-            ),
-
-            extension(
-              AUTHORITY_KEY_ID,
-              false,
-              new AuthorityKeyIdentifier({
-                keyIdentifier: new OctetString({
-                  valueHex: issuer.keyId,
-                }),
-              }).toSchema(),
             ),
           ],
-        );
+        });
 
         return {
           context: tls.createSecureContext({
-            cert: pem("CERTIFICATE", certificate.toSchema(true).toBER(false)),
-            key: pem(
-              "PRIVATE KEY",
-              await crypto.subtle.exportKey("pkcs8", keys.privateKey),
-            ),
+            cert: `${certificate.toString("pem")}\n`,
+            key: `${await pkcs8Pem(keys.privateKey)}\n`,
           }),
-          expires: certificate.notAfter.value.getTime(),
+          expires: notAfter.getTime(),
         };
       };
 
@@ -277,39 +191,28 @@ async function newAuthority() {
     "sign",
     "verify",
   ]);
+  const now = Date.now();
 
-  const certificate = await signed(
-    {
-      subject: AUTHORITY_NAME,
-      issuer: AUTHORITY_NAME,
-      days: AUTHORITY_DAYS,
-      publicKey: keys.publicKey,
-      signingKey: keys.privateKey,
-    },
-    async (self) => [
-      extension(
-        BASIC_CONSTRAINTS,
+  const certificate = await X509CertificateGenerator.createSelfSigned({
+    serialNumber: serialNumber(randomBytes(16)),
+    name: AUTHORITY_NAME,
+    notBefore: new Date(now - DAY_MS),
+    notAfter: new Date(now + AUTHORITY_DAYS * DAY_MS),
+    signingAlgorithm: SIGN_ALGORITHM,
+    keys,
+    extensions: [
+      new BasicConstraintsExtension(true, 0, true),
+      new KeyUsagesExtension(
+        KeyUsageFlags.keyCertSign | KeyUsageFlags.cRLSign,
         true,
-        new BasicConstraints({
-          cA: true,
-          pathLenConstraint: 0,
-        }).toSchema(),
       ),
-      extension(KEY_USAGE, true, keyUsage(CA_KEY_USAGE)),
-      extension(
-        SUBJECT_KEY_ID,
-        false,
-        new OctetString({ valueHex: await keyIdentifier(self) }),
-      ),
+      await SubjectKeyIdentifierExtension.create(keys.publicKey, false),
     ],
-  );
+  });
 
   return {
-    certificate: pem("CERTIFICATE", certificate.toSchema(true).toBER(false)),
-    key: pem(
-      "PRIVATE KEY",
-      await crypto.subtle.exportKey("pkcs8", keys.privateKey),
-    ),
+    certificate: `${certificate.toString("pem")}\n`,
+    key: `${await pkcs8Pem(keys.privateKey)}\n`,
   };
 }
 

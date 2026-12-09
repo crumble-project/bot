@@ -45,8 +45,6 @@ import { replyText } from "../shared/reply-text";
 import { defineAnchorTask } from "../shared/anchor-task";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
 import type { Workspaces } from "../workspaces/workspace";
-import { addToRequest, ownerMessages } from "./owner-request";
-import type { JobRequest, OwnerMessage } from "./owner-request";
 import { chatExcerpt } from "./chat-excerpt";
 import type { JobKindFacts } from "../shared/job-kinds";
 import { ASK_OWNER_TOOL_NAME } from "../contract/tools";
@@ -281,7 +279,6 @@ type StartOrSend = {
   name: string;
   message: string;
   followUp: boolean;
-  ownerMessages: Array<string>;
   job: Extension;
   instructions: string;
   model: ModelRef | undefined;
@@ -321,8 +318,6 @@ type JobMarkerDoc = ConversationDocToken<{ job: boolean }>;
 
 type JobsDoc = ConversationDocToken<JobsState>;
 
-type JobRequestDoc = ConversationDocToken<JobRequest>;
-
 type JobAnchor = Task<null, { phase: "done" }, null, object>;
 
 type JobReporter = Task<ReporterInput, ReporterState, null, object>;
@@ -348,7 +343,6 @@ type JobToolArgs = {
   name?: string;
   message?: string;
   followUp?: boolean;
-  owner_messages?: Array<string>;
 };
 
 type PendingQuestion = JobQuestion & {
@@ -366,7 +360,6 @@ type JobKindBase = JobKindFacts & {
   changeListeners: Set<(agentId: string) => void>;
   Marker: JobMarkerDoc;
   Jobs: JobsDoc;
-  Request: JobRequestDoc;
   Question: QuestionDoc;
   Anchor: JobAnchor;
 };
@@ -393,17 +386,6 @@ const jobDocuments = (kind: string) => ({
     initial: () => ({ jobs: {} }),
     checkpointWhen: (_value, _ops, { deltasSinceBase }) =>
       deltasSinceBase >= 32,
-  }),
-
-  Request: defineDoc<JobRequest>({
-    kind: `crumble.${kind}-job-request`,
-    version: 1,
-    scope: "conversation",
-    history: "latest",
-    fork: "initial",
-    initial: () => ({ ownerMessages: [], tasks: [] }),
-    checkpointWhen: (_value, _ops, { deltasSinceBase }) =>
-      deltasSinceBase >= 16,
   }),
 
   Question: defineDoc<{ pending: PendingQuestion | null }>({
@@ -1070,19 +1052,6 @@ const startExcerpt = (
     ? chatExcerpt(tx, chatId)
     : Promise.resolve("");
 
-const citedOwnerMessages = async (
-  kindState: JobKindBase,
-  tx: Tx,
-  chatId: ConversationId,
-  request: StartOrSend,
-) => {
-  if (!kindState.ownerRequest) {
-    return { messages: [] };
-  }
-
-  return ownerMessages(tx, chatId, request.ownerMessages);
-};
-
 const clearPendingQuestion = async (
   kindState: JobKindBase,
   tx: Tx,
@@ -1104,24 +1073,14 @@ const deliverToJob = async (
   request: StartOrSend,
   tx: Tx,
   state: JobsState,
-  attached: Array<OwnerMessage>,
 ) => {
-  const { agentId, api } = call;
+  const { agentId } = call;
   const record = state.jobs[request.name];
 
   if (!record) {
     throw new Error(`${request.name} is not a ${kindState.kind} job`);
   }
   const conversationId = record.conversationId;
-
-  if (kindState.ownerRequest) {
-    addToRequest(
-      await tx.doc(kindState.Request, conversationId),
-      { name: request.name, chatId: api.conversationId },
-      attached,
-      request.message,
-    );
-  }
 
   await clearPendingQuestion(kindState, tx, state, conversationId);
   await queueDelivery(kindState, tx, state, record, {
@@ -1146,21 +1105,6 @@ const startOrSend = async (
 
   return api.commit(async (tx): Promise<Started> => {
     const state = await tx.doc(kindState.Jobs, api.conversationId);
-
-    const cited = await citedOwnerMessages(
-      kindState,
-      tx,
-      api.conversationId,
-      request,
-    );
-
-    if ("unknown" in cited) {
-      return {
-        text: `Not owner messages of this chat: ${cited.unknown.join(", ")}. Cite the request IDs shown as [message ID].`,
-        found: undefined,
-      };
-    }
-
     const chat = await startExcerpt(tx, api.conversationId, request, state);
 
     if (
@@ -1179,7 +1123,6 @@ const startOrSend = async (
       request,
       tx,
       state,
-      cited.messages,
     );
 
     return {
@@ -1365,24 +1308,11 @@ const jobParameters = {
   followUp: Type.Optional(Type.Boolean()),
 };
 
-const ownerRequestParameters = Type.Object({
-  ...jobParameters,
-  owner_messages: Type.Optional(
-    Type.Array(Type.String({ minLength: 1, maxLength: 200 }), {
-      maxItems: 50,
-      description:
-        "start and send: request IDs of the owner messages in this chat the job concerns, shown as [message ID]. The owner's latest message is always attached.",
-    }),
-  ),
-});
-
 const jobTool = (kindState: JobKindState, input: JobToolInput) =>
   defineTool({
     name: kindState.toolName,
     description: input.description,
-    parameters: kindState.ownerRequest
-      ? ownerRequestParameters
-      : Type.Object(jobParameters),
+    parameters: Type.Object(jobParameters),
     callers: ["model"],
     replay: "unsafe",
     execute: (args, api, callContext) =>
@@ -1463,7 +1393,6 @@ const sendJobTool = async (
     name,
     message,
     followUp: args.followUp === true,
-    ownerMessages: args.owner_messages ?? [],
     job: input.job,
     instructions: input.instructions,
     model: input.model,
@@ -1507,16 +1436,6 @@ const subscribe =
 const jobKindReads = (state: JobKindState) => ({
   list: (harness: Harness, chatId: ConversationId) =>
     listedJobs(state, harness, chatId),
-
-  request: async (
-    reader: DocumentReader,
-    conversationId: ConversationId,
-    context: Context,
-  ): Promise<JobRequest> =>
-    (await reader.snapshot(state.Request, conversationId, context)) ?? {
-      ownerMessages: [],
-      tasks: [],
-    },
 
   activity: (harness: Harness, chatId: ConversationId) =>
     jobActivity(state, harness, chatId),

@@ -5,7 +5,6 @@ export type JobKindFacts = {
   extension: string;
 
   exclusive?: boolean;
-  ownerRequest?: boolean;
 };
 
 export const JOB_KINDS = {
@@ -21,7 +20,6 @@ export const JOB_KINDS = {
     label: "desktop job",
     extension: "desktop-job",
     exclusive: true,
-    ownerRequest: true,
   },
 } as const satisfies Record<string, JobKindFacts>;
 

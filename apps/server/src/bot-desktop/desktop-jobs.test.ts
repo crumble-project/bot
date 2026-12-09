@@ -488,20 +488,3 @@ test("without workspace notes, a desktop job's prompt has no notes section", asy
 
   expect(sections.get("job")?.[WORKSPACE_NOTES_SECTION]).toBeUndefined();
 });
-
-test("a start citing a message that isn't the owner's is rejected and starts no job", async () => {
-  const { runtime, agent, chat } = await open(undefined, undefined, {
-    origin: { kind: "owner" },
-    start: { owner_messages: ["req-1", "made-up"] },
-    done: "The job did not start.",
-  });
-
-  const result = (await runtime.snapshot(agent, chat)).messages.find(
-    (message) => message.toolName === "desktop",
-  );
-
-  expect(result?.content).toBe(
-    "Not owner messages of this chat: made-up. Cite the request IDs shown as [message ID].",
-  );
-  expect(await runtime.jobs(agent, "desktop")).toEqual([]);
-});

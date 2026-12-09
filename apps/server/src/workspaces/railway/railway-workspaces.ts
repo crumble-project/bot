@@ -12,6 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { PassThrough } from "node:stream";
 import { Sandbox, SandboxNotFoundError } from "railway";
 import type { SandboxResources, SandboxTemplate } from "railway";
 import { Effect } from "effect";
@@ -473,7 +474,7 @@ class RailwayMachine implements WorkspaceMachine {
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private checkpointTimer: ReturnType<typeof setTimeout> | undefined;
   private checkpointing: Promise<void> = Promise.resolve();
-  private readonly streams = new Set<ByteQueue>();
+  private readonly streams = new Set<PassThrough>();
 
   private stopped = false;
   private tunnel: ReturnType<typeof serveTunnel> | undefined;
@@ -532,7 +533,7 @@ class RailwayMachine implements WorkspaceMachine {
     clearInterval(this.heartbeat);
 
     for (const stream of this.streams) {
-      stream.fail(new Error("Railway destroyed the sandbox"));
+      stream.destroy(new Error("Railway destroyed the sandbox"));
     }
   }
 
@@ -576,7 +577,7 @@ class RailwayMachine implements WorkspaceMachine {
   }
 
   private open(command: string, args: ReadonlyArray<string>): MachineStream {
-    const output = new ByteQueue();
+    const output = new PassThrough();
     let pending = "";
 
     this.streams.add(output);
@@ -595,7 +596,7 @@ class RailwayMachine implements WorkspaceMachine {
           pending = lines.pop() ?? "";
 
           for (const line of lines) {
-            output.push(Buffer.from(line, "base64"));
+            output.write(Buffer.from(line, "base64"));
           }
         },
       },
@@ -606,7 +607,7 @@ class RailwayMachine implements WorkspaceMachine {
       .then(
         () => output.end(),
         (error: unknown) =>
-          output.fail(
+          output.destroy(
             error instanceof Error ? error : new Error(String(error)),
           ),
       );
@@ -614,7 +615,7 @@ class RailwayMachine implements WorkspaceMachine {
     return {
       write: (data) => exec.stdin.write(data),
       end: () => exec.stdin.end(),
-      output,
+      output: output as AsyncIterable<Uint8Array>,
     };
   }
 
@@ -764,66 +765,5 @@ async function run(sandbox: Sandbox, command: string) {
 
   if (result.exitCode !== 0) {
     throw new Error(`${command} failed: ${result.stderr || result.stdout}`);
-  }
-}
-
-class ByteQueue implements AsyncIterable<Uint8Array> {
-  private readonly chunks: Array<Uint8Array> = [];
-  private done = false;
-  private error: Error | undefined;
-  private wake: (() => void) | undefined;
-
-  push(chunk: Uint8Array) {
-    this.chunks.push(chunk);
-    this.wake?.();
-  }
-
-  end() {
-    this.done = true;
-    this.wake?.();
-  }
-
-  fail(error: Error) {
-    this.error = error;
-    this.end();
-  }
-
-  async *[Symbol.asyncIterator]() {
-    while (true) {
-      const chunk = await this.next();
-
-      if (!chunk) {
-        return;
-      }
-
-      yield chunk;
-    }
-  }
-
-  private async next(): Promise<Uint8Array | undefined> {
-    while (true) {
-      const chunk = this.chunks.shift();
-
-      if (chunk) {
-        return chunk;
-      }
-
-      if (this.done) {
-        return this.stop();
-      }
-
-      await new Promise<void>((resolve) => {
-        this.wake = resolve;
-      });
-      this.wake = undefined;
-    }
-  }
-
-  private stop(): undefined {
-    if (this.error) {
-      throw this.error;
-    }
-
-    return undefined;
   }
 }
