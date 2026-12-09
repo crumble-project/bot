@@ -270,7 +270,6 @@ const requestCard = async (
           attachmentPath: () => "",
           jobStatus: () => {},
           onOpenJob: () => {},
-          onOpenCall: () => {},
         }}
         message={{
           id: "m1",

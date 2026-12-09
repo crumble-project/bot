@@ -197,7 +197,6 @@ async function fixture(
           snapshot: unexpected,
           chat: unexpected,
           recordBotMessage: unexpected,
-          recordCallEvent: unexpected,
           chatSnapshot: unexpected,
           history: unexpected,
           jobs: unexpected,
@@ -356,12 +355,6 @@ async function fixture(
     },
   };
 }
-
-test("an adapter cannot take the voice gateway's via", async () => {
-  await expect(fixture(undefined, undefined, false, "voice")).rejects.toThrow(
-    "Message gateway adapter ID voice is reserved for the voice gateway",
-  );
-});
 
 test("a connection resolving after its timeout is closed and cannot submit messages", async () => {
   const f = await fixture();

@@ -24,20 +24,6 @@ export const botRequestRequest = (botRequestId: string) =>
 export const gatewayRequest = (adapterId: string, id: string) =>
   `gateway:${adapterId}:${id}`;
 
-export const voiceRequest = (callId: string, id: string) =>
-  `voice:${callId}:${id}`;
-
-export const VOICE_VIA = "voice";
-
-export const voiceCallRequest = (callId: string, phase: "started" | "ended") =>
-  `voice-call:${callId}:${phase}`;
-
-export const outsideCallRequest = (callId: string, id: string) =>
-  `outside-call:${callId}:${id}`;
-
-export const callRequestRequest = (callRequestId: string) =>
-  `call-request:${callRequestId}`;
-
 export const botMessageRequest = (executionId: string, status: string) =>
   `bot-message:${executionId}:${status}`;
 
@@ -68,10 +54,6 @@ export type ParsedRequest =
   | { kind: "notice"; notice: NoticeKind; name: string; id: string }
   | { kind: "bot-request"; botRequestId: string }
   | { kind: "gateway"; adapterId: string; id: string }
-  | { kind: "voice"; callId: string; id: string }
-  | { kind: "voice-call"; callId: string }
-  | { kind: "outside-call"; callId: string; id: string }
-  | { kind: "call-request"; callRequestId: string }
   | { kind: "review"; executionId: string }
   | { kind: "rescue"; taskId: string; detail: string }
   | { kind: "other" };
@@ -124,13 +106,6 @@ const PREFIXES = new Map<string, PrefixParser>([
   ["login", noticeOf("login")],
   ["bot-request", (botRequestId) => ({ kind: "bot-request", botRequestId })],
   ["gateway", (adapterId, id) => ({ kind: "gateway", adapterId, id })],
-  ["voice", (callId, id) => ({ kind: "voice", callId, id })],
-  ["voice-call", (callId) => ({ kind: "voice-call", callId })],
-  ["outside-call", (callId, id) => ({ kind: "outside-call", callId, id })],
-  [
-    "call-request",
-    (callRequestId) => ({ kind: "call-request", callRequestId }),
-  ],
   ["review", (executionId) => ({ kind: "review", executionId })],
   [
     "rescue",

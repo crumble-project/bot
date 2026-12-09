@@ -26,7 +26,6 @@ import type {
   TranscriptMessage,
 } from "../transcript/transcript";
 import type { ReplyReference } from "../contract/push";
-import type { CallEventData } from "../transcript/entries";
 import type { usageSummary } from "./usage-summary";
 
 export type ChatPreviewActivity = {
@@ -101,11 +100,6 @@ export class Bots extends Context.Service<
     readonly recordBotMessage: (
       agentId: string,
       event: BotMessageEvent,
-      requestId: string,
-    ) => Effect.Effect<void, AppError>;
-    readonly recordCallEvent: (
-      agentId: string,
-      event: CallEventData,
       requestId: string,
     ) => Effect.Effect<void, AppError>;
     readonly chatSnapshot: (

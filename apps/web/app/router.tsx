@@ -45,7 +45,6 @@ import {
   MessageGatewaysPage,
 } from "@/features/message-gateways/message-gateways";
 import { EventRelayPage } from "@/features/event-sources/event-relay";
-import { VoiceGatewayPage } from "@/features/voice-gateway/voice-gateway";
 import { RescuePage } from "@/features/rescue/rescue-panel";
 import { PasswordManagersPage } from "@/features/password-managers/password-managers";
 import { SkillsPage } from "@/features/skills/skills";
@@ -288,12 +287,6 @@ const messageGatewayRoute = createRoute({
   },
 });
 
-const voiceGatewayRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/voice-gateway",
-  component: VoiceGatewayPage,
-});
-
 const eventRelayRoute = createRoute({
   getParentRoute: () => settingsRoute,
   path: "/event-relay",
@@ -342,7 +335,6 @@ export const router = createRouter({
         codingRoute,
         messageGatewaysRoute,
         messageGatewayRoute,
-        voiceGatewayRoute,
         eventRelayRoute,
         rescueRoute,
         settingsSkillsRoute,

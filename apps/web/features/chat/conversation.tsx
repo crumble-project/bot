@@ -258,7 +258,6 @@ function ConversationRows({
   onReply,
   filePath,
   renderMessage,
-  renderNotice,
 }: {
   messages: Array<Message>;
   arrival: (message: Message) => string | undefined;
@@ -267,17 +266,10 @@ function ConversationRows({
   onReply: (message: Message) => void;
   filePath: (id: string) => string;
   renderMessage: (message: Message) => ReactNode;
-  renderNotice: (message: Message, row: ReactNode) => ReactNode;
 }) {
   const contentOf = (message: Message) => {
     if (isNotice(message)) {
-      return renderNotice(
-        message,
-        <NoticeRow
-          message={message}
-          reactions={reactions.get(message.entryId)}
-        />,
-      );
+      return <NoticeRow message={message} />;
     }
 
     if (message.role === "user") {
@@ -348,13 +340,10 @@ export function ConversationMessages({
   conversation,
   empty,
   renderMessage,
-  renderNotice = (_message, row) => row,
 }: {
   conversation: Conversation;
   empty: ReactNode;
   renderMessage: (message: Message) => ReactNode;
-
-  renderNotice?: (message: Message, row: ReactNode) => ReactNode;
 }) {
   const { hasMore, oldest, loadEarlier, shown, outgoing } = conversation;
   const chatKey = conversation.attentionKey;
@@ -396,7 +385,6 @@ export function ConversationMessages({
         onReply={conversation.sending.setReplyTo}
         filePath={conversation.filePath}
         renderMessage={renderMessage}
-        renderNotice={renderNotice}
       />
       {outgoing.map((message) => (
         <OutgoingRow

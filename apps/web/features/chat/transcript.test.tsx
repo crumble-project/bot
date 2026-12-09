@@ -32,7 +32,6 @@ const chat: CardChat = {
   attachmentPath: () => "/screen",
   jobStatus: () => {},
   onOpenJob: () => {},
-  onOpenCall: () => {},
 };
 
 test("optimistic owner messages show their content without sending indicators", () => {

@@ -6,7 +6,6 @@ import type {
   Extension,
 } from "@earendil-works/pi-durable";
 import type { Agent } from "../contract/agents";
-import { inChat } from "../shared/chat-only";
 
 export type BotTool = ReturnType<typeof defineTool>;
 
@@ -59,5 +58,5 @@ export const chatTools = (
 ];
 
 export const CHAT_STYLE: ConversationStyle = {
-  tools: (parts) => chatTools(parts, parts.offered.filter(inChat)),
+  tools: (parts) => chatTools(parts, parts.offered),
 };

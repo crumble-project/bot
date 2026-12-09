@@ -1,6 +1,6 @@
 import type { Execution, OWNER_MESSAGE_SOURCES } from "../shared/domain";
 import type { JobKindName } from "../shared/job-kinds";
-import { askingBot, parseRequestId, VOICE_VIA } from "../shared/request-ids";
+import { askingBot, parseRequestId } from "../shared/request-ids";
 
 export const UNKNOWN_BOT_NAME = "Another bot";
 
@@ -16,9 +16,6 @@ export type InputOrigin =
   | { kind: "files" }
   | { kind: "bot_request" }
   | { kind: "review" }
-  | { kind: "call" }
-  | { kind: "callee"; name: string }
-  | { kind: "call_request" }
   | { kind: "rescue" }
   | { kind: JobKindName; name: string };
 
@@ -41,9 +38,6 @@ const REQUEST_SOURCES: Record<
   files: undefined,
   bot_request: undefined,
   review: undefined,
-  call: undefined,
-  callee: undefined,
-  call_request: undefined,
   rescue: undefined,
   coding: undefined,
   desktop: undefined,
@@ -66,9 +60,6 @@ export type TurnSource =
   | { kind: "credential"; name: string }
   | { kind: "files" }
   | { kind: "bot_request" }
-  | { kind: "call" }
-  | { kind: "callee" }
-  | { kind: "call_request" }
   | { kind: "rescue" }
   | { kind: "owner"; via?: string };
 
@@ -108,22 +99,6 @@ export function turnSource({
 
   if (request.kind === "gateway") {
     return { kind: "owner", via: request.adapterId };
-  }
-
-  if (request.kind === "voice") {
-    return { kind: "owner", via: VOICE_VIA };
-  }
-
-  if (request.kind === "voice-call") {
-    return { kind: "call" };
-  }
-
-  if (request.kind === "outside-call") {
-    return { kind: "callee" };
-  }
-
-  if (request.kind === "call-request") {
-    return { kind: "call_request" };
   }
 
   if (request.kind === "rescue") {

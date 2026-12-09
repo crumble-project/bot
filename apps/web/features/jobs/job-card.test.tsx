@@ -21,7 +21,6 @@ const chat: CardChat = {
   attachmentPath: () => "",
   jobStatus: () => {},
   onOpenJob: () => {},
-  onOpenCall: () => {},
 };
 
 test("a failed job's event shows its reason", () => {

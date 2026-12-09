@@ -15,12 +15,10 @@ import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
 import { Context, Effect, Layer, Scope } from "effect";
 import { inertCredentials } from "../../test/support/job-wiring";
 import { DirectoryWorkspaces } from "../../test/support/jobs";
-import { testAPI, testVoiceGateway } from "../../test/support/api";
+import { testAPI } from "../../test/support/api";
 import { codingPlugin } from "../jobs/coding";
 import { jobNeeds } from "../app/job-wiring";
 import { conversationEnv, jobExtensions, Plugins } from "../plugins/plugins";
-import { CallRequests } from "../voice-gateway/call-requests";
-import { VoiceGateway } from "../voice-gateway/voice-gateway";
 import { startServer } from "../app/server";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 import { Store } from "../../test/support/store";
@@ -118,18 +116,6 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
     );
   }
 
-  const callRequests = () =>
-    service.effects.runSync(
-      Layer.buildWithScope(
-        CallRequests.layer.pipe(
-          Layer.provide(
-            Layer.succeed(VoiceGateway, testVoiceGateway(store.runtime)),
-          ),
-        ),
-        Scope.makeUnsafe(),
-      ).pipe(Effect.map(Context.get(CallRequests))),
-    );
-
   closers.push(() => service.close());
 
   const app = testAPI(service, token);
@@ -192,7 +178,6 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
     store,
     core,
     built,
-    callRequests,
   };
 }
 
@@ -525,7 +510,7 @@ const answer = (
     body: JSON.stringify({ questionId, text: "blue" }),
   });
 
-describe("bot status from jobs, calls and polling", () => {
+describe("bot status from jobs and polling", () => {
   test("a working job keeps the bot working until it reports", async () => {
     const work = gate();
     const { app, bot, say, statusOf } = setup(jobScript(work.opened), {
@@ -598,33 +583,6 @@ describe("bot status from jobs, calls and polling", () => {
 
     expect((await answer(request, agent.id, question!.id)).status).toBe(204);
     await until(async () => (await statusOf(agent.id)) === "idle");
-  });
-
-  test("a pending call request blocks the bot until the owner answers", async () => {
-    const { app, bot, statusOf, callRequests, core } = setup([
-      fauxAssistantMessage("Understood."),
-    ]);
-    const agent = bot("Caller");
-    const calls = callRequests();
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
-
-    const asked = await core.runPromise(
-      calls.request(agent.id, {
-        number: "+49307654321",
-        callee: "Dentist",
-        goal: "Book a visit",
-        opening: "Hello",
-      }),
-    );
-
-    await until(() => events.of(agent.id).includes("blocked"));
-    expect(await statusOf(agent.id)).toBe("blocked");
-
-    await core.runPromise(calls.decline(agent.id, asked.id));
-    await until(async () => (await statusOf(agent.id)) === "idle");
-    await until(() => events.of(agent.id).at(-1) === "idle");
-    expect(noRepeats(events.of(agent.id))).toBe(true);
   });
 
   test("the poll moves a running turn from thinking to working", async () => {

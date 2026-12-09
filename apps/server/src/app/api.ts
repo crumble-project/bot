@@ -48,13 +48,9 @@ import { registerGatewayRoutes } from "../message-gateway/gateway-api";
 import type { MessageGateway } from "../message-gateway/message-gateway";
 import type { EventSources } from "../event-sources/event-sources";
 import { registerEventSourceRoutes } from "../event-sources/event-sources-api";
-import { registerVoiceGatewayRoutes } from "../voice-gateway/voice-gateway-api";
-import { VoiceGateway } from "../voice-gateway/voice-gateway";
 import { registerRescueRoutes } from "../rescue/rescue-api";
 import { Rescue } from "../rescue/rescue";
 import { RescueControlHub } from "../rescue/control-hub";
-import { registerCallRequestRoutes } from "../voice-gateway/call-requests-api";
-import type { CallRequests } from "../voice-gateway/call-requests";
 import { handleApiError } from "./api-errors";
 import { limitBodies, pathRegister } from "./api-requests";
 import type { Library } from "../files/library";
@@ -64,7 +60,6 @@ export type ApiServices =
   | CoreServices
   | Library
   | BotRequests
-  | CallRequests
   | BotWorkspaces
   | OwnerSkills
   | EventSources
@@ -76,7 +71,6 @@ export type ApiServices =
   | ChatAttention
   | Scheduler
   | ScriptRuns
-  | VoiceGateway
   | Rescue
   | RescueControlHub;
 
@@ -121,7 +115,6 @@ function apiContext(
     providerAuth,
     desktopControl: desktopControlAccess(core),
     viewerTickets: options.viewerTickets,
-    voiceGateway: Context.get(services, VoiceGateway),
     rescue: Context.get(services, Rescue),
     rescueControlHub: Context.get(services, RescueControlHub),
     serverId: Context.get(services, Push).serverId,
@@ -152,7 +145,6 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerWebSearchRoutes,
   registerGatewayRoutes,
   registerEventSourceRoutes,
-  registerVoiceGatewayRoutes,
   registerRescueRoutes,
   registerAgentRoutes,
   registerChatRoutes,
@@ -162,7 +154,6 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerGitHubAppRoutes,
   registerLoginRoutes,
   registerBotRequestRoutes,
-  registerCallRequestRoutes,
   registerBotSkillRoutes,
   registerSkillChangeRoutes,
   registerSkillRoutes,

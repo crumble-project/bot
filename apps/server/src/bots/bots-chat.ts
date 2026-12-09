@@ -1,7 +1,6 @@
 import { pi } from "../shared/app-errors";
 import { required } from "../shared/required";
 import { Effect, Semaphore } from "effect";
-import type { CallEventData } from "../transcript/entries";
 import type { BotMessageEvent } from "../transcript/transcript";
 import type { Agent } from "../contract/agents";
 import type { AppError } from "../shared/errors";
@@ -85,15 +84,5 @@ export const botsChat = (context: BotsContext, deps: ChatDeps) => {
     );
   });
 
-  const recordCallEvent = Effect.fn("Bots.recordCallEvent")(function* (
-    agentId: string,
-    event: CallEventData,
-    requestId: string,
-  ) {
-    yield* record(agentId, (owner, conversationId) =>
-      runtime.recordCallEvent(owner, conversationId, event, requestId),
-    );
-  });
-
-  return { chat, chatSnapshot, recordBotMessage, recordCallEvent };
+  return { chat, chatSnapshot, recordBotMessage };
 };

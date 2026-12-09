@@ -26,8 +26,6 @@ import {
   attachmentInfo,
   BOT_MESSAGE_ENTRY,
   botMessage,
-  CALL_ENTRY,
-  callEventData,
   contentText,
   inputMetadata,
   JOB_QUESTION_ENTRY,
@@ -36,7 +34,7 @@ import {
   messageOrigin,
   USER_ENTRY,
 } from "./entries";
-import type { CallEventData, MessageOrigin, ModelContent } from "./entries";
+import type { MessageOrigin, ModelContent } from "./entries";
 import { isBotOrigin } from "./origins";
 import {
   isToolResult,
@@ -46,7 +44,6 @@ import {
 } from "./tool-results";
 import {
   DESKTOP_SCREENSHOT_TOOL_NAME,
-  REQUEST_CALL_TOOL_NAME,
   REQUEST_CREDENTIAL_TOOL_NAME,
   REQUEST_LOGIN_TOOL_NAME,
 } from "../contract/tools";
@@ -97,11 +94,6 @@ export type TranscriptMessage = {
     job: string;
     options?: Array<string>;
     multiple?: boolean;
-  };
-  call?: {
-    callId: string;
-    direction: CallEventData["direction"];
-    callee?: string;
   };
   files?: Array<MessageFile>;
   toolCallId?: string;
@@ -190,7 +182,6 @@ export function latestMessagePreview(
 const OWNER_REQUEST_TOOLS = new Map<string | undefined, WaitingFor>([
   [REQUEST_CREDENTIAL_TOOL_NAME, "credential"],
   [REQUEST_LOGIN_TOOL_NAME, "login"],
-  [REQUEST_CALL_TOOL_NAME, "approval"],
 ]);
 
 export function latestReply(messages: Array<TranscriptMessage>) {
@@ -437,35 +428,6 @@ function normalizeJobQuestion(
   ];
 }
 
-function normalizeCallEvent(
-  entryId: string,
-  entry: EntryRecord,
-): Array<TranscriptMessage> {
-  const parsed = callEventData.safeParse(entry.data);
-
-  if (!parsed.success) {
-    return [];
-  }
-
-  const { callId, phase, direction, callee, greeting, text, timestamp } =
-    parsed.data;
-
-  return [
-    {
-      id: formatMessageId(entryId, 0),
-      entryId,
-      role: "event",
-      kind: `call-${phase}`,
-      content:
-        phase === "started"
-          ? (greeting ?? "Call started")
-          : (text ?? "Call ended"),
-      timestamp,
-      call: { callId, direction, ...(callee !== undefined && { callee }) },
-    },
-  ];
-}
-
 export type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 
 type ToolMetadata = ReturnType<typeof toolMetadata.parse>;
@@ -636,10 +598,6 @@ function normalize(
 
   if (entry.kind === JOB_QUESTION_ENTRY) {
     return normalizeJobQuestion(entryId, entry);
-  }
-
-  if (entry.kind === CALL_ENTRY) {
-    return normalizeCallEvent(entryId, entry);
   }
 
   return normalizeModelEntry(entryId, entry);

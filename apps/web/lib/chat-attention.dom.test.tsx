@@ -356,7 +356,6 @@ test("reports only active views and ready visible reply surfaces", async () => {
     attachmentPath: () => "",
     jobStatus: () => undefined,
     onOpenJob: () => {},
-    onOpenCall: () => {},
   };
 
   const seen = () =>

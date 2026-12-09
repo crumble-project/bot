@@ -11,7 +11,6 @@ import type { BotsAccess } from "./bots";
 import type { BotDeletion } from "../bot-ports/bot-deletion";
 import type { BotNeeds } from "../bot-ports/bot-needs";
 import type { BotNotices } from "../bot-ports/bot-notices";
-import type { CallNotes } from "../bot-ports/call-notes";
 import type { ConversationRepository } from "../bot-store/conversation-repository";
 import type { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "./runtime";
@@ -31,7 +30,6 @@ type StandaloneServices =
   | EventRepository
   | BotNeeds
   | BotNotices
-  | CallNotes
   | BotDeletion
   | ProductDatabase
   | Library

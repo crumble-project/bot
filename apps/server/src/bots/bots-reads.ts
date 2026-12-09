@@ -53,12 +53,6 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
           : "Deleted script automation"),
     }));
 
-  const calleeOrigin = (execution: Execution) =>
-    Effect.map(conversations.get(execution.conversationId), (found) => ({
-      kind: "callee" as const,
-      name: found?.title ?? "The callee",
-    }));
-
   const origin = (execution: Execution): Effect.Effect<InputOrigin> =>
     Effect.gen(function* () {
       const source = turnSource(execution);
@@ -79,10 +73,6 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
           agentId: source.agentId,
           name: bot?.name ?? UNKNOWN_BOT_NAME,
         };
-      }
-
-      if (source.kind === "callee") {
-        return yield* calleeOrigin(execution);
       }
 
       return source;

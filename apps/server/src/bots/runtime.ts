@@ -1,11 +1,9 @@
 import { projectJobPage } from "./job-history";
 import {
   BOT_MESSAGE_ENTRY,
-  CALL_ENTRY,
   contentText,
   MESSAGE_ENTRY,
 } from "../transcript/entries";
-import type { CallEventData } from "../transcript/entries";
 import type { InputOrigin } from "../transcript/origins";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Context as PiContext } from "@earendil-works/chord/context";
@@ -47,7 +45,6 @@ import {
   submissionIdOf,
 } from "../shared/entry-ids";
 import { HarnessFiles } from "../shared/harness-files";
-import { isCallOnly } from "../shared/chat-only";
 import type { defineAnchorTask } from "../shared/anchor-task";
 import { ProviderModels } from "../providers/providers";
 import { memoryExtension } from "../memory/memory-tool";
@@ -748,7 +745,7 @@ export class AgentRuntime {
         model: modelRef(model ?? agent),
         thinkingLevel: agent.inference?.thinkingLevel ?? "off",
         extensions: style.extensions?.(parts) ?? {
-          remove: [record.jobKnowledgeExtension, ...offered.filter(isCallOnly)],
+          remove: [record.jobKnowledgeExtension],
         },
         instructions: conversationInstructions(
           agent,
@@ -950,18 +947,6 @@ export class AgentRuntime {
   ) {
     await this.record(agent, conversationId, requestId, {
       kind: BOT_MESSAGE_ENTRY,
-      data: { ...event, timestamp: Date.now() },
-    });
-  }
-
-  async recordCallEvent(
-    agent: Agent,
-    conversationId: string,
-    event: CallEventData,
-    requestId: string,
-  ) {
-    await this.record(agent, conversationId, requestId, {
-      kind: CALL_ENTRY,
       data: { ...event, timestamp: Date.now() },
     });
   }

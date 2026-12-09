@@ -5,7 +5,6 @@ import { DesktopControl } from "../bot-desktop/desktop-control";
 import { BotDeletion } from "../bot-ports/bot-deletion";
 import { BotNeeds } from "../bot-ports/bot-needs";
 import { BotNotices } from "../bot-ports/bot-notices";
-import { CallNotes } from "../bot-ports/call-notes";
 import { CredentialAuthorities } from "../credentials/credential-authority";
 import { Credentials } from "../credentials/credentials";
 import { MintedCredentials } from "../credentials/minted-credentials";
@@ -50,12 +49,7 @@ export const coreLayer = (dataDir: string) =>
       Layer.mergeAll(BotSecretRequests.layer, BotSecretUses.layer),
     ),
     Layer.provideMerge(
-      Layer.mergeAll(
-        BotNotices.layer,
-        BotDeletion.layer,
-        CallNotes.layer,
-        BotNeeds.layer,
-      ),
+      Layer.mergeAll(BotNotices.layer, BotDeletion.layer, BotNeeds.layer),
     ),
     Layer.provideMerge(secretsLayer(passwordManagers)),
     Layer.provideMerge(PushDatabase.layer(dataDir)),

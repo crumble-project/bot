@@ -62,14 +62,11 @@ import { SkillReads, skillTool } from "../skills/skill-library";
 import { skillManageTool } from "../skills/skill-manage";
 import {
   BOT_MESSAGE_ENTRY,
-  CALL_ENTRY,
   MESSAGE_ENTRY,
   botMessage,
-  callEventData,
   contentText,
   messageOrigin,
 } from "../transcript/entries";
-import type { CallEventData } from "../transcript/entries";
 import type { InputOrigin } from "../transcript/origins";
 import type {
   BotMessageEvent,
@@ -502,28 +499,6 @@ function mapRpcHistoryEntry(entry: RpcHistoryEntry): TranscriptMessage | null {
     };
   }
 
-  if (entry.kind === "client" && entry.client_kind === CALL_ENTRY) {
-    const parsed = callEventData.safeParse(entry.data);
-    if (!parsed.success) {
-      return null;
-    }
-    return {
-      id: formatMessageId(entry.id, 0),
-      entryId: entry.id,
-      role: "system",
-      kind: CALL_ENTRY,
-      content: "",
-      call: {
-        callId: parsed.data.callId,
-        direction: parsed.data.direction,
-        ...(parsed.data.callee !== undefined && { callee: parsed.data.callee }),
-      },
-      ...(parsed.data.timestamp !== undefined && {
-        timestamp: parsed.data.timestamp,
-      }),
-    };
-  }
-
   return null;
 }
 
@@ -567,32 +542,6 @@ function mapArchivedEntry(
         kind: BOT_MESSAGE_ENTRY,
         content: parsed.data.content,
         communication: parsed.data.communication,
-        ...(parsed.data.timestamp !== undefined && {
-          timestamp: parsed.data.timestamp,
-        }),
-      },
-    ];
-  }
-
-  if (entry.kind === CALL_ENTRY) {
-    const parsed = callEventData.safeParse(entry.data);
-    if (!parsed.success) {
-      return [];
-    }
-    return [
-      {
-        id: formatMessageId(entryId, 0),
-        entryId,
-        role: "system",
-        kind: CALL_ENTRY,
-        content: "",
-        call: {
-          callId: parsed.data.callId,
-          direction: parsed.data.direction,
-          ...(parsed.data.callee !== undefined && {
-            callee: parsed.data.callee,
-          }),
-        },
         ...(parsed.data.timestamp !== undefined && {
           timestamp: parsed.data.timestamp,
         }),
@@ -1606,23 +1555,6 @@ export class AxonAgentRuntime implements AgentRuntimeService {
       data: z.json().parse({
         content: event.content,
         communication: event.communication,
-        timestamp: Date.now(),
-      }),
-      key: requestId,
-    });
-  }
-
-  async recordCallEvent(
-    agent: Agent,
-    conversationId: string,
-    event: CallEventData,
-    requestId: string,
-  ): Promise<void> {
-    const entry = await this.openSession(agent, conversationId);
-    await entry.session.appendEntry({
-      kind: CALL_ENTRY,
-      data: z.json().parse({
-        ...event,
         timestamp: Date.now(),
       }),
       key: requestId,

@@ -5,7 +5,6 @@ import {
   IconLock,
   IconLogin2,
   IconMessages,
-  IconPhone,
   IconPlug,
   IconSparkles,
   IconUser,
@@ -24,7 +23,6 @@ export type SettingsPath =
   | "/settings/password-managers"
   | "/settings/integrations"
   | "/settings/message-gateways"
-  | "/settings/voice-gateway"
   | "/settings/event-relay"
   | "/settings/rescue"
   | "/settings/skills"
@@ -75,7 +73,6 @@ const SETTINGS_GROUPS: ReadonlyArray<SettingsGroup> = [
         label: "Discord",
         icon: IconMessages,
       },
-      { to: "/settings/voice-gateway", label: "Voice", icon: IconPhone },
       { to: "/settings/event-relay", label: "Event relay", icon: IconWebhook },
       { to: "/settings/rescue", label: "Rescue", icon: IconLifebuoy },
     ],

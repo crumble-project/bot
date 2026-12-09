@@ -31,13 +31,11 @@ import type { Runner } from "../../src/shared/runner";
 import { DefaultSkills } from "../../src/skills/default-skills";
 import type { DefaultSkill } from "../../src/skills/default-skills";
 import { OwnerSkills } from "../../src/skills/owner-skills";
-import { VoiceGateway } from "../../src/voice-gateway/voice-gateway";
 import { Rescue } from "../../src/rescue/rescue";
 import {
   createRescueControlHub,
   RescueControlHub,
 } from "../../src/rescue/control-hub";
-import { CallRequests } from "../../src/voice-gateway/call-requests";
 import { BotWorkspaces } from "../../src/workspaces/workspace";
 import type { Workspaces } from "../../src/workspaces/workspace";
 
@@ -51,10 +49,8 @@ export type TestServices = {
   plugins?: ReadonlyArray<CrumblePlugin>;
   providerAuth?: ProviderSignInsAccess;
   viewerTickets?: ViewerTickets;
-  voiceGateway?: VoiceGateway["Service"];
   rescue?: Rescue["Service"];
   rescueControlHub?: RescueControlHub["Service"];
-  callRequests?: CallRequests["Service"];
 };
 
 type TestBots = BotsAccess & {
@@ -97,20 +93,11 @@ const noIntegrations = mocked(McpIntegrations, {
 });
 
 const noBotRequests = mocked(BotRequests, {});
-const noCallRequests = mocked(CallRequests, {});
 const noEventSources = mocked(EventSources, {});
 const noMessageGateway = mocked(MessageGateway, { list: Effect.succeed([]) });
 
 const testPush = (push: Runner<Push> | undefined) =>
   push?.runSync(Effect.flatMap(Push, Effect.succeed)) ?? noPush;
-
-export const testVoiceGateway = (core: Runner<CoreServices>) =>
-  core.runSync(
-    Layer.buildWithScope(
-      VoiceGateway.layer("test-account"),
-      Scope.makeUnsafe(),
-    ).pipe(Effect.map(Context.get(VoiceGateway))),
-  );
 
 export const testRescue = (
   core: Runner<CoreServices>,
@@ -165,13 +152,8 @@ function testServices(
         })(),
     ),
     Context.add(BotRequests, noBotRequests),
-    Context.add(CallRequests, services.callRequests ?? noCallRequests),
     Context.add(MessageGateway, noMessageGateway),
     Context.add(EventSources, noEventSources),
-    Context.add(
-      VoiceGateway,
-      services.voiceGateway ?? testVoiceGateway(bots.core),
-    ),
     Context.add(
       Rescue,
       services.rescue ?? testRescue(bots.core, rescueControlHub),

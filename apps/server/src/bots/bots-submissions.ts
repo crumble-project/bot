@@ -10,7 +10,6 @@ import { Conflict, InvalidInput, REQUEST_ID_REUSED } from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import type { BotsAnnouncements } from "./bots-announcements";
 import type { BotsChat } from "./bots-chat";
-import { isChatTurn } from "./bots-context";
 import type { BotsContext } from "./bots-context";
 import type { BotsLookup } from "./bots-lookup";
 import type { BotsNotifications } from "./bots-notifications";
@@ -125,10 +124,7 @@ export const botsSubmissions = (context: BotsContext, deps: SubmissionDeps) => {
 
     yield* admit(execution);
     yield* changed(conversationId);
-
-    if (isChatTurn(execution)) {
-      yield* forkPreview(execution.agentId, conversationId, execution.id);
-    }
+    yield* forkPreview(execution.agentId, conversationId, execution.id);
 
     return required(
       yield* executions.get(execution.id),
