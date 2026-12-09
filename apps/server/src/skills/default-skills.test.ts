@@ -29,6 +29,34 @@ test("loads frontmatter and body skills in deterministic directory order", async
   }
 });
 
+test("loads quoted names, descriptions, and references from a copied skill folder", async () => {
+  const root = mkdtempSync(join(tmpdir(), "crumble-copied-skills-"));
+  try {
+    const folder = join(root, "original-id");
+    mkdirSync(join(folder, "references"), { recursive: true });
+    const name = 'Review "release" notes';
+    const description = "Read the notes:\ncheck references";
+    await Bun.write(
+      join(folder, "SKILL.md"),
+      `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n---\nRead the checklist.`,
+    );
+    await Bun.write(
+      join(folder, "references/checklist.md"),
+      "Check the version.",
+    );
+    expect(loadDefaultSkills(root)[0]).toMatchObject({
+      name,
+      description,
+      instructions: "Read the checklist.",
+      documents: [
+        { path: "references/checklist.md", content: "Check the version." },
+      ],
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("rejects malformed or empty skill documents and tolerates an empty catalog", async () => {
   const root = mkdtempSync(join(tmpdir(), "crumble-default-skills-"));
 

@@ -68,10 +68,16 @@ export const agentInput = z.object({
   desktopModel: modelChoice,
 });
 
+export const expectedProfileRevision = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .optional();
+
 export type AgentInput = z.infer<typeof agentInput>;
 
 export type Agent = Omit<AgentInput, "avatar" | "desktopModel" | "memory"> & {
   avatar: z.infer<typeof avatarDefinitionSchema>;
+  profileRevision?: string | undefined;
   memory: string;
   desktopModel?: NonNullable<AgentInput["desktopModel"]>;
   id: string;

@@ -49,6 +49,7 @@ import { scheduleInput } from "../contract/schedules";
 import type { ScriptRun } from "../automations/script-run-repository";
 import type { MessageOrigin } from "../transcript/entries";
 import { defaultAvatarDefinition } from "../contract/avatar";
+import { STANDARD_TOOLS } from "../contract/tools";
 import { until } from "../../test/support/until";
 import { Library } from "../files/library";
 import { FileStore } from "../files/file-store";
@@ -221,6 +222,39 @@ describe("HTTP API for bots, chats, and activity", () => {
       coding: true,
       desktop: true,
       jobKinds: ["coding", "desktop"],
+    });
+  });
+
+  test("a stale profile patch returns 409 without applying profile or host changes", async () => {
+    const { app } = setup();
+    const created = await (
+      await req(app, "/v1/agents", {
+        method: "POST",
+        body: JSON.stringify({ name: "Original" }),
+      })
+    ).json();
+    expect(created.profileRevision).toMatch(/^[a-f0-9]{64}$/);
+    const path = `/v1/agents/${created.id}`;
+    const patch = (body: object) =>
+      req(app, path, { method: "PATCH", body: JSON.stringify(body) });
+    const saved = await patch({
+      name: "Edited",
+      expectedProfileRevision: created.profileRevision,
+    });
+    expect(saved.status).toBe(200);
+    const current = await saved.json();
+    expect(current.profileRevision).not.toBe(created.profileRevision);
+    const rejected = await patch({
+      memory: "Old draft",
+      enabled: false,
+      expectedProfileRevision: created.profileRevision,
+    });
+    expect(rejected.status).toBe(409);
+    expect(await (await req(app, path)).json()).toMatchObject({
+      name: "Edited",
+      memory: "",
+      enabled: true,
+      profileRevision: current.profileRevision,
     });
   });
 
@@ -796,6 +830,242 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(text).toContain(`"agentName":"Preview Bot"`);
     expect(text).toContain('"lastMessage":"hello sidebar"');
     await reader.cancel();
+  });
+});
+
+describe("HTTP API for portable bot folders", () => {
+  type ProfileFile = { path: string; content: string };
+
+  async function folder(app: any, id: string): Promise<ProfileFile[]> {
+    const response = await req(app, `/v1/agents/${id}/folder`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/x-tar");
+    const entries = await new Bun.Archive(await response.arrayBuffer()).files();
+    return Promise.all(
+      [...entries].map(async ([path, file]) => ({
+        path,
+        content: await file.text(),
+      })),
+    );
+  }
+
+  function edited(files: ProfileFile[]): ProfileFile[] {
+    return files.map((file) => ({
+      ...file,
+      content:
+        file.path === "SOUL.md"
+          ? "---\nversion: 1\nname: Edited\ndescription: Portable identity\n---\n# New purpose\n"
+          : file.path === "MEMORY.md"
+            ? "Remember the edited folder.\n"
+            : file.path.endsWith("/references/tone.md")
+              ? "Use concrete examples.\n"
+              : file.content,
+    }));
+  }
+
+  async function fixture() {
+    const context = setup();
+    const { app, store } = context;
+    const delegate = store.createAgent(agentInput("Delegate"));
+    const server = store.createMCPServer({
+      name: "Private integration",
+      url: "https://private.example.com/mcp",
+      enabled: true,
+    });
+    const agent = store.createAgent({
+      ...agentInput("Original"),
+      memory: "Original memory",
+      tools: ["memory", "coding"],
+      mcpServers: [server.id],
+      delegates: [delegate.id],
+      inference: { thinkingLevel: "high", temperature: 0.4 },
+      desktopModel: { provider: "soma", model: "desktop-model" },
+    });
+    const skill = store.createSkill({
+      agentId: agent.id,
+      name: "Writing",
+      description: "House style",
+      instructions: "Write plainly",
+      documents: [{ path: "references/tone.md", content: "Plain words" }],
+    });
+    const credential = await req(
+      app,
+      `/v1/agents/${agent.id}/credentials/TOKEN`,
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          hosts: ["private.example.com"],
+          secret: { value: "private-folder-test-secret" },
+        }),
+      },
+    );
+    expect(credential.status).toBe(200);
+    store.createConversation({ agentId: agent.id, title: "Private chat" });
+    const files = await folder(app, agent.id);
+    expect(files.map((file) => file.path)).toEqual(
+      expect.arrayContaining([
+        "SOUL.md",
+        "MEMORY.md",
+        "avatar.json",
+        "revision.txt",
+        `skills/${skill.id}/SKILL.md`,
+        `skills/${skill.id}/references/tone.md`,
+      ]),
+    );
+    return { ...context, agent, skill, files };
+  }
+
+  test("imports an edited folder as a disabled bot without host access or chat", async () => {
+    const { app, store, service, agent, skill, files } = await fixture();
+    try {
+      expect(JSON.stringify(files)).not.toContain("private-folder-test-secret");
+      expect(JSON.stringify(files)).not.toContain("private.example.com");
+      const response = await req(app, "/v1/agents/import", {
+        method: "POST",
+        body: JSON.stringify({ files: edited(files) }),
+      });
+      expect(response.status).toBe(201);
+      const imported = await response.json();
+      expect(imported.id).not.toBe(agent.id);
+      expect(imported).toMatchObject({
+        name: "Edited",
+        description: "Portable identity",
+        instructions: "# New purpose\n",
+        memory: "Remember the edited folder.\n",
+        avatar: agent.avatar,
+        enabled: false,
+        tools: STANDARD_TOOLS,
+        mcpServers: [],
+      });
+      expect(imported.desktopModel).toBeUndefined();
+      expect(imported.inference).not.toEqual(agent.inference);
+      const skills = await (
+        await req(app, `/v1/agents/${imported.id}/skills`)
+      ).json();
+      expect(skills).toHaveLength(1);
+      expect(skills[0]).toMatchObject({
+        name: skill.name,
+        instructions: skill.instructions,
+        documents: [
+          { path: "references/tone.md", content: "Use concrete examples.\n" },
+        ],
+      });
+      expect(skills[0].id).not.toBe(skill.id);
+      expect(
+        await (await req(app, `/v1/agents/${imported.id}/credentials`)).json(),
+      ).toEqual({ credentials: [], requests: [] });
+      expect(store.listConversations(imported.id, true)).toEqual([]);
+      expect(store.getAgent(agent.id)).toMatchObject({
+        name: "Original",
+        memory: "Original memory",
+      });
+    } finally {
+      await service.close();
+    }
+  });
+
+  test("updates profile files while preserving bot identity, host settings, and skill IDs", async () => {
+    const { app, service, agent, skill, files } = await fixture();
+    try {
+      const credentials = await (
+        await req(app, `/v1/agents/${agent.id}/credentials`)
+      ).json();
+      const response = await req(app, `/v1/agents/${agent.id}/folder`, {
+        method: "PUT",
+        body: JSON.stringify({ files: edited(files) }),
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        id: agent.id,
+        name: "Edited",
+        description: "Portable identity",
+        instructions: "# New purpose\n",
+        memory: "Remember the edited folder.\n",
+        enabled: agent.enabled,
+        provider: agent.provider,
+        model: agent.model,
+        tools: agent.tools,
+        mcpServers: agent.mcpServers,
+        delegates: agent.delegates,
+        inference: agent.inference,
+        desktopModel: agent.desktopModel,
+      });
+      expect(
+        await (await req(app, `/v1/agents/${agent.id}/skills`)).json(),
+      ).toMatchObject([
+        {
+          id: skill.id,
+          documents: [
+            { path: "references/tone.md", content: "Use concrete examples.\n" },
+          ],
+        },
+      ]);
+      expect(
+        await (await req(app, `/v1/agents/${agent.id}/credentials`)).json(),
+      ).toEqual(credentials);
+    } finally {
+      await service.close();
+    }
+  });
+
+  test("rejects a stale folder after a server skill edit without changing the profile", async () => {
+    const { app, store, service, agent, skill, files } = await fixture();
+    try {
+      store.updateSkill(skill.id, { instructions: "Server-side skill edit" });
+      const before = await folder(app, agent.id);
+      expect(
+        before.find((file) => file.path === "revision.txt")?.content,
+      ).not.toBe(files.find((file) => file.path === "revision.txt")?.content);
+      const rejected = await req(app, `/v1/agents/${agent.id}/folder`, {
+        method: "PUT",
+        body: JSON.stringify({ files: edited(files) }),
+      });
+      expect(rejected.status).toBe(409);
+      expect(await folder(app, agent.id)).toEqual(before);
+      expect(
+        await (await req(app, `/v1/agents/${agent.id}/skills`)).json(),
+      ).toMatchObject([
+        { id: skill.id, instructions: "Server-side skill edit" },
+      ]);
+    } finally {
+      await service.close();
+    }
+  });
+
+  test("rejects malformed folder files before creating or updating any bot", async () => {
+    const { app, service, agent, skill, files } = await fixture();
+    try {
+      const bots = await (await req(app, "/v1/agents")).json();
+      const drafts = edited(files);
+      const malformed = [
+        [...drafts, { path: "../escape.md", content: "Escape" }],
+        [...drafts, drafts.find((file) => file.path === "MEMORY.md")!],
+        drafts.map((file) =>
+          file.path === "avatar.json" ? { ...file, content: "{}" } : file,
+        ),
+        drafts.map((file) =>
+          file.path === `skills/${skill.id}/SKILL.md`
+            ? { ...file, content: "Invalid skill without frontmatter" }
+            : file,
+        ),
+      ];
+      for (const invalid of malformed) {
+        for (const [method, path] of [
+          ["POST", "/v1/agents/import"],
+          ["PUT", `/v1/agents/${agent.id}/folder`],
+        ] as const) {
+          const response = await req(app, path, {
+            method,
+            body: JSON.stringify({ files: invalid }),
+          });
+          expect(response.status).toBe(400);
+          expect(await folder(app, agent.id)).toEqual(files);
+          expect(await (await req(app, "/v1/agents")).json()).toEqual(bots);
+        }
+      }
+    } finally {
+      await service.close();
+    }
   });
 });
 

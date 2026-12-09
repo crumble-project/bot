@@ -24,7 +24,7 @@ import { Effect } from "effect";
 import { z } from "zod";
 import type { BotTool } from "../bot-ports/conversation-kind";
 import { CHAT_STYLE } from "../bot-ports/conversation-kind";
-import { clockInstructions, conversationInstructions } from "../bots/prompts";
+import { clockInstructions, conversationPromptParts } from "../bots/prompts";
 import type {
   AgentRuntime,
   PreparedInput,
@@ -94,7 +94,6 @@ import type {
   RpcClientToolResultBlock,
   RpcClientToolResultPayload,
   RpcHistoryEntry,
-  RpcHostSection,
   RpcImageInput,
   RpcNotification,
   RpcOperationFinishedNotification,
@@ -873,32 +872,30 @@ export class AxonAgentRuntime implements AgentRuntime {
     };
   }
 
-  private async buildHostPrompt(agent: Agent): Promise<{
-    system: string;
-    sections: Array<RpcHostSection>;
-  }> {
+  private async conversationConfig(agent: Agent, conversationId: string) {
     const skills = await Effect.runPromise(
       this.callbacks.skillLibrary.available(agent),
     );
-    const memory = await this.callbacks.readMemory(agent.id);
     const clock = clockInstructions(this.callbacks.ownerTimezone);
-    const system = conversationInstructions(
+    const host = conversationPromptParts(
       agent,
       skills,
-      memory,
+      agent.memory,
       CHAT_STYLE.prompt ?? {},
       clock,
     );
-    const sections: Array<RpcHostSection> = [{ name: "clock", text: clock }];
-    if (memory.trim()) {
-      sections.push({ name: "memory", text: memory.trim() });
-    }
-    return { system, sections };
+    const clientTools = await this.collectClientTools(
+      agent,
+      conversationId,
+      skills.length > 0,
+    );
+    return { host, clientTools };
   }
 
   private async collectClientTools(
     agent: Agent,
     conversationId: string,
+    hasSkills: boolean,
   ): Promise<Array<AxonClientTool>> {
     const currentAgent = () => {
       const current = this.callbacks.currentAgent(agent);
@@ -908,9 +905,6 @@ export class AxonAgentRuntime implements AgentRuntime {
       return current;
     };
 
-    const skills = await Effect.runPromise(
-      this.callbacks.skillLibrary.available(agent),
-    );
     const tools: Array<BotTool> = [];
 
     if (agent.tools.includes(BOT_TOOL.memory)) {
@@ -918,11 +912,12 @@ export class AxonAgentRuntime implements AgentRuntime {
         agent,
         this.callbacks,
         this.callbacks.currentAgent,
+        () => agent,
       );
       tools.push(memory);
     }
 
-    if (skills.length > 0) {
+    if (hasSkills) {
       tools.push(
         skillTool({
           skills: async () =>
@@ -1061,8 +1056,10 @@ export class AxonAgentRuntime implements AgentRuntime {
       await prepareConversationStorage(storageDir);
       const savedSessionId = await this.readSavedSessionId(storageDir);
       const backend = await this.resolveBackend(agent);
-      const host = await this.buildHostPrompt(agent);
-      const clientTools = await this.collectClientTools(agent, conversationId);
+      const { host, clientTools } = await this.conversationConfig(
+        agent,
+        conversationId,
+      );
       const mcp = await this.resolveMcpConfig(agent);
       const guest = this.resolveGuest(agent);
       const coding = isCodingBot(agent) && guest === undefined;
@@ -1144,13 +1141,11 @@ export class AxonAgentRuntime implements AgentRuntime {
     entry: ActiveSessionEntry,
     agent: Agent,
   ): Promise<void> {
-    const { sections } = await this.buildHostPrompt(agent);
-    await entry.session.setSections(sections);
-
-    const clientTools = await this.collectClientTools(
+    const { host, clientTools } = await this.conversationConfig(
       agent,
       entry.conversationId,
     );
+    await entry.session.setSections(host.sections);
     await entry.session.setTools({
       builtins: defaultBuiltinsForGuest(entry.session.hasGuest),
       tools: clientTools,

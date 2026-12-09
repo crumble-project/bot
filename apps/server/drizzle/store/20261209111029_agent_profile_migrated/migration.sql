@@ -1,0 +1,1 @@
+ALTER TABLE `agents` ADD `profile_migrated` integer DEFAULT false NOT NULL;

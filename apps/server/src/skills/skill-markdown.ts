@@ -6,6 +6,14 @@ function unquote(value: string) {
     ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
       (trimmed.startsWith("'") && trimmed.endsWith("'")))
   ) {
+    try {
+      const scalar: unknown = Bun.YAML.parse(trimmed);
+      if (typeof scalar === "string") {
+        return scalar;
+      }
+    } catch {
+      return trimmed.slice(1, -1);
+    }
     return trimmed.slice(1, -1);
   }
 

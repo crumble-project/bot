@@ -98,6 +98,7 @@ export const agentResponse = z
     }),
     description: z.string(),
     instructions: z.string(),
+    profileRevision: z.string().optional(),
     memory: z.string(),
     provider: z.string(),
     model: z.string(),

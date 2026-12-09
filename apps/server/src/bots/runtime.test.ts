@@ -88,12 +88,12 @@ describe("AgentRuntime", () => {
       dir.trim(),
       runtimeCallbacks({
         models,
-        readMemory: async (id) => `memory of ${id}`,
+        readMemory: async () => "unrelated store revision",
       }),
     );
 
     for (const id of ids) {
-      const bot = agent(id);
+      const bot = { ...agent(id), memory: `memory of ${id}` };
       const conversation = await rt.openChat(bot);
       await rt.wait(await rt.submit(bot, conversation, "hi", `r-${id}`), bot);
     }

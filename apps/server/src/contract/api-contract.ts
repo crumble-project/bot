@@ -2,7 +2,8 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Predicate } from "effect";
 import { WEB_SEARCH_PROVIDER_IDS } from "../shared/vendors";
 import { ACTIVITY_KINDS, CONTROL_HOLDERS } from "../shared/domain";
-import { agentInput } from "./agents";
+import { agentInput, expectedProfileRevision } from "./agents";
+import { agentFolderInput } from "./agent-folder";
 import {
   credentialSaveInput,
   loginSaveInput,
@@ -934,6 +935,40 @@ export const routes = {
     request: { body: body(agentInput) },
     responses: { 201: json(agentResponse) },
   }),
+  importAgentFolder: define({
+    method: "post",
+    path: "/v1/agents/import",
+    operationId: "importAgentFolder",
+    description:
+      "Imports a portable folder as a disabled bot without user-granted tools. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
+    request: { body: body(agentFolderInput) },
+    responses: { 201: json(agentResponse) },
+  }),
+  downloadAgentFolder: define({
+    method: "get",
+    path: "/v1/agents/{id}/folder",
+    operationId: "downloadAgentFolder",
+    request: { params: id },
+    responses: {
+      200: {
+        description: "Portable bot profile folder",
+        content: {
+          "application/x-tar": {
+            schema: z.string().openapi({ format: "binary" }),
+          },
+        },
+      },
+    },
+  }),
+  updateAgentFolder: define({
+    method: "put",
+    path: "/v1/agents/{id}/folder",
+    operationId: "updateAgentFolder",
+    description:
+      "Replaces the profile and own skills, preserving host configuration and existing skill metadata. Requires revision.txt from the latest download; stale or missing revisions return 409. Omitted own skills are deleted. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
+    request: { params: id, body: body(agentFolderInput) },
+    responses: { 200: json(agentResponse) },
+  }),
   getAgent: define({
     method: "get",
     path: "/v1/agents/{id}",
@@ -945,7 +980,10 @@ export const routes = {
     method: "patch",
     path: "/v1/agents/{id}",
     operationId: "updateAgent",
-    request: { params: id, body: body(patchInput(agentInput)) },
+    request: {
+      params: id,
+      body: body(patchInput(agentInput.extend({ expectedProfileRevision }))),
+    },
     responses: { 200: json(z.union([agentResponse, z.null()])) },
   }),
   duplicateAgent: define({

@@ -33,6 +33,29 @@ const input = {
   delegates: [],
 };
 
+function restoreLegacyProfile(
+  dir: string,
+  db: Database,
+  agent: {
+    id: string;
+    name: string;
+    description: string;
+    instructions: string;
+    avatar: unknown;
+  },
+) {
+  db.query(
+    "UPDATE agents SET name = ?, description = ?, instructions = ?, avatar = ? WHERE id = ?",
+  ).run(
+    agent.name,
+    agent.description,
+    agent.instructions,
+    JSON.stringify(agent.avatar),
+    agent.id,
+  );
+  rmSync(join(dir, "profiles", agent.id), { recursive: true });
+}
+
 describe("Store", () => {
   test("upgrades skill provenance without changing existing skills", () => {
     const dir = make();
@@ -49,7 +72,16 @@ describe("Store", () => {
 
     first.close();
     const db = new Database(join(dir, "store.sqlite"));
+    restoreLegacyProfile(dir, db, agent);
 
+    db.query(
+      "UPDATE skills SET name = ?, description = ?, instructions = ? WHERE id = ?",
+    ).run(skill.name, skill.description, skill.instructions, skill.id);
+    for (const document of skill.documents) {
+      db.query(
+        "INSERT INTO skill_documents(skill_id,path,content) VALUES (?, ?, ?)",
+      ).run(skill.id, document.path, document.content);
+    }
     db.run(
       `DROP TABLE rescue_artifacts;
       DROP TABLE rescue_tasks;
@@ -62,6 +94,7 @@ describe("Store", () => {
       DROP TABLE bot_message_requests;
       ALTER TABLE conversations DROP COLUMN chat;
       ALTER TABLE agents DROP COLUMN memory;
+      ALTER TABLE agents DROP COLUMN profile_migrated;
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
@@ -218,6 +251,7 @@ describe("Store", () => {
     first.close();
 
     const db = new Database(join(dir, "store.sqlite"));
+    restoreLegacyProfile(dir, db, agent);
 
     db.run(`DROP TABLE rescue_artifacts;
       DROP TABLE rescue_tasks;
@@ -230,6 +264,7 @@ describe("Store", () => {
       DROP TABLE bot_message_requests;
       ALTER TABLE conversations DROP COLUMN chat;
       ALTER TABLE agents DROP COLUMN memory;
+      ALTER TABLE agents DROP COLUMN profile_migrated;
       ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
