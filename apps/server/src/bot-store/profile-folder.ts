@@ -322,23 +322,76 @@ export function updateProfile(
           }),
   };
   const directory = profilePath(root, id);
+  const changes: Array<{ name: string; text: string }> = [];
   if (
     next.name !== current.name ||
     next.description !== current.description ||
     next.instructions !== current.instructions
   ) {
-    replaceText(join(directory, "SOUL.md"), formatProfileSoul(next));
+    changes.push({ name: "SOUL.md", text: formatProfileSoul(next) });
   }
   if (next.memory !== current.memory) {
-    replaceText(join(directory, "MEMORY.md"), next.memory);
+    changes.push({ name: "MEMORY.md", text: next.memory });
   }
   if (JSON.stringify(next.avatar) !== JSON.stringify(current.avatar)) {
-    replaceText(
-      join(directory, "avatar.json"),
-      JSON.stringify(next.avatar) + "\n",
-    );
+    changes.push({
+      name: "avatar.json",
+      text: JSON.stringify(next.avatar) + "\n",
+    });
   }
-  syncPath(directory, true);
+  if (changes.length === 0) {
+    syncPath(directory, true);
+    return;
+  }
+  const temporary = mkdtempSync(join(directory, ".profile-update-"));
+  const published: Array<string> = [];
+  let preserveBackups = false;
+  try {
+    for (const { name, text } of changes) {
+      const backup = join(temporary, `${name}.bak`);
+      writeFileSync(backup, readFileSync(join(directory, name)), {
+        flag: "wx",
+      });
+      syncPath(backup);
+      const staged = join(temporary, name);
+      writeFileSync(staged, text, { flag: "wx" });
+      syncPath(staged);
+    }
+    for (const { name } of changes) {
+      renameSync(join(temporary, name), join(directory, name));
+      published.push(name);
+    }
+    syncPath(directory, true);
+  } catch (error) {
+    const rollbackErrors: Array<unknown> = [];
+    for (const name of published.reverse()) {
+      try {
+        renameSync(join(temporary, `${name}.bak`), join(directory, name));
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    if (published.length > 0) {
+      try {
+        syncPath(directory, true);
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    if (rollbackErrors.length > 0) {
+      preserveBackups = true;
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        `Profile update rollback failed; remaining backups retained at ${temporary}`,
+        { cause: error },
+      );
+    }
+    throw error;
+  } finally {
+    if (!preserveBackups) {
+      rmSync(temporary, { recursive: true, force: true });
+    }
+  }
 }
 
 export function removeProfile(root: string, id: string): void {
