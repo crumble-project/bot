@@ -11,7 +11,12 @@ import {
   test,
 } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { Type } from "@earendil-works/pi-ai";
+import {
+  createAssistantMessageEventStream,
+  createModels,
+  createProvider,
+  Type,
+} from "@earendil-works/pi-ai";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import type { ConversationId, EntryId } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
@@ -599,5 +604,149 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
 
     const afterHash = sha256File(sqlitePath);
     expect(afterHash).toBe(beforeHash);
+  });
+
+  test("routes non-Soma providers through the local Soma bridge", async () => {
+    const dataDir = makeTempDir("axon-local-bridge-");
+    const agent = makeAgent({
+      provider: "custom" as never,
+      model: "demo",
+    });
+
+    const provider = createProvider<"openai-completions">({
+      id: "custom",
+      name: "Custom",
+      baseUrl: "http://127.0.0.1:1/v1",
+      auth: {
+        apiKey: {
+          name: "Custom Local",
+          check: async () => ({ type: "api_key", source: "custom-local" }),
+          resolve: async () => ({
+            auth: { apiKey: "custom-local" },
+            source: "custom-local",
+          }),
+        },
+      },
+      models: [
+        {
+          id: "demo",
+          name: "Demo",
+          api: "openai-completions",
+          provider: "custom",
+          baseUrl: "http://127.0.0.1:1/v1",
+          reasoning: false,
+          input: ["text"],
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          contextWindow: 128_000,
+          maxTokens: 4096,
+        },
+      ],
+      api: {
+        stream(model) {
+          const stream = createAssistantMessageEventStream();
+          queueMicrotask(() => {
+            const message = {
+              role: "assistant" as const,
+              content: [
+                { type: "text" as const, text: "Hello from local bridge" },
+              ],
+              api: model.api,
+              provider: model.provider,
+              model: model.id,
+              usage: {
+                input: 4,
+                output: 6,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 10,
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  total: 0,
+                },
+              },
+              stopReason: "stop" as const,
+              timestamp: Date.now(),
+            };
+            stream.push({ type: "start", partial: message });
+            stream.push({
+              type: "text_delta",
+              contentIndex: 0,
+              delta: "Hello from local bridge",
+              partial: message,
+            });
+            stream.push({ type: "done", reason: "stop", message });
+            stream.end();
+          });
+          return stream;
+        },
+        streamSimple(model) {
+          const stream = createAssistantMessageEventStream();
+          queueMicrotask(() => {
+            const message = {
+              role: "assistant" as const,
+              content: [
+                { type: "text" as const, text: "Hello from local bridge" },
+              ],
+              api: model.api,
+              provider: model.provider,
+              model: model.id,
+              usage: {
+                input: 4,
+                output: 6,
+                cacheRead: 0,
+                cacheWrite: 0,
+                totalTokens: 10,
+                cost: {
+                  input: 0,
+                  output: 0,
+                  cacheRead: 0,
+                  cacheWrite: 0,
+                  total: 0,
+                },
+              },
+              stopReason: "stop" as const,
+              timestamp: Date.now(),
+            };
+            stream.push({ type: "start", partial: message });
+            stream.push({
+              type: "text_delta",
+              contentIndex: 0,
+              delta: "Hello from local bridge",
+              partial: message,
+            });
+            stream.push({ type: "done", reason: "stop", message });
+            stream.end();
+          });
+          return stream;
+        },
+      },
+    });
+
+    const models = createModels();
+    models.setProvider(provider);
+    const runtime = trackRuntime(
+      new AxonAgentRuntime(dataDir, runtimeCallbacks({ models }), {
+        axonBin,
+      }),
+    );
+
+    const chatId = await runtime.openChat(agent);
+    const submissionId = await runtime.submit(agent, chatId, "Hi bridge");
+    const outcome = await runtime.wait(submissionId, agent);
+    expect(outcome).toMatchObject({ status: "done" });
+
+    const replies = await runtime.response(agent, chatId, submissionId);
+    expect(replies).toContain("Hello from local bridge");
+    const snapshot = await runtime.snapshot(agent, chatId);
+    expect(
+      snapshot.messages.some(
+        (m) =>
+          m.role === "assistant" &&
+          m.content.includes("Hello from local bridge"),
+      ),
+    ).toBe(true);
   });
 });

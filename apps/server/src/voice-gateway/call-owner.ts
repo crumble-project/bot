@@ -5,7 +5,8 @@ import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
 import { CALL_OWNER_TOOL_NAME, HANG_UP_TOOL_NAME } from "../contract/tools";
 import { VOICE_CALL_GREETING_MAX } from "../contract/voice-gateway";
 import { callOnly } from "../shared/chat-only";
-import { CallConversation } from "./call-conversation";
+import { CallConversation, markCallObjected } from "./call-conversation";
+import { formatEntryId } from "../shared/entry-ids";
 import { VoiceGateway } from "./voice-gateway";
 import type { VoiceCallResult } from "./voice-gateway";
 
@@ -126,6 +127,7 @@ export function outsideHangUpExtension(
     callers: ["model"],
     execute: async ({ objected }, api, context) => {
       if (objected) {
+        markCallObjected(formatEntryId(botId, Number(api.conversationId)));
         await api.commit(async (tx) => {
           (await tx.doc(CallConversation, api.conversationId)).objected = true;
         }, context);

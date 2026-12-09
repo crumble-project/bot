@@ -12,7 +12,6 @@ import { createRegistry } from "@earendil-works/pi-durable";
 import type {
   ConversationId,
   Extension,
-  Harness,
   SettledSubmissionRecord,
   TaskId,
   ToolExecutionApi,
@@ -78,6 +77,8 @@ import type {
   TranscriptPage,
 } from "../transcript/transcript";
 import { AbortTracker } from "./abort-tracker";
+import { startLocalSomaBridge } from "./local-soma-bridge";
+import type { LocalSomaBridge } from "./local-soma-bridge";
 import {
   AxonConversationSession,
   defaultBuiltinsForGuest,
@@ -755,6 +756,7 @@ export class AxonAgentRuntime implements AgentRuntimeService {
   private readonly submissions = new Map<string, TrackedSubmission>();
   private readonly nextAnchoredId = new Map<string, number>();
   private nextSubmissionSeq = 1;
+  private localBridge: LocalSomaBridge | undefined;
   private closed = false;
 
   constructor(
@@ -844,30 +846,53 @@ export class AxonAgentRuntime implements AgentRuntimeService {
       return this.options.backend;
     }
 
-    const auth = await this.callbacks.models.getAuth("soma");
-    const endpoint = auth?.auth.baseUrl ?? process.env[SOMA_URL_ENV]?.trim();
-    const token = auth?.auth.apiKey ?? process.env[SOMA_TOKEN_ENV]?.trim();
+    if (agent.provider === "soma") {
+      const auth = await this.callbacks.models.getAuth("soma");
+      const endpoint = auth?.auth.baseUrl ?? process.env[SOMA_URL_ENV]?.trim();
+      const token = auth?.auth.apiKey ?? process.env[SOMA_TOKEN_ENV]?.trim();
 
-    if (!endpoint || !token) {
-      throw new Error(
-        "Soma credentials are not configured for AxonAgentRuntime",
-      );
+      if (endpoint && token) {
+        const knownModels = new Set<string>();
+        for (const model of this.callbacks.models.getModels("soma")) {
+          knownModels.add(model.id);
+        }
+        knownModels.add(agent.model);
+        if (agent.desktopModel?.model) {
+          knownModels.add(agent.desktopModel.model);
+        }
+
+        return {
+          kind: "soma",
+          soma: { endpoint, token },
+          models: [...knownModels],
+          defaultModel: agent.model,
+          defaultThinking: agent.inference?.thinkingLevel ?? "off",
+        };
+      }
     }
 
-    const knownModels = new Set<string>();
-    for (const model of this.callbacks.models.getModels("soma")) {
-      knownModels.add(model.id);
+    this.localBridge ??= startLocalSomaBridge(this.callbacks.models);
+    const qualified = agent.model.includes("/")
+      ? agent.model
+      : `${agent.provider}/${agent.model}`;
+    const knownModels = new Set<string>([qualified]);
+    for (const model of this.callbacks.models.getModels(agent.provider)) {
+      knownModels.add(`${agent.provider}/${model.id}`);
     }
-    knownModels.add(agent.model);
     if (agent.desktopModel?.model) {
-      knownModels.add(agent.desktopModel.model);
+      knownModels.add(
+        `${agent.desktopModel.provider}/${agent.desktopModel.model}`,
+      );
     }
 
     return {
       kind: "soma",
-      soma: { endpoint, token },
+      soma: {
+        endpoint: this.localBridge.endpoint,
+        token: this.localBridge.token,
+      },
       models: [...knownModels],
-      defaultModel: agent.model,
+      defaultModel: qualified,
       defaultThinking: agent.inference?.thinkingLevel ?? "off",
     };
   }
@@ -1261,10 +1286,6 @@ export class AxonAgentRuntime implements AgentRuntimeService {
 
   activeSessionCount(): number {
     return this.sessions.size;
-  }
-
-  async documents(_agent: Agent): Promise<Harness> {
-    throw new Error("documents() is not supported by AxonAgentRuntime");
   }
 
   async usage(agent: Agent): Promise<UsageState> {
@@ -1870,5 +1891,7 @@ export class AxonAgentRuntime implements AgentRuntimeService {
         this.closeSessionEntry(conversationId),
       ),
     );
+    this.localBridge?.close();
+    this.localBridge = undefined;
   }
 }

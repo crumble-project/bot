@@ -37,6 +37,26 @@ export const CallConversation = defineDoc<{
 
 type OutsideCall = { callee: string; goal: string; opening: string };
 
+type OutsideCallState = OutsideCall & {
+  requestId: string;
+  objected: boolean;
+};
+
+const outsideCalls = new Map<string, OutsideCallState>();
+
+export const markCallObjected = (conversationId: string) => {
+  const call = outsideCalls.get(conversationId);
+  if (call) {
+    call.objected = true;
+  }
+};
+
+export const isCallObjected = (conversationId: string) =>
+  outsideCalls.get(conversationId)?.objected === true;
+
+export const outsideCallState = (conversationId: string) =>
+  outsideCalls.get(conversationId) ?? null;
+
 const CallAnchor = defineAnchorTask("crumble.call-anchor");
 
 export const outsideCallOf = async (
@@ -89,15 +109,29 @@ export function callConversations(): ConversationKind {
   };
 }
 
-export const openCallConversation = (
+export const openCallConversation = async (
   runtime: Pick<AgentRuntime, "openAnchored">,
   agent: Agent,
   request: { id: string } & OutsideCall,
-) =>
-  runtime.openAnchored(agent, CallAnchor, async (tx, id) => {
-    const doc = await tx.doc(CallConversation, id);
-    doc.requestId = request.id;
-    doc.callee = request.callee;
-    doc.goal = request.goal;
-    doc.opening = request.opening;
+) => {
+  const conversationId = await runtime.openAnchored(
+    agent,
+    CallAnchor,
+    async (tx, id) => {
+      const doc = await tx.doc(CallConversation, id);
+      doc.requestId = request.id;
+      doc.callee = request.callee;
+      doc.goal = request.goal;
+      doc.opening = request.opening;
+    },
+  );
+  outsideCalls.set(conversationId, {
+    requestId: request.id,
+    callee: request.callee,
+    goal: request.goal,
+    opening: request.opening,
+    objected: false,
   });
+
+  return conversationId;
+};

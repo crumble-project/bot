@@ -1,4 +1,3 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { and, desc, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
@@ -8,14 +7,13 @@ import { BotNotices, loggedNotices } from "../bot-ports/bot-notices";
 import { BotRuntime } from "../bots/runtime";
 import type { CallRequest } from "../contract/voice-gateway";
 import { pi } from "../shared/app-errors";
-import { localConversationId } from "../shared/entry-ids";
 import { Conflict, InvalidInput, NotFound } from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import { ProductDatabase } from "../shared/product-database";
 import { callRequestRequest } from "../shared/request-ids";
 import { nowIso } from "../shared/time";
 import type { PageOptions } from "../transcript/transcript";
-import { openCallConversation, outsideCallOf } from "./call-conversation";
+import { isCallObjected, openCallConversation } from "./call-conversation";
 import { outsideNumber } from "./outside-numbers";
 import { callRequests } from "./schema";
 import { VoiceGateway } from "./voice-gateway";
@@ -34,6 +32,11 @@ const requestOf = (row: typeof callRequests.$inferSelect): CallRequest => ({
 });
 
 const NO_TRANSCRIPT = { messages: [], hasMore: false, oldestEntryId: null };
+
+const objected = (request: CallRequest) =>
+  Effect.succeed(
+    request.conversationId ? isCallObjected(request.conversationId) : false,
+  );
 
 export class CallRequests extends Context.Service<
   CallRequests,
@@ -324,25 +327,6 @@ export class CallRequests extends Context.Service<
         );
 
         return declined;
-      });
-
-      const objected = Effect.fnUntraced(function* (request: CallRequest) {
-        const { conversationId } = request;
-        const agent = yield* agents.get(request.agentId);
-
-        if (!conversationId || !agent) {
-          return false;
-        }
-
-        const call = yield* Effect.promise(async () =>
-          outsideCallOf(
-            await runtime.documents(agent),
-            localConversationId(agent.id, conversationId),
-            BACKGROUND_CONTEXT,
-          ),
-        );
-
-        return call?.objected === true;
       });
 
       const transcript = Effect.fn("CallRequests.transcript")(function* (

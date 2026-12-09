@@ -465,10 +465,6 @@ export class AgentRuntime {
     );
   }
 
-  async documents(agent: Agent) {
-    return (await this.open(agent)).harness;
-  }
-
   async usage(agent: Agent) {
     return (await this.open(agent)).harness.usage(BACKGROUND_CONTEXT);
   }
