@@ -853,7 +853,7 @@ export class AxonAgentRuntime {
 
   private readonly toolHooks: ToolHooks = {
     endTurn: (conversationId, operationId) => {
-      this.turnEnds.mark(operationId);
+      this.turnEnds.mark(conversationId, operationId);
       void this.sessions
         .get(conversationId)
         ?.session.abort(operationId)
@@ -865,12 +865,13 @@ export class AxonAgentRuntime {
 
   private settlement(
     seq: number,
+    conversationId: string,
     localId: ConversationId,
     requestId: string | undefined,
     finished: RpcOperationFinishedNotification,
   ): SettledSubmissionRecord {
     const endedByTool =
-      this.turnEnds.consume(finished.operation_id) &&
+      this.turnEnds.consume(conversationId, finished.operation_id) &&
       finished.outcome === "aborted";
     return settlementFromOperation(
       seq,
@@ -1786,7 +1787,9 @@ export class AxonAgentRuntime {
 
       const promise = entry.session
         .waitForOperationFinished(operationId)
-        .then((finished) => this.settlement(seq, localId, requestId, finished))
+        .then((finished) =>
+          this.settlement(seq, conversationId, localId, requestId, finished),
+        )
         .finally(() => {
           unsubscribe();
         });
@@ -1842,7 +1845,9 @@ export class AxonAgentRuntime {
 
     const promise = entry.session
       .waitForOperationFinished(result.operation_id)
-      .then((finished) => this.settlement(seq, localId, requestId, finished))
+      .then((finished) =>
+        this.settlement(seq, conversationId, localId, requestId, finished),
+      )
       .finally(() => {
         unsubscribe();
       });
@@ -1991,7 +1996,9 @@ export class AxonAgentRuntime {
       });
       const promise = entry.session
         .waitForOperationFinished(operationId)
-        .then((finished) => this.settlement(seq, localId, requestId, finished))
+        .then((finished) =>
+          this.settlement(seq, conversationId, localId, requestId, finished),
+        )
         .finally(unsubscribe);
       return { ...tracked, promise };
     }

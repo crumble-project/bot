@@ -1,11 +1,15 @@
 export class TurnEnds {
   private readonly ended = new Set<string>();
 
-  mark(operationId: string): void {
-    this.ended.add(operationId);
+  private static key(conversationId: string, operationId: string): string {
+    return JSON.stringify([conversationId, operationId]);
   }
 
-  consume(operationId: string): boolean {
-    return this.ended.delete(operationId);
+  mark(conversationId: string, operationId: string): void {
+    this.ended.add(TurnEnds.key(conversationId, operationId));
+  }
+
+  consume(conversationId: string, operationId: string): boolean {
+    return this.ended.delete(TurnEnds.key(conversationId, operationId));
   }
 }
