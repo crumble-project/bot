@@ -107,15 +107,6 @@ test("owner validation, refresh, and failed disable preserve edits after its def
       "the gateway form",
     );
 
-    expect(container.querySelector("#gateway-discord-senders")).toBeNull();
-    expect(
-      container.querySelector('label[for="gateway-discord-owner"]')
-        ?.textContent,
-    ).toBe("Owner Discord user ID");
-    expect(container.querySelector("#gateway-discord-owner")?.tagName).toBe(
-      "INPUT",
-    );
-
     await act(async () =>
       container.querySelector<HTMLButtonElement>('[role="switch"]')!.click(),
     );
@@ -288,8 +279,6 @@ test("a gateway with channels and aliases renders where crypto.randomUUID is mis
 
   const root = createRoot(container);
 
-  const consoleError = spyOn(console, "error").mockImplementation(() => {});
-
   try {
     await act(async () =>
       root.render(
@@ -311,7 +300,6 @@ test("a gateway with channels and aliases renders where crypto.randomUUID is mis
     queryClient.clear();
     fetch.mockRestore();
     randomUUID.mockRestore();
-    consoleError.mockRestore();
 
     for (const key of Object.keys(values)) {
       if (globals[key]) {

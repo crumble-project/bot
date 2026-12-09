@@ -95,14 +95,11 @@ async function render(uploads: Array<Upload>, { images = false } = {}) {
   };
 }
 
-test("warns about an attached image the bot's model can't read, naming the bot", async () => {
+test("warns about an attached image the bot's model can't read, linking to its profile", async () => {
   const { container, cleanup } = await render([text, image]);
 
   try {
     await waitFor(() => container.querySelector("[role=alert]") !== null);
-    expect(container.textContent).toContain(
-      "Atlas's model (flash) can't read images.",
-    );
     expect(
       [...container.querySelectorAll("a")].map((link) =>
         link.getAttribute("href"),

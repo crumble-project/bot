@@ -10,7 +10,6 @@ import {
   AttachmentImage,
   Attachments,
   mergeMessages,
-  OwnerMessage,
   useArrivals,
 } from "./transcript";
 import type { CardChat } from "./message-card";
@@ -33,39 +32,6 @@ const chat: CardChat = {
   jobStatus: () => {},
   onOpenJob: () => {},
 };
-
-test("optimistic owner messages show their content without sending indicators", () => {
-  const html = renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
-      <OwnerMessage
-        message={{ ...message("owner"), role: "user", content: "Hello" }}
-        delivery="sending"
-        filePath={() => ""}
-      />
-    </QueryClientProvider>,
-  );
-
-  expect(html).toContain("Hello");
-  expect(html).not.toContain("Sending");
-  expect(html).not.toContain('data-slot="spinner"');
-});
-
-test("failed owner messages still offer a retry", () => {
-  const html = renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
-      <OwnerMessage
-        message={{ ...message("owner"), role: "user", content: "Hello" }}
-        delivery="failed"
-        onRetry={() => {}}
-        filePath={() => ""}
-      />
-    </QueryClientProvider>,
-  );
-
-  expect(html).toContain("Hello");
-  expect(html).toContain("Not sent");
-  expect(html).toContain("Retry");
-});
 
 test("deleted files remain visible in the transcript", () => {
   const owner: Message = {

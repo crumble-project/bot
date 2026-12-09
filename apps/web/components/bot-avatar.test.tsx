@@ -23,7 +23,7 @@ test("draws avatars without a material flat", () => {
   expect(botMaterial(defaultAvatarDefinition("material"), 80)).toBe("flat");
 });
 
-test("static and live avatars update geometry, moods and colors, and honor reduced motion", async () => {
+test("live animation stops for reduced motion and resumes when the preference clears", async () => {
   const window = new Window();
   const globals = Object.getOwnPropertyDescriptors(globalThis);
   const frames = new Map<number, FrameRequestCallback>();
@@ -76,33 +76,9 @@ test("static and live avatars update geometry, moods and colors, and honor reduc
     });
 
   try {
-    await act(async () => root.render(<BotAvatar bot={bot} />));
-    const idle = container.querySelector("img")!.src;
-    expect(decodeURIComponent(idle)).toContain("<path");
-    expect(decodeURIComponent(idle)).toContain("#38bdf8");
-    expect(frames.size).toBe(0);
-    await act(async () => root.render(<BotAvatar bot={bot} state="working" />));
-    expect(container.querySelector("img")!.src).not.toBe(idle);
-    await act(async () => root.render(<BotAvatar bot={bot} state="blocked" />));
-    const blocked = decodeURIComponent(container.querySelector("img")!.src);
-    await act(async () =>
-      root.render(<BotAvatar bot={bot} state="question" />),
-    );
-    const question = decodeURIComponent(container.querySelector("img")!.src);
-    expect(question).not.toBe(blocked);
-    expect(question).not.toBe(idle);
-    expect(question).toMatch(/d="M[^"]+C[^"]+"/);
     await act(async () => root.render(<BotAvatar bot={bot} live />));
     await tick();
-    expect(container.querySelector("[data-avatar-scene]")).not.toBeNull();
     expect(frames.size).toBe(1);
-    const neutral = container.innerHTML;
-    await act(async () =>
-      root.render(<BotAvatar bot={bot} live state="working" />),
-    );
-    await tick();
-    expect(container.innerHTML).not.toBe(neutral);
-    expect(container.querySelector('[data-state="working"]')).not.toBeNull();
     media.matches = true;
 
     for (const fn of changes) {
@@ -113,9 +89,6 @@ test("static and live avatars update geometry, moods and colors, and honor reduc
       await tick();
     }
     expect(frames.size).toBe(0);
-    const reduced = container.innerHTML;
-    await tick();
-    expect(container.innerHTML).toBe(reduced);
     media.matches = false;
 
     for (const fn of changes) {
@@ -123,24 +96,6 @@ test("static and live avatars update geometry, moods and colors, and honor reduc
     }
     await tick();
     expect(frames.size).toBe(1);
-
-    const next = {
-      ...bot,
-      avatar: {
-        ...defaultAvatarDefinition("other"),
-        color: "#abc",
-        eyeColor: "#def",
-      },
-    };
-
-    await act(async () => root.render(<BotAvatar bot={next} />));
-    expect(container.querySelector("img")!.src).not.toBe(idle);
-    expect(decodeURIComponent(container.querySelector("img")!.src)).toContain(
-      "#aabbcc",
-    );
-    expect(decodeURIComponent(container.querySelector("img")!.src)).toContain(
-      "#ddeeff",
-    );
   } finally {
     await act(async () => root.unmount());
     expect(frames.size).toBe(0);

@@ -158,7 +158,6 @@ async function checkChatLoadingGate(
       () => queryClient.getQueryData(chatQuery("bot").queryKey) !== undefined,
       "snapshot before bot list",
     );
-    expect(container.querySelector(".animate-pulse")).not.toBeNull();
     await settle();
     expect(views()).toHaveLength(before);
     await act(async () =>

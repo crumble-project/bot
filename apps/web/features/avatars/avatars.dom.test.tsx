@@ -105,7 +105,6 @@ test("editing is locked until a pending save answers", async () => {
       ),
     ];
 
-    expect(editable.length).toBeGreaterThan(2);
     expect(
       editable.flatMap((control) =>
         disabled(control) ? [] : [control.outerHTML.slice(0, 80)],

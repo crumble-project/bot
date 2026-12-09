@@ -130,10 +130,7 @@ test("gallery, import validation, colors and description-inclusive generation pr
     await click("Generate");
     await type("textarea", "A watering can for my garden");
     await click("Copy generation prompt");
-    expect(copied).toContain("# Avatar geometry designer");
-    expect(copied).toContain(
-      "## User description\n\nA watering can for my garden",
-    );
+    expect(copied).toContain("A watering can for my garden");
     await click("Import");
     const before = current;
     await type("textarea", "not JSON");

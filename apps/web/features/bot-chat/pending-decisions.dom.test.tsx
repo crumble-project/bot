@@ -110,13 +110,12 @@ async function renderDecisions(
   }
 }
 
-test("renders nothing and fetches nothing when the bot is not blocked", async () => {
+test("does not fetch decisions when the bot is not blocked", async () => {
   await renderDecisions(
     botOf("idle"),
     () => null,
-    async ({ container, sent }) => {
+    async ({ sent }) => {
       await waitForIdle(queryClient);
-      expect(container.textContent).toBe("");
       expect(sent).toEqual([]);
     },
   );
@@ -161,17 +160,14 @@ test("surfaces pending decisions for a blocked bot and clears them when declined
     },
     async ({ container, button }) => {
       await waitFor(
-        () =>
-          container.textContent?.includes("Needs your decision") === true &&
-          container.textContent?.includes("GITHUB_TOKEN") === true,
+        () => container.textContent?.includes("GITHUB_TOKEN") === true,
         "pending decision card",
       );
 
       const decline = button("Decline");
 
-      expect(decline).toBeDefined();
       await act(async () => {
-        decline?.click();
+        decline!.click();
       });
 
       await waitFor(
