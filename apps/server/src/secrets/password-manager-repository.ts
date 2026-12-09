@@ -25,7 +25,7 @@ export class PasswordManagerRepository extends Context.Service<
 
     readonly delete: (id: PasswordManagerId) => Effect.Effect<boolean>;
   }
->()("crumble/password-managers/PasswordManagerRepository") {
+>()("crumble/secrets/PasswordManagerRepository") {
   static readonly layer = Layer.effect(
     PasswordManagerRepository,
     Effect.gen(function* () {

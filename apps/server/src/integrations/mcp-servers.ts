@@ -10,7 +10,7 @@ import type { SecretInput } from "../contract/secrets";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotDeletion } from "../bot-ports/bot-deletion";
 import { Secrets } from "../secrets/secrets";
-import type { ServerSecrets } from "../secrets/server-secrets";
+import type { SecretRepository } from "../secrets/secret-repository";
 import { pi } from "../shared/app-errors";
 import { InvalidInput, NotFound } from "../shared/errors";
 import type { AppError } from "../shared/errors";
@@ -90,7 +90,7 @@ export class McpServers extends Context.Service<
       const storage = secretStorage(
         runnerOf(
           yield* Effect.context<
-            ServerSecrets | Secrets | McpServerRepository
+            SecretRepository | Secrets | McpServerRepository
           >(),
         ),
       );

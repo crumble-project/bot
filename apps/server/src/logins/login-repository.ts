@@ -1,14 +1,12 @@
 import type { z } from "zod";
 import type { loginResponse } from "../contract/api-responses";
-import { and, asc, eq } from "drizzle-orm";
+import { asc } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { parseHosts } from "../bot-secrets/schema";
-import { botSecretKey, botSecretsPrefix } from "../secrets/secret-key";
-import { required } from "../shared/required";
+import { hostBoundSecretCrud } from "../bot-secrets/host-bound-secret-repository";
 import { lastUseError } from "../bot-secrets/bot-secret-uses";
+import { botSecretKey, botSecretsPrefix } from "../secrets/secret-key";
 import type { LoginField } from "../contract/secrets";
 import { ProductDatabase } from "../shared/product-database";
-import { nowIso } from "../shared/time";
 import { logins } from "./schema";
 
 export type Login = z.infer<typeof loginResponse>;
@@ -23,22 +21,6 @@ export const loginFieldsPrefix = (agentId: string, name: string) =>
   botSecretsPrefix(agentId, "login", name);
 
 export type LoginRecord = Omit<Login, "fields">;
-
-const metadata = {
-  name: logins.name,
-  hosts: logins.hosts,
-  createdAt: logins.createdAt,
-  updatedAt: logins.updatedAt,
-  lastUsedAt: logins.lastUsedAt,
-  lastError: lastUseError("login", logins),
-};
-
-const loginOf = (
-  row: Omit<LoginRecord, "hosts"> & { hosts: string },
-): LoginRecord => ({ ...row, hosts: parseHosts(row.hosts) });
-
-const login = (agentId: string, name: string) =>
-  and(eq(logins.agentId, agentId), eq(logins.name, name));
 
 export class LoginRepository extends Context.Service<
   LoginRepository,
@@ -66,78 +48,44 @@ export class LoginRepository extends Context.Service<
     Effect.gen(function* () {
       const db = yield* ProductDatabase;
 
-      const list = Effect.fn("LoginRepository.list")(function* (
-        agentId: string,
-      ) {
-        const rows = yield* db
-          .select(metadata)
-          .from(logins)
-          .where(eq(logins.agentId, agentId))
-          .orderBy(asc(logins.name));
-
-        return rows.map(loginOf);
-      }, Effect.orDie);
-
-      const get = Effect.fn("LoginRepository.get")(function* (
-        agentId: string,
-        name: string,
-      ) {
-        const [row] = yield* db
-          .select(metadata)
-          .from(logins)
-          .where(login(agentId, name));
-
-        return row && loginOf(row);
-      }, Effect.orDie);
-
-      const save = Effect.fn("LoginRepository.save")(function* (
-        agentId: string,
-        name: string,
-        list: ReadonlyArray<string>,
-      ) {
-        const at = yield* nowIso;
-        const hosts = JSON.stringify(list);
-
-        yield* db
-          .insert(logins)
-          .values({ agentId, name, hosts, createdAt: at, updatedAt: at })
-          .onConflictDoUpdate({
-            target: [logins.agentId, logins.name],
-            set: { hosts, updatedAt: at },
-          });
-
-        return required(yield* get(agentId, name), "The login was not stored");
-      }, Effect.orDie);
-
-      const remove = Effect.fn("LoginRepository.delete")(function* (
-        agentId: string,
-        name: string,
-      ) {
-        const deleted = yield* db
-          .delete(logins)
-          .where(login(agentId, name))
-          .returning({ name: logins.name });
-
-        return deleted.length > 0;
-      }, Effect.orDie);
-
-      const touch = Effect.fn("LoginRepository.touch")(function* (
-        agentId: string,
-        name: string,
-        at: string,
-      ) {
-        yield* db
-          .update(logins)
-          .set({ lastUsedAt: at })
-          .where(login(agentId, name));
-      }, Effect.orDie);
+      const crud = hostBoundSecretCrud({
+        db,
+        service: "LoginRepository",
+        table: logins,
+        selectRows: (where) =>
+          db
+            .select({
+              name: logins.name,
+              hosts: logins.hosts,
+              createdAt: logins.createdAt,
+              updatedAt: logins.updatedAt,
+              lastUsedAt: logins.lastUsedAt,
+              lastError: lastUseError("login", logins),
+            })
+            .from(logins)
+            .where(where)
+            .orderBy(asc(logins.name))
+            .pipe(Effect.orDie),
+        mapRow: (row): LoginRecord => row,
+        notStoredMessage: "The login was not stored",
+      });
 
       return LoginRepository.of({
-        list,
-        get,
-        save,
-        delete: remove,
-        touch,
+        list: crud.list,
+        get: crud.get,
+        save: (agentId, name, hosts) =>
+          crud.upsert(agentId, name, hosts, ({ agentId, name, hosts, at }) =>
+            db
+              .insert(logins)
+              .values({ agentId, name, hosts, createdAt: at, updatedAt: at })
+              .onConflictDoUpdate({
+                target: [logins.agentId, logins.name],
+                set: { hosts, updatedAt: at },
+              })
+              .pipe(Effect.asVoid, Effect.orDie),
+          ),
+        delete: crud.delete,
+        touch: crud.touch,
       });
     }),
   );

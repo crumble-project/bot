@@ -13,7 +13,7 @@ import type {
   JobFinished,
 } from "../jobs/jobs";
 import type { WebSearchProvider } from "../web-search/provider";
-import type { PasswordManagerVendor } from "../password-managers/password-manager";
+import type { PasswordManagerVendor } from "../secrets/password-manager";
 import type { WorkspaceBackendOptions } from "../workspaces/machine-workspaces";
 import type { ClosableWorkspaces } from "../workspaces/workspace";
 

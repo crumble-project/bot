@@ -3,22 +3,6 @@ import type { z } from "zod";
 import { secretKey } from "./secret-key";
 import { SecretRepository } from "./secret-repository";
 
-export class ServerSecrets extends Context.Service<
-  ServerSecrets,
-  {
-    readonly get: (key: string) => Effect.Effect<string | undefined>;
-    readonly set: (key: string, value: string) => Effect.Effect<void>;
-    readonly delete: (key: string) => Effect.Effect<boolean>;
-  }
->()("crumble/secrets/ServerSecrets") {
-  static readonly layer = Layer.effect(
-    ServerSecrets,
-    Effect.map(SecretRepository, ({ get, set, delete: remove }) =>
-      ServerSecrets.of({ get, set, delete: remove }),
-    ),
-  );
-}
-
 export class PendingStates extends Context.Service<
   PendingStates,
   {

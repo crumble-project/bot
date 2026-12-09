@@ -25,7 +25,7 @@ import type { MCPServer } from "./mcp-server-repository";
 import { Context, Duration, Effect, Layer } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { Secrets, secretText } from "../secrets/secrets";
-import type { ServerSecrets } from "../secrets/server-secrets";
+import type { SecretRepository } from "../secrets/secret-repository";
 import { mcpToolPrefix } from "../contract/tools";
 import { runnerOf } from "../shared/runner";
 import { McpServerRepository } from "./mcp-server-repository";
@@ -185,7 +185,7 @@ export class McpIntegrations extends Context.Service<
         const storage = secretStorage(
           runnerOf(
             yield* Effect.context<
-              ServerSecrets | Secrets | McpServerRepository
+              SecretRepository | Secrets | McpServerRepository
             >(),
           ),
         );

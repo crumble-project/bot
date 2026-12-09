@@ -54,34 +54,30 @@ export class SecretRepository extends Context.Service<
       const db = yield* ProductDatabase;
       const box = yield* SecretBox;
 
+      const upsert = (key: string, row: SecretSourceRow) =>
+        db
+          .insert(secrets)
+          .values({ key, ...row })
+          .onConflictDoUpdate({ target: secrets.key, set: row });
+
       const set = Effect.fn("SecretRepository.set")(function* (
         key: string,
         value: string,
       ) {
-        const row = {
+        yield* upsert(key, {
           value: box.encrypt(value),
           passwordManager: null,
           reference: null,
-        };
-
-        yield* db
-          .insert(secrets)
-          .values({ key, ...row })
-          .onConflictDoUpdate({ target: secrets.key, set: row });
+        });
       }, Effect.orDie);
 
       const setReference = Effect.fn("SecretRepository.setReference")(
         function* (key: string, source: SecretReference) {
-          const row = {
+          yield* upsert(key, {
             value: null,
             passwordManager: source.passwordManager,
             reference: source.reference,
-          };
-
-          yield* db
-            .insert(secrets)
-            .values({ key, ...row })
-            .onConflictDoUpdate({ target: secrets.key, set: row });
+          });
         },
         Effect.orDie,
       );

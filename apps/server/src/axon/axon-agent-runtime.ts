@@ -51,7 +51,6 @@ import {
   formatEntryId,
   formatMessageId,
   localConversationId,
-  parseEntryId,
   parseEntryRef,
   submissionIdOf,
 } from "../shared/entry-ids";
@@ -62,9 +61,7 @@ import { SkillReads, skillTool } from "../skills/skill-library";
 import { skillManageTool } from "../skills/skill-manage";
 import {
   BOT_MESSAGE_ENTRY,
-  MESSAGE_ENTRY,
   botMessage,
-  contentText,
   messageOrigin,
 } from "../transcript/entries";
 import type { InputOrigin } from "../transcript/origins";
@@ -100,8 +97,6 @@ import type {
   RpcOperationFinishedNotification,
   RpcToolDeclaration,
 } from "./rpc-client";
-import { listConversations, readEntries } from "./sqlite-archive";
-import type { ArchivedEntry } from "./sqlite-archive";
 import { prepareConversationStorage } from "./storage";
 
 type HistoryOptions = PageOptions & {
@@ -165,7 +160,6 @@ type TrackedSubmission = {
 };
 
 const SESSION_ID_FILE = "session-id";
-const DEFAULT_HISTORY_LIMIT = 50;
 
 const jsonRecordSchema = z.record(z.string(), z.json());
 const unknownRecordSchema = z.record(z.string(), z.unknown());
@@ -194,13 +188,6 @@ const messageMetadataSchema = z
   })
   .passthrough();
 
-const messageEntryDataSchema = z
-  .object({
-    text: z.string(),
-    requestId: z.string().optional(),
-  })
-  .passthrough();
-
 const toolOutputBlockSchema = z.union([
   z.object({ type: z.literal("text"), text: z.string() }),
   z.object({
@@ -215,24 +202,11 @@ const toolOutputResultSchema = z.object({
   isError: z.boolean().optional(),
 });
 
-const archivedContentBlockSchema = z.object({
-  type: z.string(),
-  text: z.string().optional(),
+const jobToolArgsSchema = z.object({
+  action: z.enum(["start", "send", "stop", "status"]),
+  name: z.string().optional(),
+  message: z.string().optional(),
 });
-
-const archivedModelMessageSchema = z
-  .object({
-    role: z.string().optional(),
-    content: z
-      .union([z.string(), z.array(archivedContentBlockSchema)])
-      .optional(),
-    stopReason: z.string().optional(),
-    timestamp: z.number().optional(),
-    toolCallId: z.string().optional(),
-    toolName: z.string().optional(),
-    isError: z.boolean().optional(),
-  })
-  .passthrough();
 
 type MappedRpcBlocks = {
   text: string;
@@ -502,117 +476,6 @@ function mapRpcHistoryEntry(entry: RpcHistoryEntry): TranscriptMessage | null {
   return null;
 }
 
-function extractArchivedText(
-  content:
-    | string
-    | Array<z.infer<typeof archivedContentBlockSchema>>
-    | undefined,
-): string {
-  if (typeof content === "string") {
-    return content;
-  }
-  if (!Array.isArray(content)) {
-    return contentText(undefined);
-  }
-  return content
-    .flatMap((block) =>
-      block.type === "text" && typeof block.text === "string"
-        ? [block.text]
-        : [],
-    )
-    .join("\n");
-}
-
-function mapArchivedEntry(
-  agentId: string,
-  entry: ArchivedEntry,
-): Array<TranscriptMessage> {
-  const entryId = formatEntryId(agentId, entry.id);
-
-  if (entry.kind === BOT_MESSAGE_ENTRY) {
-    const parsed = botMessage.safeParse(entry.data);
-    if (!parsed.success) {
-      return [];
-    }
-    return [
-      {
-        id: formatMessageId(entryId, 0),
-        entryId,
-        role: "assistant",
-        kind: BOT_MESSAGE_ENTRY,
-        content: parsed.data.content,
-        communication: parsed.data.communication,
-        ...(parsed.data.timestamp !== undefined && {
-          timestamp: parsed.data.timestamp,
-        }),
-      },
-    ];
-  }
-
-  if (Array.isArray(entry.model) && entry.model.length > 0) {
-    const messages: Array<TranscriptMessage> = [];
-    for (const [index, raw] of entry.model.entries()) {
-      const parsed = archivedModelMessageSchema.safeParse(raw);
-      if (!parsed.success || !parsed.data.role) {
-        continue;
-      }
-      const dataParsed = messageMetadataSchema.safeParse(entry.data);
-      const text = extractArchivedText(parsed.data.content);
-      const message: TranscriptMessage = {
-        id: formatMessageId(entryId, index),
-        entryId,
-        role: parsed.data.role,
-        content: text,
-        ...(parsed.data.stopReason !== undefined && {
-          stopReason: parsed.data.stopReason,
-        }),
-        ...(parsed.data.timestamp !== undefined && {
-          timestamp: parsed.data.timestamp,
-        }),
-        ...(parsed.data.toolCallId !== undefined && {
-          toolCallId: parsed.data.toolCallId,
-        }),
-        ...(parsed.data.toolName !== undefined && {
-          toolName: parsed.data.toolName,
-        }),
-        ...(parsed.data.isError !== undefined && {
-          isError: parsed.data.isError,
-        }),
-      };
-
-      if (dataParsed.success) {
-        if (dataParsed.data.requestId !== undefined) {
-          message.requestId = dataParsed.data.requestId;
-        }
-        if (dataParsed.data.files !== undefined) {
-          message.files = dataParsed.data.files;
-        }
-      }
-      messages.push(message);
-    }
-    return messages;
-  }
-
-  if (entry.kind === MESSAGE_ENTRY) {
-    const parsed = messageEntryDataSchema.safeParse(entry.data);
-    if (parsed.success) {
-      return [
-        {
-          id: formatMessageId(entryId, 0),
-          entryId,
-          role: "user",
-          content: parsed.data.text,
-          ...(parsed.data.requestId !== undefined && {
-            requestId: parsed.data.requestId,
-          }),
-        },
-      ];
-    }
-  }
-
-  return [];
-}
-
 function hideIncompleteAssistant(
   messages: Array<TranscriptMessage>,
 ): Array<TranscriptMessage> {
@@ -752,23 +615,6 @@ export class AxonAgentRuntime implements AgentRuntimeService {
     const resolved = path.resolve(this.axonRootDir, conversationId);
     if (path.dirname(resolved) !== this.axonRootDir) {
       throw new InvalidInput({ message: "Invalid Conversation" });
-    }
-    return resolved;
-  }
-
-  private legacySqlitePathFor(agentId: string): string | undefined {
-    if (
-      !agentId ||
-      agentId.includes("/") ||
-      agentId.includes("\\") ||
-      agentId.includes("..") ||
-      agentId.includes("\0")
-    ) {
-      return undefined;
-    }
-    const resolved = path.resolve(this.dataDir, `${agentId}.sqlite`);
-    if (path.dirname(resolved) !== this.dataDir) {
-      return undefined;
     }
     return resolved;
   }
@@ -942,6 +788,81 @@ export class AxonAgentRuntime implements AgentRuntimeService {
 
     const seen = new Set<string>();
     const adapted: Array<AxonClientTool> = [];
+
+    for (const kind of ["coding", "desktop"] as const) {
+      if (!agent.tools.includes(BOT_TOOL[kind])) {
+        continue;
+      }
+      const facts = JOB_KINDS[kind];
+      seen.add(facts.toolName);
+      adapted.push({
+        name: facts.toolName,
+        description: `Manage background ${facts.label}s (start, send, stop, status).`,
+        parameters: {
+          type: "object",
+          properties: {
+            action: {
+              type: "string",
+              enum: ["start", "send", "stop", "status"],
+            },
+            name: { type: "string", minLength: 1, maxLength: 64 },
+            message: { type: "string", minLength: 1 },
+            followUp: { type: "boolean" },
+          },
+          required: ["action"],
+          additionalProperties: false,
+        },
+        read_only: false,
+        execute: async (args, context) => {
+          const parsed = jobToolArgsSchema.safeParse(args);
+          if (!parsed.success) {
+            return {
+              content: [{ type: "text", text: parsed.error.message }],
+              is_error: true,
+            };
+          }
+          try {
+            const submissionId = this.submissionIdFor(
+              conversationId,
+              context.call.operation_id,
+            );
+            const text = await this.jobManager.executeTool(
+              agent,
+              kind,
+              {
+                action: parsed.data.action,
+                ...(parsed.data.name !== undefined && {
+                  name: parsed.data.name,
+                }),
+                ...(parsed.data.message !== undefined && {
+                  message: parsed.data.message,
+                }),
+              },
+              submissionId,
+              this.jobRunner(),
+            );
+            return { content: [{ type: "text", text }] };
+          } catch (error: unknown) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text:
+                    typeof error === "object" &&
+                    error !== null &&
+                    "message" in error &&
+                    typeof error.message === "string"
+                      ? error.message
+                      : String(error),
+                },
+              ],
+              is_error: true,
+            };
+          }
+        },
+      });
+    }
+
     for (const tool of tools) {
       if (seen.has(tool.name)) {
         continue;
@@ -1064,7 +985,6 @@ export class AxonAgentRuntime implements AgentRuntimeService {
         mcpServers: mcp.servers,
         trustedMcpUrls: mcp.trustedUrls,
         abortTracker: this.abortTracker,
-        agentsDir: this.dataDir,
         shutdownTimeoutMs: this.options.shutdownTimeoutMs,
         helloTimeoutMs: this.options.helloTimeoutMs,
       });
@@ -1164,78 +1084,6 @@ export class AxonAgentRuntime implements AgentRuntimeService {
           }
         : message,
     );
-  }
-
-  private readLegacyTranscript(
-    agentId: string,
-    conversationId: string,
-    options: HistoryOptions = {},
-  ): TranscriptPage {
-    const dbPath = this.legacySqlitePathFor(agentId);
-    if (!dbPath || !existsSync(dbPath)) {
-      return { messages: [], hasMore: false, oldestEntryId: null };
-    }
-
-    const conversations = listConversations(dbPath);
-    if (conversations.length === 0) {
-      return { messages: [], hasMore: false, oldestEntryId: null };
-    }
-
-    const parsedId = parseEntryId(conversationId, agentId);
-    let targetId: number | undefined;
-    if (
-      typeof parsedId === "number" &&
-      conversations.some((conv) => conv.id === parsedId)
-    ) {
-      targetId = parsedId;
-    } else {
-      const root =
-        conversations.find(
-          (conv) =>
-            conv.ownerConversationId === null &&
-            conv.ownerTaskId === null &&
-            conv.parentConversationId === null,
-        ) ?? conversations[0];
-      targetId = root?.id;
-    }
-
-    if (targetId === undefined) {
-      return { messages: [], hasMore: false, oldestEntryId: null };
-    }
-
-    let beforeEntryId: number | undefined;
-    if (options.before) {
-      const parsedBefore = parseEntryId(options.before, agentId);
-      if (typeof parsedBefore === "number") {
-        beforeEntryId = parsedBefore;
-      }
-    }
-
-    const limit = options.limit ?? DEFAULT_HISTORY_LIMIT;
-    const page = readEntries(dbPath, targetId, {
-      order: "descending",
-      limit,
-      beforeEntryId,
-    });
-
-    const chronological = [...page.entries].reverse();
-    let messages = chronological.flatMap((entry) =>
-      mapArchivedEntry(agentId, entry),
-    );
-    if (!options.includeActiveAssistant) {
-      messages = hideIncompleteAssistant(messages);
-    }
-
-    const oldestEntryId =
-      chronological.length > 0 && chronological[0]
-        ? formatEntryId(agentId, chronological[0].id)
-        : null;
-
-    return {
-      messages,
-      hasMore: page.hasMore,
-      oldestEntryId,
-    };
   }
 
   activeSessionCount(): number {
@@ -1673,11 +1521,26 @@ export class AxonAgentRuntime implements AgentRuntimeService {
       }
     }
 
-    const legacy = this.readLegacyTranscript(agent.id, conversationId, options);
     return {
-      ...legacy,
-      messages: await this.currentFiles(agent.id, legacy.messages),
+      messages: [],
+      hasMore: false,
+      oldestEntryId: null,
     };
+  }
+
+  private submissionIdFor(
+    conversationId: string,
+    operationId: string,
+  ): string | undefined {
+    for (const [submissionId, tracked] of this.submissions) {
+      if (
+        tracked.conversationId === conversationId &&
+        tracked.operationId === operationId
+      ) {
+        return submissionId;
+      }
+    }
+    return undefined;
   }
 
   private jobRunner(): AxonJobRunner {

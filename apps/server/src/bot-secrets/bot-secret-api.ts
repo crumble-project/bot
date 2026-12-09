@@ -3,8 +3,6 @@ import type { BotLookup } from "../bot-ports/bot-lookup";
 
 type SecretCall = { req: { param(name: "id" | "name"): string } };
 
-type EmptyAnswer<R> = { body(data: null, status: 204): R };
-
 export const secretRoutes = (service: BotLookup) => {
   const secret = <C extends SecretCall, S, T>(
     act: (
@@ -15,9 +13,7 @@ export const secretRoutes = (service: BotLookup) => {
   ) =>
     function* (c: C): Generator<Effect.Effect<unknown, unknown, S>, T, never> {
       const id = c.req.param("id");
-
       service.agent(id);
-
       return yield* act(id, c.req.param("name"), c);
     };
 
@@ -27,10 +23,9 @@ export const secretRoutes = (service: BotLookup) => {
     secret(function* <Res>(
       id: string,
       name: string,
-      c: EmptyAnswer<Res> & SecretCall,
+      c: SecretCall & { body(data: null, status: 204): Res },
     ) {
       yield* act(id, name);
-
       return c.body(null, 204);
     });
 

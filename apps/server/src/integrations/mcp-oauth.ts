@@ -16,7 +16,7 @@ import { z } from "zod";
 import { MCP_OAUTH_WEB_PATH } from "../contract/mcp-oauth";
 import { secretKey } from "../secrets/secret-key";
 import { Secrets, secretText } from "../secrets/secrets";
-import { ServerSecrets } from "../secrets/server-secrets";
+import { SecretRepository } from "../secrets/secret-repository";
 import type { Runner } from "../shared/runner";
 import { InvalidInput, isAppError, errorText } from "../shared/errors";
 
@@ -148,7 +148,7 @@ export type SecretStorage = {
 };
 
 export const secretStorage = (
-  run: Runner<ServerSecrets | Secrets | McpServerRepository>,
+  run: Runner<SecretRepository | Secrets | McpServerRepository>,
 ): SecretStorage => ({
   currentServer: (serverId) =>
     run.runSync(
@@ -166,14 +166,16 @@ export const secretStorage = (
       ),
     ),
   get: (key) =>
-    run.runSync(Effect.flatMap(ServerSecrets, (secrets) => secrets.get(key))),
+    run.runSync(
+      Effect.flatMap(SecretRepository, (secrets) => secrets.get(key)),
+    ),
   set: (key, value) =>
     run.runSync(
-      Effect.flatMap(ServerSecrets, (secrets) => secrets.set(key, value)),
+      Effect.flatMap(SecretRepository, (secrets) => secrets.set(key, value)),
     ),
   delete: (key) =>
     run.runSync(
-      Effect.flatMap(ServerSecrets, (secrets) => secrets.delete(key)),
+      Effect.flatMap(SecretRepository, (secrets) => secrets.delete(key)),
     ),
 });
 

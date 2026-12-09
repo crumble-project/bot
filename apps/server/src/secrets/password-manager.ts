@@ -1,6 +1,5 @@
-import type { Redacted, Result } from "effect";
-import { Context, Deferred, Effect, Layer, Option, Schema } from "effect";
-import type { Scope } from "effect";
+import type { Redacted, Result, Scope } from "effect";
+import { Context, Deferred, Effect, Layer, Schema } from "effect";
 import type { LoginField, PasswordManagerId } from "../contract/secrets";
 import { InvalidInput } from "../shared/errors";
 
@@ -55,9 +54,7 @@ export interface PasswordManagerVendor {
   readonly name: string;
   readonly reference: Schema.Decoder<string>;
   readonly itemFields?: (item: string) => Record<LoginField, string>;
-
   readonly isVolatile?: (reference: string) => boolean;
-
   signIn(
     token: Redacted.Redacted,
   ): Effect.Effect<PasswordManagerClient, PasswordManagerError>;
@@ -83,36 +80,31 @@ const connected = (
 ): Effect.Effect<ConnectedClient, PasswordManagerError, Scope.Scope> =>
   Effect.gen(function* () {
     const closed = yield* Deferred.make<never, PasswordManagerDisconnected>();
+    let current: PasswordManagerClient | undefined = yield* timed(
+      vendor.signIn(token),
+    );
 
-    const held = yield* Effect.acquireRelease(
-      timed(vendor.signIn(token)).pipe(
-        Effect.map((client) => ({ client: Option.some(client) })),
-      ),
-      (held) =>
-        Deferred.fail(
-          closed,
-          new PasswordManagerDisconnected({
-            message: "was disconnected",
+    yield* Effect.addFinalizer(() =>
+      Deferred.fail(
+        closed,
+        new PasswordManagerDisconnected({ message: "was disconnected" }),
+      ).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            current = undefined;
           }),
-        ).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              held.client = Option.none();
-            }),
-          ),
         ),
+      ),
     );
 
     return {
       read: (references) =>
         Effect.suspend(() =>
-          Option.match(held.client, {
-            onNone: () => Deferred.await(closed),
-            onSome: (client) =>
-              timed(client.read(references)).pipe(
+          current
+            ? timed(current.read(references)).pipe(
                 Effect.raceFirst(Deferred.await(closed)),
-              ),
-          }),
+              )
+            : Deferred.await(closed),
         ),
     };
   });
@@ -122,7 +114,6 @@ export class PasswordManagers extends Context.Service<
   {
     readonly ids: ReadonlyArray<PasswordManagerId>;
     readonly name: (id: PasswordManagerId) => string;
-
     readonly checkReference: (
       id: PasswordManagerId,
       reference: string,
@@ -137,17 +128,14 @@ export class PasswordManagers extends Context.Service<
       token: Redacted.Redacted,
     ) => Effect.Effect<ConnectedClient, PasswordManagerError, Scope.Scope>;
   }
->()("crumble/password-managers/PasswordManagers") {
+>()("crumble/secrets/PasswordManagers") {
   static layer(vendors: ReadonlyArray<PasswordManagerVendor>) {
     const byId = new Map(vendors.map((vendor) => [vendor.id, vendor]));
-
     const vendorOf = (id: PasswordManagerId) => {
       const vendor = byId.get(id);
-
       if (!vendor) {
         throw new Error(`No password manager ${id}`);
       }
-
       return vendor;
     };
 
@@ -158,7 +146,6 @@ export class PasswordManagers extends Context.Service<
         name: (id) => vendorOf(id).name,
         checkReference: (id, reference) => {
           const vendor = vendorOf(id);
-
           return Schema.decodeUnknownEffect(vendor.reference)(reference).pipe(
             Effect.asVoid,
             Effect.mapError(
@@ -171,11 +158,9 @@ export class PasswordManagers extends Context.Service<
         },
         itemFields: (id, item) => {
           const vendor = vendorOf(id);
-
           if (!vendor.itemFields) {
             throw new Error(`${vendor.name} has no login items`);
           }
-
           return vendor.itemFields(item);
         },
         isVolatile: (id, reference) =>

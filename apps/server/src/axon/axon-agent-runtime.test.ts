@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,7 +9,6 @@ import {
   expect,
   test,
 } from "bun:test";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import {
   createAssistantMessageEventStream,
   createModels,
@@ -18,8 +16,6 @@ import {
   Type,
 } from "@earendil-works/pi-ai";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { ConversationId, EntryId } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Effect } from "effect";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 import { startScriptedSomaServer } from "../../test/support/scripted-soma";
@@ -45,10 +41,6 @@ function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
-}
-
-function sha256File(filePath: string): string {
-  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
 function makeAgent(overrides: Partial<Agent> = {}): Agent {
@@ -507,105 +499,6 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
     expect(syncCalls).toBeGreaterThanOrEqual(1);
   });
 
-  test("falls back read-only to legacy <agentId>.sqlite without mutating its checksum", async () => {
-    const dataDir = makeTempDir("crumble-axon-legacy-");
-    const agent = makeAgent();
-    const sqlitePath = path.join(dataDir, `${agent.id}.sqlite`);
-
-    const storage = await openNodeSqliteStorage(sqlitePath);
-    let firstEntryId: EntryId;
-    try {
-      const rootConvId = await storage.mintId<ConversationId>();
-      const e1 = await storage.mintId<EntryId>();
-      const e2 = await storage.mintId<EntryId>();
-      firstEntryId = e1;
-
-      await storage.commit(
-        [
-          { type: "conversation", value: { id: rootConvId } },
-          {
-            type: "entry",
-            value: {
-              id: e1,
-              conversationId: rootConvId,
-              kind: "crumble.message",
-              data: { text: "Legacy user message", requestId: "legacy-req-1" },
-              model: [
-                {
-                  role: "user",
-                  content: "Legacy user message",
-                  timestamp: 1_700_000_000_000,
-                },
-              ],
-            },
-          },
-          {
-            type: "entry",
-            value: {
-              id: e2,
-              conversationId: rootConvId,
-              kind: "pi.assistant",
-              model: [
-                {
-                  role: "assistant",
-                  content: [{ type: "text", text: "Legacy assistant reply" }],
-                  api: "soma",
-                  provider: "soma",
-                  model: "test/model",
-                  usage: {
-                    input: 1,
-                    output: 1,
-                    cacheRead: 0,
-                    cacheWrite: 0,
-                    totalTokens: 2,
-                    cost: {
-                      input: 0,
-                      output: 0,
-                      cacheRead: 0,
-                      cacheWrite: 0,
-                      total: 0,
-                    },
-                  },
-                  stopReason: "stop",
-                  timestamp: 1_700_000_001_000,
-                },
-              ],
-            },
-          },
-        ],
-        BACKGROUND_CONTEXT,
-      );
-    } finally {
-      await storage.close(BACKGROUND_CONTEXT);
-    }
-
-    const beforeHash = sha256File(sqlitePath);
-
-    const runtime = trackRuntime(
-      new AxonAgentRuntime(dataDir, runtimeCallbacks(), {
-        axonBin,
-        backend: {
-          kind: "scripted",
-          replies: [{ blocks: [{ type: "text", text: "unused" }] }],
-        },
-      }),
-    );
-
-    const history = await runtime.history(agent);
-    expect(history.messages).toHaveLength(2);
-    expect(history.messages[0]?.role).toBe("user");
-    expect(history.messages[0]?.content).toBe("Legacy user message");
-    expect(history.messages[1]?.role).toBe("assistant");
-    expect(history.messages[1]?.content).toBe("Legacy assistant reply");
-    expect(history.oldestEntryId).toBe(
-      formatEntryId(agent.id, Number(firstEntryId)),
-    );
-    expect(runtime.activeSessionCount()).toBe(0);
-
-    const afterHash = sha256File(sqlitePath);
-    expect(afterHash).toBe(beforeHash);
-  });
-
   test("routes non-Soma providers through the local Soma bridge", async () => {
     const dataDir = makeTempDir("axon-local-bridge-");
     const agent = makeAgent({
@@ -749,4 +642,201 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
       ),
     ).toBe(true);
   });
+
+  test("wires coding and desktop job tools end-to-end through AxonAgentRuntime", async () => {
+    const dataDir = makeTempDir("axon-jobs-e2e-");
+    const agent = makeAgent({
+      tools: [BOT_TOOL.coding, BOT_TOOL.desktop],
+    });
+    const token = "job-test-token";
+    const toolResults: Array<string> = [];
+    const zeroUsage = {
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      reasoning: 0,
+      cost: 0,
+    };
+
+    const somaServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const url = new URL(request.url);
+        const headers = {
+          "Content-Type": "application/json",
+          "Soma-Protocol": "2",
+        };
+        if (url.pathname === "/v1/upstreams") {
+          return new Response(JSON.stringify({ upstreams: ["local"] }), {
+            status: 200,
+            headers,
+          });
+        }
+        if (url.pathname === "/v1/info") {
+          return new Response(
+            JSON.stringify({
+              holdsConversation: false,
+              models: [
+                {
+                  id: "m",
+                  contextWindow: 128_000,
+                  thinking: ["off"],
+                  input: ["text"],
+                  inputPrice: 0,
+                  outputPrice: 0,
+                },
+              ],
+            }),
+            { status: 200, headers },
+          );
+        }
+        if (url.pathname === "/v1/stream") {
+          const body = (await request.json()) as {
+            request: {
+              messages: Array<{
+                role?: string;
+                blocks?: Array<{ type?: string; text?: string }>;
+              }>;
+            };
+          };
+          const messages = body.request.messages;
+          const isJobTurn = messages.some(
+            (m) =>
+              m.role === "user" &&
+              m.blocks?.some(
+                (b) => b.type === "text" && b.text?.includes("Run job task"),
+              ),
+          );
+
+          let message: Record<string, unknown>;
+          if (isJobTurn) {
+            message = {
+              role: "assistant",
+              blocks: [{ type: "text", text: "Job completed" }],
+              stopReason: "stop",
+              usage: zeroUsage,
+            };
+          } else {
+            const seenResults = messages.filter((m) => m.role === "tool");
+            for (const res of seenResults) {
+              const text = (res.blocks ?? [])
+                .flatMap((b) => (b.type === "text" && b.text ? [b.text] : []))
+                .join("\n");
+              if (text && !toolResults.includes(text)) {
+                toolResults.push(text);
+              }
+            }
+            message =
+              seenResults.length === 0
+                ? {
+                    role: "assistant",
+                    blocks: [
+                      {
+                        type: "tool_call",
+                        callId: "job-call-1",
+                        name: "coding",
+                        args: {
+                          action: "start",
+                          name: "worker",
+                          message: "Run job task",
+                        },
+                      },
+                    ],
+                    stopReason: "tool_calls",
+                    usage: zeroUsage,
+                  }
+                : seenResults.length === 1
+                  ? {
+                      role: "assistant",
+                      blocks: [
+                        {
+                          type: "tool_call",
+                          callId: "job-call-2",
+                          name: "coding",
+                          args: { action: "status", name: "worker" },
+                        },
+                      ],
+                      stopReason: "tool_calls",
+                      usage: zeroUsage,
+                    }
+                  : {
+                      role: "assistant",
+                      blocks: [{ type: "text", text: "Checked worker." }],
+                      stopReason: "stop",
+                      usage: zeroUsage,
+                    };
+          }
+
+          const lines = `${JSON.stringify({ stream: "s1" })}\n${JSON.stringify({ done: true, message })}\n`;
+          return new Response(lines, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/x-ndjson",
+              "Soma-Protocol": "2",
+            },
+          });
+        }
+        return new Response("Not found", { status: 404 });
+      },
+    });
+
+    try {
+      const runtime = trackRuntime(
+        new AxonAgentRuntime(dataDir, runtimeCallbacks(), {
+          axonBin,
+          backend: {
+            kind: "soma",
+            soma: { endpoint: `http://127.0.0.1:${somaServer.port}`, token },
+            models: ["local/m"],
+            defaultModel: "local/m",
+            defaultThinking: "off",
+          },
+        }),
+      );
+
+      const chatId = await runtime.openChat(agent);
+      const submissionId = await runtime.submit(
+        agent,
+        chatId,
+        "Start a coding job",
+      );
+      const outcome = await runtime.wait(submissionId, agent);
+      expect(outcome).toMatchObject({ status: "done" });
+
+      expect(toolResults[0]).toBe("Started worker.");
+      expect(toolResults[1]).toMatch(/^worker: (working|idle)/);
+
+      const deadline = Date.now() + 10_000;
+      let listed = await runtime.jobs(agent, "coding");
+      while (listed[0]?.status !== "idle" && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 50));
+        listed = await runtime.jobs(agent, "coding");
+      }
+
+      expect(listed).toEqual([
+        {
+          name: "worker",
+          conversationId: formatEntryId(agent.id, 2),
+          status: "idle",
+          model: { provider: agent.provider, model: agent.model },
+        },
+      ]);
+
+      const jobHistory = await runtime.jobHistory(agent, "coding", "worker");
+      expect(
+        jobHistory.messages.some(
+          (m) => m.role === "user" && m.content.includes("Run job task"),
+        ),
+      ).toBe(true);
+      expect(
+        jobHistory.messages.some(
+          (m) => m.role === "assistant" && m.content.includes("Job completed"),
+        ),
+      ).toBe(true);
+    } finally {
+      somaServer.stop(true);
+    }
+  }, 30_000);
 });

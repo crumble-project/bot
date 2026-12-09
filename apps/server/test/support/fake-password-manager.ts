@@ -1,15 +1,15 @@
 import { Effect, Redacted, Result, Schema } from "effect";
-import { PasswordManagerRepository } from "../../src/password-managers/password-manager-repository";
+import { PasswordManagerRepository } from "../../src/secrets/password-manager-repository";
 import {
   PasswordManagerTokenRejected,
   PasswordManagerUnreachable,
   SecretUnreadable,
-} from "../../src/password-managers/password-manager";
+} from "../../src/secrets/password-manager";
 import type {
   PasswordManagerClient,
   PasswordManagerVendor,
-} from "../../src/password-managers/password-manager";
-import { onePassword } from "../../src/password-managers/one-password";
+} from "../../src/secrets/password-manager";
+import { onePassword } from "../../src/secrets/one-password";
 
 export const FAKE_TOKEN = "fake-token";
 

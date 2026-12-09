@@ -4,7 +4,8 @@ import { Clock, Context, Effect, Layer, Redacted, Semaphore } from "effect";
 import { z } from "zod";
 import { secretKey } from "../secrets/secret-key";
 import { Secrets } from "../secrets/secrets";
-import { PendingStates, ServerSecrets } from "../secrets/server-secrets";
+import { SecretRepository } from "../secrets/secret-repository";
+import { PendingStates } from "../secrets/server-secrets";
 import type { SecretInput } from "../contract/secrets";
 import { atomic, ProductDatabase } from "../shared/product-database";
 import { SecretBox } from "../shared/secret-box";
@@ -105,7 +106,7 @@ export class GitHubAppUsers extends Context.Service<
       const box = yield* SecretBox;
       const pendingStates = yield* PendingStates;
       const secrets = yield* Secrets;
-      const serverSecrets = yield* ServerSecrets;
+      const serverSecrets = yield* SecretRepository;
       const refreshing = yield* Semaphore.make(1);
 
       const row = Effect.fn("GitHubAppUsers.row")(function* (appId: string) {

@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { Cause, Effect, Exit, Redacted } from "effect";
-import { PendingStates, ServerSecrets } from "../secrets/server-secrets";
+import { SecretRepository } from "../secrets/secret-repository";
+import { PendingStates } from "../secrets/server-secrets";
 import { Secrets } from "../secrets/secrets";
 import { GitHubUnavailable } from "./github-api";
 import { githubOwnerFixture, gate } from "./github-app-users-test-support";
@@ -205,7 +206,7 @@ test("legacy owner credentials gain identity without changing tokens or deadline
   const token = await f.run(f.users.token(f.app));
 
   const metadata = await f.run(
-    ServerSecrets.use((secrets) =>
+    SecretRepository.use((secrets) =>
       secrets.get(`github-app-user-auth:${f.app.id}`),
     ),
   );
@@ -282,7 +283,7 @@ test("malformed authorization identity fails closed", async () => {
   const f = setup();
   f.seedOwner();
   await f.run(
-    ServerSecrets.use((secrets) =>
+    SecretRepository.use((secrets) =>
       secrets.set(`github-app-user-auth:${f.app.id}`, "{}"),
     ),
   );
@@ -301,7 +302,7 @@ for (const operation of ["sign-out", "refresh", "completion"] as const) {
     await f.run(f.users.authorize(f.app.id));
 
     const metadataBefore = await f.run(
-      ServerSecrets.use((secrets) =>
+      SecretRepository.use((secrets) =>
         secrets.get(`github-app-user-auth:${f.app.id}`),
       ),
     );
@@ -332,7 +333,7 @@ for (const operation of ["sign-out", "refresh", "completion"] as const) {
     expect(f.snapshot()).toEqual(before);
     expect(
       await f.run(
-        ServerSecrets.use((secrets) =>
+        SecretRepository.use((secrets) =>
           secrets.get(`github-app-user-auth:${f.app.id}`),
         ),
       ),

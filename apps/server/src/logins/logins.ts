@@ -15,7 +15,7 @@ import {
 import type { LoginFill, LoginRead } from "./login-fill";
 import { accessOf } from "../shared/runner";
 import type { Access, Runner } from "../shared/runner";
-import { PasswordManagers } from "../password-managers/password-manager";
+import { PasswordManagers } from "../secrets/password-manager";
 import type { SecretUnavailable } from "../secrets/secret-values";
 import { Secrets } from "../secrets/secrets";
 import type { loginSaveInput } from "../contract/secrets";
