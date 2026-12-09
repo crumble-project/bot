@@ -24,7 +24,7 @@
     "cmdk": "1.1.1",
     "cn": "0.5.0",
     "cuelume": "0.2.8",
-    "open-bot-avatar": "0.5.2",
+    "open-bot-avatar": "file:../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz",
     "pele": "1.9.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

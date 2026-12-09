@@ -2,7 +2,13 @@ import { describe, expect, test, afterEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULT_COLOR, DEFAULT_EYE_COLOR, examples } from "open-bot-avatar";
+import {
+  DEFAULT_COLOR,
+  DEFAULT_EYE_COLOR,
+  examples,
+  materialIds,
+} from "open-bot-avatar";
+import { avatarDefinitionSchema as persistedAvatarSchema } from "../shared/avatar-definition";
 import { Store } from "../../test/support/store";
 import { agentInput } from "../contract/agents";
 import {
@@ -28,6 +34,30 @@ const input = agentInput.parse({ name: "Avatar" });
 const custom = { definition: examples[0]!, color: "#123abc", eyeColor: "#fed" };
 
 describe("portable bot avatars", () => {
+  test.each(materialIds)(
+    "accepts and persists the %s material across reopen",
+    (material) => {
+      const avatar = { ...custom, material };
+      expect(avatarDefinitionSchema.parse(avatar)).toEqual(avatar);
+      expect(persistedAvatarSchema.parse(avatar)).toEqual(avatar);
+      const dir = make();
+      const store = new Store(dir);
+      const bot = store.createAgent({ ...input, avatar });
+      store.close();
+      const reopened = new Store(dir);
+      try {
+        expect(reopened.getAgent(bot.id)?.avatar).toEqual(avatar);
+      } finally {
+        reopened.close();
+      }
+    },
+  );
+
+  test("rejects unknown materials at API and persistence boundaries", () => {
+    const avatar = { ...custom, material: "unknown" };
+    expect(avatarDefinitionSchema.safeParse(avatar).success).toBe(false);
+    expect(persistedAvatarSchema.safeParse(avatar).success).toBe(false);
+  });
   test("selects valid library gallery defaults deterministically from bot IDs", () => {
     const selected = new Set<string>();
 
@@ -124,10 +154,6 @@ describe("portable bot avatars", () => {
       store.updateAgent(bot.id, { avatar: { ...custom, material: "flat" } })
         ?.avatar.material,
     ).toBe("flat");
-    expect(
-      avatarDefinitionSchema.safeParse({ ...custom, material: "plush" })
-        .success,
-    ).toBe(false);
     store.close();
   });
 });

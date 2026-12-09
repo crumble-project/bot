@@ -1,7 +1,5 @@
 import { z } from "zod";
-import { validateAvatar } from "open-bot-avatar";
-
-export const AVATAR_MATERIALS = ["flat", "fluffy"] as const;
+import { materialIds, validateAvatar } from "open-bot-avatar";
 
 export const avatarDefinitionSchema = z.object({
   definition: z
@@ -32,5 +30,5 @@ export const avatarDefinitionSchema = z.object({
   eyeColor: z
     .string()
     .regex(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, "Use #rgb or #rrggbb"),
-  material: z.enum(AVATAR_MATERIALS).optional(),
+  material: z.enum(materialIds).optional(),
 });
