@@ -8,12 +8,15 @@ import {
 import type { ResolveReferenceError } from "@1password/sdk";
 import { Effect, Redacted, Result, Schema } from "effect";
 import {
-  PasswordManagerProvider,
   PasswordManagerTokenRejected,
   PasswordManagerUnreachable,
   SecretUnreadable,
 } from "./password-manager";
-import type { PasswordManagerClient, SecretRead } from "./password-manager";
+import type {
+  PasswordManagerClient,
+  PasswordManagerVendor,
+  SecretRead,
+} from "./password-manager";
 
 const NAME = "1Password";
 
@@ -46,25 +49,22 @@ const reasons: Partial<Record<ResolveReferenceError["type"], string>> = {
 
 const COMPUTED_CODE = "?attribute=totp";
 
-export class OnePasswordProvider extends PasswordManagerProvider {
-  readonly id = "1password" as const;
-  readonly name = NAME;
-  readonly reference = Schema.String.check(
+export const onePassword = {
+  id: "1password",
+  name: NAME,
+  reference: Schema.String.check(
     Schema.isPattern(new RegExp(`^${ONE_PASSWORD_ITEM}/.+$`)),
-  );
-
-  override itemFields(item: string) {
+  ),
+  itemFields(item: string) {
     return {
       username: `${item}/username`,
       password: `${item}/password`,
       one_time_code: `${item}/one-time password${COMPUTED_CODE}`,
     };
-  }
-
-  override isVolatile(reference: string) {
+  },
+  isVolatile(reference: string) {
     return reference.endsWith(COMPUTED_CODE);
-  }
-
+  },
   signIn(
     token: Redacted.Redacted,
   ): Effect.Effect<
@@ -120,7 +120,5 @@ export class OnePasswordProvider extends PasswordManagerProvider {
           ),
       })),
     );
-  }
-}
-
-export const onePassword = new OnePasswordProvider();
+  },
+} satisfies PasswordManagerVendor;

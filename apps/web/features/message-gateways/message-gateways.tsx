@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   IconArrowLeft,
@@ -28,6 +27,7 @@ import {
   QueryState,
   RemoveRowButton,
   SaveBar,
+  useConfigDraft,
 } from "@/components/config-editor";
 import {
   RowTile,
@@ -516,19 +516,26 @@ function AccessSection({
   );
 }
 
-function useGatewayEditor(gateway: MessageGateway, bots: Array<Bot>) {
-  const [draft, setDraft] = useState(() => draftOf(gateway.config));
-  const [attempted, setAttempted] = useState(false);
-  const config = configOf(draft);
-  const parsed = gatewayConfigInput.safeParse(config);
-  const errors = gatewayErrors(config, bots, parsed);
+function GatewayEditor({
+  gateway,
+  bots,
+}: {
+  gateway: MessageGateway;
+  bots: Array<Bot>;
+}) {
+  const { draft, errors, patch, save, dirty, submit, reset } = useConfigDraft({
+    saved: gateway.config,
+    toDraft: draftOf,
+    toConfig: configOf,
+    validate: (config) => {
+      const parsed = gatewayConfigInput.safeParse(config);
 
-  const save = useMutation({
-    mutationFn: (next: GatewayConfig) =>
+      return { parsed, errors: gatewayErrors(config, bots, parsed) };
+    },
+    save: (next) =>
       call("updateMessageGateway", messageGatewayPath(gateway.id), "PUT", next),
-    onSuccess: async (next) => {
-      setDraft(draftOf(next.config));
-      setAttempted(false);
+    configOfResult: (next) => next.config,
+    onSaved: async (next) => {
       queryClient.setQueryData(messageGatewaysQuery.queryKey, (current) =>
         current?.map((item) => (item.id === next.id ? next : item)),
       );
@@ -537,49 +544,16 @@ function useGatewayEditor(gateway: MessageGateway, bots: Array<Bot>) {
     },
   });
 
-  const dirty = JSON.stringify(config) !== JSON.stringify(gateway.config);
-
-  const fields = {
+  const fields: FieldsProps = {
     prefix: `gateway-${gateway.id}`,
     draft,
     bots,
-    errors: attempted ? errors : {},
-    patch: (next: Partial<Draft>) =>
-      setDraft((current) => ({ ...current, ...next })),
+    errors,
+    patch,
   };
-
-  const submit = () => {
-    setAttempted(true);
-
-    if (!Object.keys(errors).length && parsed.success) {
-      save.mutate(parsed.data);
-    }
-  };
-
-  const reset = () => {
-    setDraft(draftOf(gateway.config));
-    setAttempted(false);
-    save.reset();
-  };
-
-  return { fields, save, dirty, submit, reset };
-}
-
-function GatewayEditor({
-  gateway,
-  bots,
-}: {
-  gateway: MessageGateway;
-  bots: Array<Bot>;
-}) {
-  const { fields, save, dirty, submit, reset } = useGatewayEditor(
-    gateway,
-    bots,
-  );
 
   return (
     <>
-      {}
       <ConnectionSection gateway={gateway} {...fields} />
       <form
         className="flex flex-col gap-8"

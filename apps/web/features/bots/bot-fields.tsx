@@ -960,7 +960,16 @@ export function useBotFields(initial?: BotInput, botId?: string) {
     !selection.model.trim() ||
     !selection.previewReady;
 
-  return { initial, botId, providers, details, selection, access, invalid };
+  return {
+    initial,
+    botId,
+    providers,
+    details,
+    selection,
+    access,
+    invalid,
+    value: () => botInput(initial, details, selection, access),
+  };
 }
 
 export function BotFields({
@@ -971,13 +980,32 @@ export function BotFields({
   includeSettingsLinks = false,
 }: {
   fields: ReturnType<typeof useBotFields>;
-  onSubmit: (input: BotInput) => void;
+  onSubmit?: (input: BotInput) => void;
   formId: string;
   failed?: boolean;
   includeSettingsLinks?: boolean;
 }) {
   const capabilities = useQuery(capabilitiesQuery).data;
   const servers = useQuery(mcpServersQuery).data ?? [];
+  const sections = (
+    <BotFieldSections
+      initial={initial}
+      botId={botId}
+      formId={formId}
+      details={details}
+      selection={selection}
+      access={access}
+      providers={providers}
+      capabilities={capabilities}
+      servers={servers}
+      includeSettingsLinks={includeSettingsLinks}
+      failed={failed}
+    />
+  );
+
+  if (!onSubmit) {
+    return <div className="flex flex-col gap-8">{sections}</div>;
+  }
 
   return (
     <form
@@ -991,19 +1019,7 @@ export function BotFields({
         }
       }}
     >
-      <BotFieldSections
-        initial={initial}
-        botId={botId}
-        formId={formId}
-        details={details}
-        selection={selection}
-        access={access}
-        providers={providers}
-        capabilities={capabilities}
-        servers={servers}
-        includeSettingsLinks={includeSettingsLinks}
-        failed={failed}
-      />
+      {sections}
     </form>
   );
 }

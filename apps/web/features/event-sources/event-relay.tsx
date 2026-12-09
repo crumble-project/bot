@@ -5,9 +5,9 @@ import { IconTrash, IconWebhook } from "@tabler/icons-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { CopyButton, EditorSheet } from "@/components/form-fields";
+import { CopyField, EditorSheet } from "@/components/form-fields";
 import {
   ConfirmDelete,
   NewButton,
@@ -176,26 +176,6 @@ function SourceRow({ source }: { source: EventSource }) {
   );
 }
 
-function SourceAddressField({ address }: { address: string }) {
-  return (
-    <Field>
-      <FieldLabel htmlFor="event-source-address">Webhook address</FieldLabel>
-      <div className="flex items-center gap-1">
-        <Input
-          id="event-source-address"
-          readOnly
-          value={address}
-          onFocus={(event) => event.target.select()}
-        />
-        <CopyButton text={address} />
-      </div>
-      <FieldDescription>
-        Shown once. Paste it into the provider&apos;s webhook settings.
-      </FieldDescription>
-    </Field>
-  );
-}
-
 function AddSourceSheet({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("");
 
@@ -216,7 +196,13 @@ function AddSourceSheet({ onClose }: { onClose: () => void }) {
         onSubmit={onClose}
         onClose={onClose}
       >
-        <SourceAddressField address={created.address} />
+        <CopyField
+          id="event-source-address"
+          label="Webhook address"
+          value={created.address}
+          inputClassName=""
+          description="Shown once. Paste it into the provider's webhook settings."
+        />
       </EditorSheet>
     );
   }

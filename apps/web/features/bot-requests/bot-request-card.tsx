@@ -1,18 +1,10 @@
 import { useState } from "react";
-import type { ComponentProps } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { IconPencil, IconUsersGroup } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { EditorSheet } from "@/components/form-fields";
 import { SettledCard } from "@/components/request-card";
 import { botsQuery, invalidateBots } from "@/features/bots/api";
 import type { Bot, BotInput } from "@/features/bots/api";
@@ -142,40 +134,38 @@ function useBotRequestMutations(
 }
 
 function BotRequestEditSheet({
-  open,
-  setOpen,
   requestId,
   proposal,
   error,
   pending,
   onSubmit,
+  onClose,
 }: {
-  open: boolean;
-  setOpen: (open: boolean) => void;
   requestId: string;
   proposal: BotRequest["proposal"];
   error: string;
   pending: boolean;
-  onSubmit: (proposal?: BotInput) => void;
+  onSubmit: (proposal: BotInput) => void;
+  onClose: () => void;
 }) {
+  const fields = useBotFields(proposal);
+
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent className="overflow-y-auto">
-        <SheetHeader>
-          <SheetTitle>Edit bot proposal</SheetTitle>
-          <SheetDescription>
-            Review the proposed bot before approving it.
-          </SheetDescription>
-        </SheetHeader>
-        <BotRequestEditor
-          requestId={requestId}
-          proposal={proposal}
-          error={error}
-          pending={pending}
-          onSubmit={onSubmit}
-        />
-      </SheetContent>
-    </Sheet>
+    <EditorSheet
+      title="Edit bot proposal"
+      description="Review the proposed bot before approving it."
+      error={error || undefined}
+      submitLabel="Approve"
+      submitDisabled={pending || fields.invalid}
+      onSubmit={() => {
+        if (!fields.invalid) {
+          onSubmit(fields.value());
+        }
+      }}
+      onClose={onClose}
+    >
+      <BotFields formId={`bot-request-${requestId}`} fields={fields} />
+    </EditorSheet>
   );
 }
 
@@ -223,15 +213,16 @@ function BotPendingCard({
         onApprove={() => onApprove()}
         busy={approvePending || declinePending}
       />
-      <BotRequestEditSheet
-        open={open}
-        setOpen={setOpen}
-        requestId={requestId}
-        proposal={live.proposal}
-        error={approveError}
-        pending={approvePending}
-        onSubmit={onApprove}
-      />
+      {open && (
+        <BotRequestEditSheet
+          requestId={requestId}
+          proposal={live.proposal}
+          error={approveError}
+          pending={approvePending}
+          onSubmit={onApprove}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -309,41 +300,6 @@ function BotRequestActions({
         Approve
       </Button>
     </div>
-  );
-}
-
-function BotRequestEditor({
-  requestId,
-  proposal,
-  error,
-  pending,
-  onSubmit,
-}: {
-  requestId: string;
-  proposal: BotRequest["proposal"];
-  error?: string;
-  pending: boolean;
-  onSubmit: NonNullable<ComponentProps<typeof BotFields>["onSubmit"]>;
-}) {
-  const formId = `bot-request-${requestId}`;
-  const fields = useBotFields(proposal);
-
-  return (
-    <>
-      <div className="p-4">
-        <BotFields formId={formId} fields={fields} onSubmit={onSubmit} />
-        {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
-      </div>
-      <SheetFooter>
-        <Button
-          type="submit"
-          form={formId}
-          disabled={pending || fields.invalid}
-        >
-          Approve
-        </Button>
-      </SheetFooter>
-    </>
   );
 }
 

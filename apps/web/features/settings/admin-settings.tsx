@@ -11,10 +11,9 @@ import {
 import type { adminUser, invite } from "@crumble/server/contract/admin";
 import { Button } from "@/components/ui/button";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { CopyButton, EditorSheet } from "@/components/form-fields";
+import { CopyField, EditorSheet } from "@/components/form-fields";
 import {
   RowMenu,
   RowTile,
@@ -151,14 +150,7 @@ function NewInviteSheet({
       onSubmit={onClose}
       onClose={onClose}
     >
-      {url ? (
-        <div className="flex items-center gap-2">
-          <Input readOnly value={url} className="font-mono" />
-          <CopyButton text={url} />
-        </div>
-      ) : (
-        <Skeleton className="h-9 w-full" />
-      )}
+      {url ? <CopyField value={url} /> : <Skeleton className="h-9 w-full" />}
     </EditorSheet>
   );
 }

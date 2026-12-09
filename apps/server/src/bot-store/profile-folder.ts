@@ -1,18 +1,16 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Schema } from "effect";
 import {
-  closeSync,
-  fsyncSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  openSync,
   readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { syncPath, yamlQuote } from "../shared/atomic-fs";
 import { avatarDefinitionSchema } from "../shared/avatar-definition";
 import type { BotAvatarDefinition } from "../contract/avatar";
 
@@ -79,16 +77,8 @@ function readText(path: string): string {
   return readFileSync(path, "utf8");
 }
 
-function quoted(value: string): string {
-  return JSON.stringify(value).replaceAll(
-    /[\u0085\u2028\u2029]/g,
-    (character) =>
-      `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
-}
-
 export function formatProfileSoul(profile: BotProfile): string {
-  return `---\nversion: 1\nname: ${quoted(profile.name)}\ndescription: ${quoted(profile.description)}\n---\n${profile.instructions}`;
+  return `---\nversion: 1\nname: ${yamlQuote(profile.name)}\ndescription: ${yamlQuote(profile.description)}\n---\n${profile.instructions}`;
 }
 
 function readProfileText(root: string, id: string): Omit<BotProfile, "avatar"> {
@@ -184,29 +174,6 @@ export function migrateProfile(
     migrateProfileAvatar(root, id, profile.avatar);
   }
   initializeProfile(root, id, profile);
-}
-
-function syncPath(path: string, directory = false): void {
-  const descriptor = openSync(path, "r");
-  try {
-    try {
-      fsyncSync(descriptor);
-    } catch (error) {
-      const code =
-        error instanceof Error && "code" in error ? error.code : undefined;
-      if (
-        !directory ||
-        !(
-          typeof code === "string" &&
-          ["EINVAL", "ENOTSUP", "EOPNOTSUPP", "EBADF"].includes(code)
-        )
-      ) {
-        throw error;
-      }
-    }
-  } finally {
-    closeSync(descriptor);
-  }
 }
 
 function verifyExisting(root: string, id: string, profile: BotProfile): void {

@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, rmSync } from "node:fs";
+import { createWriteStream, mkdirSync, readdirSync, rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import { join } from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Context, Data, Effect, Layer, Predicate } from "effect";
 import { InvalidInput, NotFound } from "../shared/errors";
 
@@ -19,13 +21,13 @@ const isInvalidInput = (value: unknown): value is InvalidInput =>
   Predicate.hasProperty(value, "message") &&
   Predicate.isString(value.message);
 
-const syncDirectory = async (dirPath: string) => {
-  const dir = await fs.open(dirPath, "r");
+const syncPath = async (targetPath: string) => {
+  const handle = await fs.open(targetPath, "r");
 
   try {
-    await dir.sync();
+    await handle.sync();
   } finally {
-    await dir.close();
+    await handle.close();
   }
 };
 
@@ -77,74 +79,51 @@ export class RescueBlobStore extends Context.Service<
               try: (signal) =>
                 (pending = (async () => {
                   const path = join(temporary, crypto.randomUUID());
-                  const reader = source.getReader();
+                  const digest = createHash("sha256");
+                  let size = 0;
 
-                  let cancellation: Promise<void> | undefined;
+                  const limiter = new Transform({
+                    transform(chunk: Buffer, _encoding, callback) {
+                      size += chunk.byteLength;
 
-                  const cancel = () => {
-                    cancellation ??= reader.cancel().catch(() => {});
-                  };
+                      if (size > options.maxBytes) {
+                        callback(
+                          new RescueBlobTooLarge({ limit: options.maxBytes }),
+                        );
 
-                  signal.addEventListener("abort", cancel, { once: true });
+                        return;
+                      }
+
+                      digest.update(chunk);
+                      callback(null, chunk);
+                    },
+                  });
 
                   try {
-                    const file = await fs.open(path, "wx", 0o600);
-                    let size = 0;
-                    const digest = createHash("sha256");
-                    let sha256: string;
+                    await pipeline(
+                      source,
+                      limiter,
+                      createWriteStream(path, { flags: "wx", mode: 0o600 }),
+                      { signal },
+                    );
 
-                    try {
-                      while (true) {
-                        const chunk = await reader.read();
+                    const sha256 = digest.digest("hex");
 
-                        if (signal.aborted) {
-                          throw signal.reason;
-                        }
-
-                        if (chunk.done) {
-                          break;
-                        }
-                        size += chunk.value.byteLength;
-
-                        if (size > options.maxBytes) {
-                          throw new RescueBlobTooLarge({
-                            limit: options.maxBytes,
-                          });
-                        }
-                        digest.update(chunk.value);
-                        let offset = 0;
-
-                        while (offset < chunk.value.byteLength) {
-                          const result = await file.write(chunk.value, offset);
-                          offset += result.bytesWritten;
-                        }
-                      }
-
-                      sha256 = digest.digest("hex");
-
-                      if (
-                        options.expectedSha256 !== undefined &&
-                        sha256 !== options.expectedSha256
-                      ) {
-                        throw new InvalidInput({
-                          message: "Artifact SHA-256 mismatch",
-                        });
-                      }
-
-                      await file.sync();
-                    } finally {
-                      await file.close();
+                    if (
+                      options.expectedSha256 !== undefined &&
+                      sha256 !== options.expectedSha256
+                    ) {
+                      throw new InvalidInput({
+                        message: "Artifact SHA-256 mismatch",
+                      });
                     }
 
+                    await syncPath(path);
                     await fs.rename(path, pathOf(sha256));
-                    await syncDirectory(directory);
+                    await syncPath(directory);
 
                     return { sha256, size };
                   } finally {
-                    signal.removeEventListener("abort", cancel);
-                    cancel();
-                    await cancellation;
-                    reader.releaseLock();
                     await fs.rm(path, { force: true });
                   }
                 })()),

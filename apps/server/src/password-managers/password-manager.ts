@@ -16,11 +16,6 @@ export class PasswordManagerUnreachable extends Schema.TaggedError<PasswordManag
   { message: Schema.String, cause: Schema.Defect() },
 ) {}
 
-export class PasswordManagerUnsupported extends Schema.TaggedError<PasswordManagerUnsupported>()(
-  "PasswordManagerUnsupported",
-  { message: Schema.String, cause: Schema.Defect() },
-) {}
-
 export class SecretUnreadable extends Schema.TaggedError<SecretUnreadable>()(
   "SecretUnreadable",
   {
@@ -37,8 +32,7 @@ export class PasswordManagerDisconnected extends Schema.TaggedError<PasswordMana
 
 export type PasswordManagerError =
   | PasswordManagerTokenRejected
-  | PasswordManagerUnreachable
-  | PasswordManagerUnsupported;
+  | PasswordManagerUnreachable;
 
 export type SecretRead = Result.Result<Redacted.Redacted, SecretUnreadable>;
 
@@ -65,22 +59,6 @@ export interface PasswordManagerVendor {
   readonly isVolatile?: (reference: string) => boolean;
 
   signIn(
-    token: Redacted.Redacted,
-  ): Effect.Effect<PasswordManagerClient, PasswordManagerError>;
-}
-
-export abstract class PasswordManagerProvider implements PasswordManagerVendor {
-  abstract readonly id: PasswordManagerId;
-  abstract readonly name: string;
-  abstract readonly reference: Schema.Decoder<string>;
-
-  itemFields?(item: string): Record<LoginField, string>;
-
-  isVolatile(_reference: string): boolean {
-    return false;
-  }
-
-  abstract signIn(
     token: Redacted.Redacted,
   ): Effect.Effect<PasswordManagerClient, PasswordManagerError>;
 }

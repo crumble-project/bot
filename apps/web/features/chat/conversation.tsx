@@ -22,13 +22,13 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { randomId } from "@/lib/utils";
 import { getChatAttention } from "@/lib/chat-attention";
 import { AttentionChatContext, selectAttentionChat } from "./reply-attention";
-import { historyPage } from "./api";
+import { agentPath } from "@/features/bots/api";
+import { chatQuery, historyPage } from "./api";
 import type { HistoryPage, Message } from "./api";
-import { api } from "@/lib/api";
+import { api, send } from "@/lib/api";
 import type { RoutePath } from "@/lib/api";
 import { useChatStream } from "./chat-stream";
 import type { Upload } from "./composer";
-import type { ConversationTarget, HistoryRoute } from "./conversation-target";
 import {
   confirm,
   deliver,
@@ -51,7 +51,7 @@ import {
 import type { Reaction } from "./transcript";
 
 function useHistory(
-  path: RoutePath<HistoryRoute>,
+  path: RoutePath<"history">,
   remember: (messages: Array<Message>) => void,
 ) {
   const [older, setOlder] = useState<HistoryPage | null>(null);
@@ -72,9 +72,7 @@ function useHistory(
   return { older, loadEarlier };
 }
 
-function useMessageSending<S extends HistoryPage>(
-  target: ConversationTarget<S>,
-) {
+function useMessageSending(key: string, path: `/v1/agents/${string}`) {
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
 
@@ -89,15 +87,15 @@ function useMessageSending<S extends HistoryPage>(
     const requestId = retried ?? randomId();
 
     const failure = await deliver(
-      target.key,
-      `${target.path}/messages`,
+      key,
+      `${path}/messages`,
       {
         requestId,
         content,
         uploads,
         ...(reply && { replyTo: reply }),
       },
-      target.sendContext(),
+      { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
     );
 
     if (!failure) {
@@ -110,7 +108,7 @@ function useMessageSending<S extends HistoryPage>(
       return true;
     }
 
-    discard(target.key, requestId);
+    discard(key, requestId);
 
     return false;
   };
@@ -118,39 +116,41 @@ function useMessageSending<S extends HistoryPage>(
   return { replyTo, setReplyTo, sendError, sendMessage };
 }
 
-export function useConversation<S extends HistoryPage>(
-  target: ConversationTarget<S>,
+export function useConversation(
+  botId: string,
+  shown: (message: Message) => boolean,
 ) {
+  const key = `bot:${botId}`;
+  const path = agentPath(botId);
   const navigate = useNavigate();
-  const snapshot = useQuery(target.query);
-  const outgoing = useOutgoing(target.key);
-  const sending = useMessageSending(target);
+  const snapshot = useQuery(chatQuery(botId));
+  const outgoing = useOutgoing(key);
+  const sending = useMessageSending(key, path);
 
   const leave = useCallback(() => void navigate({ to: "/" }), [navigate]);
 
-  useChatStream(target, leave);
+  useChatStream(botId, leave);
 
   const live = snapshot.data?.messages;
   const { arrival, remember } = useArrivals(live);
-  const { older, loadEarlier } = useHistory(target.history, remember);
+  const { older, loadEarlier } = useHistory(`${path}/chat/history`, remember);
 
   useEffect(() => {
     if (live) {
-      confirm(
-        target.key,
-        new Set(live.flatMap((message) => message.requestId ?? [])),
-      );
+      confirm(key, new Set(live.flatMap((message) => message.requestId ?? [])));
     }
-  }, [target, live]);
+  }, [key, live]);
 
-  const stop = useMutation({ mutationFn: target.stop });
+  const stop = useMutation({
+    mutationFn: () => send<"abort">(`${path}/abort`, "POST"),
+  });
 
   const messages = mergeMessages(older?.messages ?? [], live ?? []);
   const page = older ?? snapshot.data;
 
   return {
     snapshot,
-    attentionKey: target.key,
+    attentionKey: key,
     outgoing,
     sending,
     stop,
@@ -159,12 +159,12 @@ export function useConversation<S extends HistoryPage>(
     loadEarlier,
     hasMore: page?.hasMore,
     oldest: page?.oldestEntryId,
-    shown: messages.filter(target.shown),
-    reactions: reactionsOf(messages, target.reactionTarget),
+    shown: messages.filter(shown),
+    reactions: reactionsOf(messages, (_message, lastOwner) => lastOwner),
     byEntry: new Map(messages.map((message) => [message.entryId, message])),
     attachmentPath: (entryId: string, index: number) =>
-      `${target.path}/attachments/${encodeURIComponent(entryId)}/${index}`,
-    filePath: (id: string) => `${target.path}/files/${encodeURIComponent(id)}`,
+      `${path}/attachments/${encodeURIComponent(entryId)}/${index}`,
+    filePath: (id: string) => `${path}/files/${encodeURIComponent(id)}`,
   };
 }
 

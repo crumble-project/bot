@@ -1,8 +1,10 @@
 import { useEffect } from "react";
+import { chatSnapshotResponse } from "@crumble/server/contract/api-responses";
 import { follow, queryClient } from "@/lib/api";
 import { onSessionReset } from "@/lib/session";
-import type { HistoryPage } from "./api";
-import type { ConversationTarget } from "./conversation-target";
+import { agentPath, invalidateBots } from "@/features/bots/api";
+import { chatQuery } from "./api";
+import type { ChatSnapshot } from "./api";
 
 type Stream = {
   users: number;
@@ -38,56 +40,52 @@ onSessionReset(() => {
   streams.clear();
 });
 
-function followSnapshots<S extends HistoryPage>(
-  target: ConversationTarget<S>,
-  stream: Stream,
-) {
-  const { queryKey } = target.query;
+function followSnapshots(botId: string, key: string, stream: Stream) {
+  const { queryKey } = chatQuery(botId);
 
   return follow(
-    `${target.path}/events`,
+    `${agentPath(botId)}/events`,
     {
       onOpen: () => void queryClient.invalidateQueries({ queryKey }),
       onEvent: (event, data) => {
         if (event === "snapshot") {
-          queryClient.setQueryData(queryKey, JSON.parse(data));
+          queryClient.setQueryData(
+            queryKey,
+            chatSnapshotResponse.parse(JSON.parse(data)),
+          );
         }
       },
       onGone: () => {
-        void target.refreshList();
+        void invalidateBots();
         stream.onGone?.();
       },
     },
     stream.controller.signal,
   ).finally(() => {
-    if (streams.get(target.key) === stream) {
-      streams.delete(target.key);
+    if (streams.get(key) === stream) {
+      streams.delete(key);
     }
   });
 }
 
-export function useChatStream<S extends HistoryPage>(
-  target: ConversationTarget<S>,
-  onGone: () => void,
-) {
+export function useChatStream(botId: string, onGone: () => void) {
   useEffect(() => {
-    let stream = streams.get(target.key);
+    const key = `bot:${botId}`;
+    let stream = streams.get(key);
 
     if (!stream) {
       const created: Stream = {
         users: 0,
         controller: new AbortController(),
         onGone: null,
-        followsAfterView: () => {
-          const snapshot = queryClient.getQueryData<S>(target.query.queryKey);
-
-          return snapshot !== undefined && target.followsAfterView(snapshot);
-        },
+        followsAfterView: () =>
+          queryClient.getQueryData<ChatSnapshot>(chatQuery(botId).queryKey)
+            ?.status === "running",
       };
 
       stream = created;
-      streams.set(target.key, created);
-      void followSnapshots(target, created);
+      streams.set(key, created);
+      void followSnapshots(botId, key, created);
     }
 
     stream.users++;
@@ -96,7 +94,7 @@ export function useChatStream<S extends HistoryPage>(
     return () => {
       stream.users--;
       stream.onGone = null;
-      release(target.key);
+      release(key);
     };
-  }, [target, onGone]);
+  }, [botId, onGone]);
 }

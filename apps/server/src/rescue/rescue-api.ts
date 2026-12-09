@@ -11,6 +11,7 @@ import {
   rescueConnectionTokenInput,
 } from "../contract/rescue";
 import type { Register } from "../contract/route";
+import { isRescueEpochConflict, isRescueSandboxLost } from "./control-hub";
 import type { ControlTunnelSession, RescueControlHub } from "./control-hub";
 import { Rescue } from "./rescue";
 import type {
@@ -36,51 +37,11 @@ type RescueRoutesOptions = {
   rescueControlHub: RescueControlHub["Service"];
 };
 
-const ARTIFACT_UPLOAD_PATH =
-  /^\/v1\/rescue\/tasks\/([^/]+)\/artifacts\/[^/]+$/u;
-
-const COMPLETE_TASK_PATH = /^\/v1\/rescue\/tasks\/([^/]+)\/complete$/u;
-
-const CONTROL_TUNNEL_PATH = /^\/v1\/rescue\/tasks\/([^/]+)\/control$/u;
-
 const tokenChanged = () => new HTTPException(401, { res: rescueRefusal() });
 
-const controlScopeTaskId = (method: string, path: string): string | null => {
-  if (method !== "GET") {
-    return null;
-  }
-
-  const match = CONTROL_TUNNEL_PATH.exec(path);
-
-  if (!match?.[1]) {
-    return null;
-  }
-
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
-};
-
-const uploadScopeTaskId = (method: string, path: string): string | null => {
-  const match =
-    method === "PUT"
-      ? ARTIFACT_UPLOAD_PATH.exec(path)
-      : method === "POST"
-        ? COMPLETE_TASK_PATH.exec(path)
-        : null;
-
-  if (!match?.[1]) {
-    return null;
-  }
-
-  try {
-    return decodeURIComponent(match[1]);
-  } catch {
-    return null;
-  }
-};
+const canWriteTask = (principal: RescuePrincipal, gliaTaskId: string) =>
+  principal.kind === "connection" ||
+  (principal.kind === "upload" && principal.gliaTaskId === gliaTaskId);
 
 const parseSha256Header = (value: string | undefined) => {
   if (value === undefined) {
@@ -107,16 +68,26 @@ const emptyStream = () =>
     },
   });
 
-const controlOutcome = <A, E, R>(
+const respondControl = <A, E, R>(
+  c: Context<Env, string, object>,
   effect: Effect.Effect<A, E | RescueEpochConflict | RescueSandboxLost, R>,
 ) =>
   effect.pipe(
-    Effect.map((task) => ({ kind: "ok" as const, task })),
-    Effect.catchTag("RescueEpochConflict", (conflict) =>
-      Effect.succeed({ kind: "conflict" as const, conflict }),
+    Effect.map((task) => c.json(task, 200)),
+    Effect.catchIf(isRescueEpochConflict, (conflict) =>
+      Effect.succeed(
+        c.json(
+          {
+            error: "epoch_conflict" as const,
+            driver: conflict.driver,
+            controlEpoch: conflict.controlEpoch,
+          },
+          409,
+        ),
+      ),
     ),
-    Effect.catchTag("RescueSandboxLost", () =>
-      Effect.succeed({ kind: "lost" as const }),
+    Effect.catchIf(isRescueSandboxLost, () =>
+      Effect.succeed(c.json({ error: "sandbox_lost" as const }, 503)),
     ),
   );
 
@@ -168,50 +139,18 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
   register(routes.delegateRescueTask, function* (c) {
     const rescue = yield* Rescue;
 
-    const outcome = yield* controlOutcome(
+    return yield* respondControl(
+      c,
       rescue.delegate(c.req.valid("param").id, c.req.valid("json")),
     );
-
-    if (outcome.kind === "conflict") {
-      return c.json(
-        {
-          error: "epoch_conflict" as const,
-          driver: outcome.conflict.driver,
-          controlEpoch: outcome.conflict.controlEpoch,
-        },
-        409,
-      );
-    }
-
-    if (outcome.kind === "lost") {
-      return c.json({ error: "sandbox_lost" as const }, 503);
-    }
-
-    return c.json(outcome.task, 200);
   });
   register(routes.takeControlRescueTask, function* (c) {
     const rescue = yield* Rescue;
 
-    const outcome = yield* controlOutcome(
+    return yield* respondControl(
+      c,
       rescue.takeControl(c.req.valid("param").id, c.req.valid("json")),
     );
-
-    if (outcome.kind === "conflict") {
-      return c.json(
-        {
-          error: "epoch_conflict" as const,
-          driver: outcome.conflict.driver,
-          controlEpoch: outcome.conflict.controlEpoch,
-        },
-        409,
-      );
-    }
-
-    if (outcome.kind === "lost") {
-      return c.json({ error: "sandbox_lost" as const }, 503);
-    }
-
-    return c.json(outcome.task, 200);
   });
   register(routes.getRescueTaskLive, function* (c) {
     const rescue = yield* Rescue;
@@ -233,13 +172,14 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
 
 function registerScopedRoutes(options: RescueRoutesOptions) {
   const { app, register, rescue, rescueControlHub } = options;
-  const matched = new WeakMap<WeakKey, RescuePrincipal>();
+  const principals = new WeakMap<WeakKey, RescuePrincipal>();
+  const scoped = new WeakSet<WeakKey>();
   const jsonBodyLimit: MiddlewareHandler<Env, string, object> = bodyLimit({
     maxSize: 1024 * 1024,
   });
 
-  const requirePrincipal = (context: WeakKey): RescuePrincipal => {
-    const principal = matched.get(context);
+  const requirePrincipal = (c: WeakKey): RescuePrincipal => {
+    const principal = principals.get(c);
 
     if (!principal) {
       throw tokenChanged();
@@ -256,39 +196,38 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
       return rescueRefusal();
     }
 
-    const controlTaskId = controlScopeTaskId(c.req.method, c.req.path);
-
-    if (controlTaskId !== null) {
-      if (
-        principal.kind !== "control" ||
-        principal.gliaTaskId !== controlTaskId
-      ) {
-        return rescueRefusal();
-      }
-
-      if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
-        return c.json({ error: "WebSocket upgrade required" }, 426);
-      }
-    } else if (principal.kind === "control") {
-      return rescueRefusal();
-    } else if (principal.kind === "upload") {
-      const targetTaskId = uploadScopeTaskId(c.req.method, c.req.path);
-
-      if (targetTaskId === null || targetTaskId !== principal.gliaTaskId) {
-        return rescueRefusal();
-      }
-    }
-
-    matched.set(c, principal);
+    principals.set(c, principal);
 
     return next();
   });
 
-  const enforceBodyLimits: MiddlewareHandler<Env, string, object> = async (
-    c: Context<Env, string, object>,
-    next,
-  ) => {
-    if (c.req.method === "PUT" && ARTIFACT_UPLOAD_PATH.test(c.req.path)) {
+  app.on("GET", "/v1/rescue/tasks/:gliaTaskId/control", async (c, next) => {
+    const principal = requirePrincipal(c);
+
+    if (
+      principal.kind !== "control" ||
+      principal.gliaTaskId !== c.req.param("gliaTaskId")
+    ) {
+      return rescueRefusal();
+    }
+
+    if (c.req.header("upgrade")?.toLowerCase() !== "websocket") {
+      return c.json({ error: "WebSocket upgrade required" }, 426);
+    }
+
+    scoped.add(c);
+
+    return next();
+  });
+
+  app.on(
+    "PUT",
+    "/v1/rescue/tasks/:gliaTaskId/artifacts/:name",
+    async (c, next) => {
+      if (!canWriteTask(requirePrincipal(c), c.req.param("gliaTaskId"))) {
+        return rescueRefusal();
+      }
+
       const length = c.req.header("content-length");
 
       if (
@@ -300,13 +239,38 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
         return c.text("Artifact is larger than 256 MB", 413);
       }
 
+      scoped.add(c);
+
       return next();
+    },
+  );
+
+  app.on("POST", "/v1/rescue/tasks/:gliaTaskId/complete", async (c, next) => {
+    if (!canWriteTask(requirePrincipal(c), c.req.param("gliaTaskId"))) {
+      return rescueRefusal();
+    }
+
+    scoped.add(c);
+
+    return jsonBodyLimit(c, next);
+  });
+
+  const enforceDefaultScope: MiddlewareHandler<Env, string, object> = async (
+    c,
+    next,
+  ) => {
+    if (scoped.has(c)) {
+      return next();
+    }
+
+    if (requirePrincipal(c).kind !== "connection") {
+      return rescueRefusal();
     }
 
     return jsonBodyLimit(c, next);
   };
 
-  app.use(`${RESCUE_PREFIX}*`, enforceBodyLimits);
+  app.use(`${RESCUE_PREFIX}*`, enforceDefaultScope);
 
   register(routes.rescueConnectionInfo, function* (c) {
     const principal = requirePrincipal(c);
@@ -348,26 +312,10 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
       return yield* Effect.die(tokenChanged());
     }
 
-    const outcome = yield* controlOutcome(
+    return yield* respondControl(
+      c,
       service.delegate(task.id, c.req.valid("json")),
     );
-
-    if (outcome.kind === "conflict") {
-      return c.json(
-        {
-          error: "epoch_conflict" as const,
-          driver: outcome.conflict.driver,
-          controlEpoch: outcome.conflict.controlEpoch,
-        },
-        409,
-      );
-    }
-
-    if (outcome.kind === "lost") {
-      return c.json({ error: "sandbox_lost" as const }, 503);
-    }
-
-    return c.json(outcome.task, 200);
   });
 
   register(routes.takeControlRescueTaskByGliaTaskId, function* (c) {
@@ -383,26 +331,10 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
       return yield* Effect.die(tokenChanged());
     }
 
-    const outcome = yield* controlOutcome(
+    return yield* respondControl(
+      c,
       service.takeControl(task.id, c.req.valid("json")),
     );
-
-    if (outcome.kind === "conflict") {
-      return c.json(
-        {
-          error: "epoch_conflict" as const,
-          driver: outcome.conflict.driver,
-          controlEpoch: outcome.conflict.controlEpoch,
-        },
-        409,
-      );
-    }
-
-    if (outcome.kind === "lost") {
-      return c.json({ error: "sandbox_lost" as const }, 503);
-    }
-
-    return c.json(outcome.task, 200);
   });
 
   register(routes.createRescueTask, function* (c) {
@@ -551,7 +483,7 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
   app.get(
     "/v1/rescue/tasks/:gliaTaskId/control",
     upgradeWebSocket((c) => {
-      const principal = matched.get(c);
+      const principal = principals.get(c);
 
       if (!principal || principal.kind !== "control") {
         return {

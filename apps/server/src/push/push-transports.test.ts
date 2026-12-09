@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { createPublicKey, generateKeyPairSync, verify } from "node:crypto";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
 import type { ReplyEvent } from "../contract/reply-event";
 import type { PushDevice } from "./push-model";
 import {
-  apnsHeaders,
   apnsHost,
-  apnsJwt,
+  apnsNotification,
   apnsPayload,
   classifyApnsResponse,
   classifyFcmResponse,
@@ -220,62 +219,27 @@ describe("push transport configuration", () => {
 });
 
 describe("APNs requests", () => {
-  const settings = (keyPath: string) => ({
-    teamId: "TEAM",
-    keyId: "KEY",
-    keyPath,
-    topics: new Set(["com.example.app"]),
-  });
-
   test("the sandbox host serves development devices", () => {
-    expect(apnsHost("development")).toBe("https://api.sandbox.push.apple.com");
-    expect(apnsHost("production")).toBe("https://api.push.apple.com");
+    expect(apnsHost("development")).toBe("api.sandbox.push.apple.com");
+    expect(apnsHost("production")).toBe("api.push.apple.com");
   });
 
-  test("the provider token is signed with the configured key", () => {
-    const dir = tempDir();
-    const keyPath = writeFile(dir, "apns.p8", ecKey.privateKey);
-    const jwt = apnsJwt(settings(keyPath), 1_700_000_000);
-    const [head, claims, signature] = jwt.split(".");
-
-    expect(JSON.parse(Buffer.from(head!, "base64url").toString())).toEqual({
-      alg: "ES256",
-      kid: "KEY",
-    });
-    expect(JSON.parse(Buffer.from(claims!, "base64url").toString())).toEqual({
-      iss: "TEAM",
-      iat: 1_700_000_000,
-    });
-    expect(
-      verify(
-        "SHA256",
-        Buffer.from(`${head}.${claims}`),
-        { key: createPublicKey(ecKey.publicKey), dsaEncoding: "ieee-p1363" },
-        Buffer.from(signature!, "base64url"),
-      ),
-    ).toBe(true);
-  });
-
-  test("headers address the device token and expire a day after signing", () => {
-    const headers = apnsHeaders(
+  test("notifications address the device token and expire a day after signing", () => {
+    const notification = apnsNotification(
       "com.example.app",
       device({ token: "device-token" }),
       event(),
-      "jwt",
       1_000,
     );
 
-    expect(headers).toEqual({
-      ":method": "POST",
-      ":path": "/3/device/device-token",
-      authorization: "bearer jwt",
-      "apns-topic": "com.example.app",
-      "apns-push-type": "alert",
-      "apns-priority": "10",
-      "apns-expiration": "87400",
-      "apns-collapse-id":
+    expect(notification.deviceToken).toBe("device-token");
+    expect(notification.options).toMatchObject({
+      topic: "com.example.app",
+      type: "alert",
+      priority: 10,
+      expiration: 87400,
+      collapseId:
         "1eaf379d048f66ec8483dcd3d121dad64231bc227e0c96f69f20686b82881aa5",
-      "content-type": "application/json",
     });
   });
 

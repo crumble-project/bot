@@ -11,20 +11,9 @@ import {
 } from "@tabler/icons-react";
 import { voiceGatewayConfigInput } from "@crumble/server/contract/voice-gateway";
 import { cn, randomId } from "@/lib/utils";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError } from "@/components/ui/field";
+import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -34,8 +23,9 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { CopyButton, EditorSheet } from "@/components/form-fields";
+import { CopyField, EditorSheet } from "@/components/form-fields";
 import {
+  ConfirmAction,
   Page,
   RowTile,
   Section,
@@ -47,6 +37,7 @@ import {
   QueryState,
   RemoveRowButton,
   SaveBar,
+  useConfigDraft,
 } from "@/components/config-editor";
 import { Heading } from "@/components/table-frame";
 import { botsQuery } from "@/features/bots/api";
@@ -767,54 +758,6 @@ function LinesSection({ draft, bots, errors, gateway, patch }: FieldsProps) {
   );
 }
 
-function ConfirmAction({
-  title,
-  description,
-  action,
-  destructive = false,
-  disabled,
-  onConfirm,
-}: {
-  title: string;
-  description: string;
-  action: string;
-  destructive?: boolean;
-  disabled: boolean;
-  onConfirm: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger
-        render={
-          <Button variant="outline" size="sm" disabled={disabled}>
-            {action}
-          </Button>
-        }
-      />
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant={destructive ? "destructive" : "default"}
-            onClick={() => {
-              setOpen(false);
-              onConfirm();
-            }}
-          >
-            {action}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 function TokenSheet({
   token,
   onClose,
@@ -831,22 +774,11 @@ function TokenSheet({
       onSubmit={onClose}
       onClose={onClose}
     >
-      <Field>
-        <div className="flex items-center gap-1">
-          <Input
-            readOnly
-            aria-label="Voice gateway token"
-            value={token}
-            className="font-mono"
-            onFocus={(event) => event.target.select()}
-          />
-          <CopyButton text={token} />
-        </div>
-        <FieldDescription>
-          Give it to the voice gateway. Anyone with it can send spoken messages
-          to the bots that have a line, as you.
-        </FieldDescription>
-      </Field>
+      <CopyField
+        ariaLabel="Voice gateway token"
+        value={token}
+        description="Give it to the voice gateway. Anyone with it can send spoken messages to the bots that have a line, as you."
+      />
     </EditorSheet>
   );
 }
@@ -933,64 +865,39 @@ function VoiceGatewayEditor({
   gateway: VoiceGateway;
   bots: Array<Bot>;
 }) {
-  const [draft, setDraft] = useState(() => draftOf(gateway.config));
-  const [attempted, setAttempted] = useState(false);
-  const config = configOf(draft);
-  const parsed = voiceGatewayConfigInput.safeParse(config);
-  const errors = voiceErrors(config, bots, parsed);
+  const { draft, errors, patch, save, dirty, submit, reset } = useConfigDraft({
+    saved: gateway.config,
+    toDraft: draftOf,
+    toConfig: configOf,
+    validate: (config) => {
+      const parsed = voiceGatewayConfigInput.safeParse(config);
 
-  const restart = (next: VoiceGatewayConfig) => {
-    setDraft(draftOf(next));
-    setAttempted(false);
-  };
-
-  const save = useMutation({
-    mutationFn: (next: VoiceGatewayConfig) =>
+      return { parsed, errors: voiceErrors(config, bots, parsed) };
+    },
+    save: (next) =>
       call("updateVoiceGateway", "/v1/voice-gateway", "PUT", next),
-    onSuccess: (next) => {
-      restart(next.config);
+    configOfResult: (next) => next.config,
+    onSaved: (next) => {
       queryClient.setQueryData(voiceGatewayQuery.queryKey, next);
     },
   });
 
-  const fields: FieldsProps = {
-    draft,
-    bots,
-    gateway,
-    errors: attempted ? errors : {},
-    patch: (next) => setDraft((current) => ({ ...current, ...next })),
-  };
+  const fields: FieldsProps = { draft, bots, gateway, errors, patch };
 
   return (
     <>
-      {}
       <ConnectionSection {...fields} />
       <form
         className="flex flex-col gap-8"
         aria-busy={save.isPending}
         onSubmit={(event) => {
           event.preventDefault();
-          setAttempted(true);
-
-          if (parsed.success && !Object.keys(errors).length) {
-            save.mutate(parsed.data);
-          }
+          submit();
         }}
       >
         <NumbersSection {...fields} />
         <LinesSection {...fields} />
-        {}
-        <SaveBar
-          dirty={
-            JSON.stringify(config) !==
-            JSON.stringify(configOf(draftOf(gateway.config)))
-          }
-          save={save}
-          onReset={() => {
-            restart(gateway.config);
-            save.reset();
-          }}
-        />
+        <SaveBar dirty={dirty} save={save} onReset={reset} />
       </form>
     </>
   );

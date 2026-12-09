@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Option, Ref } from "effect";
 import type { Scope } from "effect";
+import { makeScopedSlot } from "./scoped-registry";
 
 export type CallLine = { speaker: "bot" | "callee"; text: string };
 
@@ -26,24 +27,17 @@ export class CallNotes extends Context.Service<
   static readonly layer = Layer.effect(
     CallNotes,
     Effect.gen(function* () {
-      const current = yield* Ref.make<Option.Option<CallNoteSource>>(
-        Option.none(),
-      );
+      const slot = yield* makeScopedSlot<CallNoteSource>();
 
       const note: CallNoteSource = (agentId, callId) =>
-        Effect.flatMap(Ref.get(current), (source) =>
+        Effect.flatMap(Ref.get(slot.ref), (source) =>
           Option.match(source, {
             onNone: () => Effect.succeed(Option.none()),
             onSome: (provided) => provided(agentId, callId),
           }),
         );
 
-      const provide = (source: CallNoteSource) =>
-        Effect.acquireRelease(Ref.set(current, Option.some(source)), () =>
-          Ref.set(current, Option.none()),
-        );
-
-      return CallNotes.of({ note, provide });
+      return CallNotes.of({ note, provide: slot.provide });
     }),
   );
 }

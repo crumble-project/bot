@@ -4,7 +4,13 @@ import { IconCheck, IconCopy } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { ErrorAlert } from "@/components/page";
 import { cn } from "@/lib/utils";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
@@ -195,5 +201,47 @@ export function CopyButton({
         )}
       />
     </Button>
+  );
+}
+
+export function CopyField({
+  id,
+  label,
+  ariaLabel,
+  value,
+  description,
+  inputClassName = "font-mono",
+}: {
+  id?: string;
+  label?: string;
+  ariaLabel?: string;
+  value: string;
+  description?: ReactNode;
+  inputClassName?: string;
+}) {
+  const row = (
+    <div className="flex items-center gap-1">
+      <Input
+        id={id}
+        readOnly
+        aria-label={ariaLabel}
+        value={value}
+        className={inputClassName}
+        onFocus={(event) => event.target.select()}
+      />
+      <CopyButton text={value} />
+    </div>
+  );
+
+  if (!label && !description) {
+    return row;
+  }
+
+  return (
+    <Field>
+      {label && <FieldLabel htmlFor={id}>{label}</FieldLabel>}
+      {row}
+      {description && <FieldDescription>{description}</FieldDescription>}
+    </Field>
   );
 }

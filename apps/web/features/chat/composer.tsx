@@ -2,7 +2,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type {
   ChangeEvent,
   ClipboardEvent,
-  DragEvent,
   KeyboardEvent,
   ReactNode,
   RefObject,
@@ -26,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
 import { readDraft, saveDraft } from "./drafts";
+import { useFileDrop } from "@/lib/use-file-drop";
 import { cn, randomId } from "@/lib/utils";
 import type { Bot } from "@/features/bots/api";
 import {
@@ -211,34 +211,6 @@ function isSubmitKey(event: KeyboardEvent) {
     !event.altKey &&
     !event.nativeEvent.isComposing
   );
-}
-
-function useDropTarget(
-  disabled: boolean | undefined,
-  add: (files: Array<File>) => void,
-) {
-  const [dragging, setDragging] = useState(false);
-
-  return {
-    dragging,
-    onDragOver: (event: DragEvent) => {
-      if (disabled) {
-        return;
-      }
-
-      event.preventDefault();
-      setDragging(true);
-    },
-    onDragLeave: () => setDragging(false),
-    onDrop: (event: DragEvent) => {
-      event.preventDefault();
-      setDragging(false);
-
-      if (!disabled) {
-        add([...event.dataTransfer.files]);
-      }
-    },
-  };
 }
 
 function ReplyBanner({
@@ -637,7 +609,7 @@ function useComposer(
 
   const [sending, setSending] = useState(false);
   const mentions = useMentions(draft, setDraft, mentionable);
-  const drop = useDropTarget(disabled, (files) => add(files));
+  const drop = useFileDrop((files) => add(files), disabled);
 
   const canSend = canSendDraft(disabled, sending, draft, uploads);
 
@@ -772,15 +744,13 @@ export function Composer({
     <form
       className={cn(
         "mx-auto flex w-full max-w-4xl flex-col gap-2 p-4 pb-[max(--spacing(4),env(safe-area-inset-bottom))]",
-        drop.dragging && "rounded-[41px] outline-2 outline-dashed outline-ring",
+        drop.over && "rounded-[41px] outline-2 outline-dashed outline-ring",
       )}
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
-      onDragOver={drop.onDragOver}
-      onDragLeave={drop.onDragLeave}
-      onDrop={drop.onDrop}
+      {...drop.handlers}
     >
       <ReplyBanner replyingTo={replyingTo} onCancel={onCancelReply} />
       <ComposerErrors uploads={uploads.length} errors={errors} />

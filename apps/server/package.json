@@ -26,7 +26,6 @@
     "@hono/bun": "1.0.1",
     "@hono/zod-openapi": "1.6.3",
     "@novnc/novnc": "1.7.0",
-    "@octokit/auth-app": "^8.3.1",
     "@peculiar/x509": "^3.1.0",
     "apns2": "^14.0.0",
     "better-auth": "^1.7.14",
@@ -41,7 +40,6 @@
     "open-bot-avatar": "0.5.2",
     "otpauth": "^9.6.0",
     "pele": "1.9.0",
-    "proper-lockfile": "^4.1.2",
     "railway": "3.16.0",
     "reflect-metadata": "^0.2.2",
     "unpdf": "2.1.0",
@@ -49,7 +47,6 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@types/proper-lockfile": "^4.1.4",
     "ajv": "8.20.0",
     "drizzle-kit": "1.0.0-rc.5"
   }

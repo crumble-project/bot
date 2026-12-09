@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
 import { IconPlus, IconTrash } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
@@ -109,4 +111,77 @@ export function QueryState({
   }
 
   return pending ? <Skeleton className="h-64 w-full rounded-xl" /> : null;
+}
+
+export function useConfigDraft<
+  Config,
+  Draft,
+  Result,
+  Parsed extends { success: true; data: Config } | { success: false },
+>({
+  saved,
+  toDraft,
+  toConfig,
+  validate,
+  save: mutationFn,
+  configOfResult,
+  onSaved,
+}: {
+  saved: Config;
+  toDraft: (config: Config) => Draft;
+  toConfig: (draft: Draft) => Config;
+  validate: (config: Config) => {
+    parsed: Parsed;
+    errors: Record<string, string | undefined>;
+  };
+  save: (next: Config) => Promise<Result>;
+  configOfResult: (result: Result) => Config;
+  onSaved: (result: Result) => void | Promise<void>;
+}) {
+  const [draft, setDraft] = useState(() => toDraft(saved));
+  const [attempted, setAttempted] = useState(false);
+  const config = toConfig(draft);
+  const { parsed, errors } = validate(config);
+
+  const restart = (next: Config) => {
+    setDraft(toDraft(next));
+    setAttempted(false);
+  };
+
+  const save = useMutation({
+    mutationFn,
+    onSuccess: async (next) => {
+      restart(configOfResult(next));
+      await onSaved(next);
+    },
+  });
+
+  const dirty =
+    JSON.stringify(config) !== JSON.stringify(toConfig(toDraft(saved)));
+
+  const patch = (next: Partial<Draft>) =>
+    setDraft((current) => ({ ...current, ...next }));
+
+  const submit = () => {
+    setAttempted(true);
+
+    if (parsed.success && !Object.keys(errors).length) {
+      save.mutate(parsed.data);
+    }
+  };
+
+  const reset = () => {
+    restart(saved);
+    save.reset();
+  };
+
+  return {
+    draft,
+    errors: attempted ? errors : {},
+    patch,
+    save,
+    dirty,
+    submit,
+    reset,
+  };
 }

@@ -1,15 +1,13 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { MessageScrollerItem } from "@/components/ui/message-scroller";
-import { agentPath, botsQuery, invalidateBots } from "@/features/bots/api";
+import { botsQuery } from "@/features/bots/api";
 import type { Bot } from "@/features/bots/api";
-import { chatQuery } from "@/features/chat/api";
 import type { ChatSnapshot, Message } from "@/features/chat/api";
 import { useChatJobs } from "@/features/jobs/chat-jobs";
-import { send } from "@/lib/api";
 import { BotAvatar, botColor, botStyle } from "@/components/bot-avatar";
 import { LiveBotAvatar } from "./avatar";
 import { isBusy, workingAvatar, workingLabel, useWorking } from "./working";
@@ -23,7 +21,6 @@ import {
   useConversation,
 } from "@/features/chat/conversation";
 import type { Conversation } from "@/features/chat/conversation";
-import type { ConversationTarget } from "@/features/chat/conversation-target";
 import { DetailsPanel, DetailsSheet } from "./details";
 import { ImageWarning } from "./image-warning";
 import { JobPanel } from "@/features/jobs/jobs";
@@ -105,25 +102,6 @@ function useDetails() {
     setSheet,
   };
 }
-
-const botConversation = (id: string): ConversationTarget<ChatSnapshot> => {
-  const path = agentPath(id);
-
-  return {
-    key: `bot:${id}`,
-    path,
-    history: `${path}/chat/history`,
-    query: chatQuery(id),
-    shown: shownInChat,
-    reactionTarget: (_message, lastOwner) => lastOwner,
-    sendContext: () => ({
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    }),
-    stop: () => send<"abort">(`${path}/abort`, "POST"),
-    followsAfterView: (snapshot) => snapshot.status === "running",
-    refreshList: invalidateBots,
-  };
-};
 
 function mentionableBots(bot: Bot, bots: Array<Bot>) {
   if (!bot.tools.includes(BOT_TOOL.delegate)) {
@@ -383,8 +361,7 @@ function SidePanel({
 }
 
 export function Chat({ botId }: { botId: string }) {
-  const target = useMemo(() => botConversation(botId), [botId]);
-  const { snapshot, ...conversation } = useConversation(target);
+  const { snapshot, ...conversation } = useConversation(botId, shownInChat);
   const bots = useQuery(botsQuery);
   const bot = bots.data?.find((each) => each.id === botId);
 
@@ -439,7 +416,7 @@ export function Chat({ botId }: { botId: string }) {
         <ChatComposer
           bot={bot}
           bots={bots.data ?? []}
-          draftKey={target.key}
+          draftKey={conversation.attentionKey}
           sending={conversation.sending}
           running={running}
           onStop={() => conversation.stop.mutate()}
