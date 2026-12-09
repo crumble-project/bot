@@ -1,0 +1,1 @@
+ALTER TABLE `rescue_connections` ADD `label` text DEFAULT '' NOT NULL;

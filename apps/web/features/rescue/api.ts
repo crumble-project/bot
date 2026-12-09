@@ -12,7 +12,13 @@ import type {
   RescueTask,
   RescueTaskState,
 } from "@crumble/server/contract/rescue";
+import {
+  MAX_RESCUE_CONNECTION_LABEL_LENGTH,
+  MAX_RESCUE_INSTRUCTION_CHARS,
+} from "@crumble/server/contract/rescue";
 import { api, call, queryClient, send } from "@/lib/api";
+
+export { MAX_RESCUE_INSTRUCTION_CHARS };
 
 export type {
   RescueConnectionStatusView,
@@ -41,17 +47,64 @@ export function getRescueConnection(
   );
 }
 
-export function issueRescueConnectionToken(): Promise<RescueConnectionToken> {
+export function issueRescueConnectionToken(
+  label?: string,
+): Promise<RescueConnectionToken> {
   return call(
     "issueRescueConnectionToken",
     "/v1/rescue-connection/token",
     "POST",
+    label === undefined ? undefined : { label },
   );
 }
 
 export function revokeRescueConnection(): Promise<void> {
   return send<"revokeRescueConnection">("/v1/rescue-connection", "DELETE");
 }
+
+export function revokeOneRescueConnection(id: string): Promise<void> {
+  return send<"revokeOneRescueConnection">(
+    `/v1/rescue-connection/${encodeURIComponent(id)}`,
+    "DELETE",
+  );
+}
+
+export type RescueConnectRequest = {
+  port: number;
+  state: string;
+  label: string;
+};
+
+const MAX_RESCUE_CONNECT_STATE_LENGTH = 256;
+
+export function rescueConnectRequest(
+  search: string,
+): RescueConnectRequest | null {
+  const params = new URLSearchParams(search);
+  const connect = params.get("connect") ?? "";
+  const state = params.get("state") ?? "";
+  const port = /^[1-9]\d{3,4}$/u.test(connect) ? Number(connect) : 0;
+
+  if (
+    port < 1024 ||
+    port > 65_535 ||
+    !state ||
+    state.length > MAX_RESCUE_CONNECT_STATE_LENGTH
+  ) {
+    return null;
+  }
+
+  return {
+    port,
+    state,
+    label: (params.get("label") ?? "")
+      .trim()
+      .slice(0, MAX_RESCUE_CONNECTION_LABEL_LENGTH),
+  };
+}
+
+export const rescueConnectTarget = (port: number) =>
+  `http://127.0.0.1:${port}/` as const;
 
 export function listRescueTasks(
   signal?: AbortSignal,
@@ -78,10 +131,14 @@ export function delegateRescueTask(
   id: string,
   botId: string,
   expectedEpoch: number,
+  instruction?: string,
 ): Promise<RescueDelegated> {
+  const trimmed = instruction?.trim();
+
   return call("delegateRescueTask", `${rescueTaskPath(id)}/delegate`, "POST", {
     botId,
     expectedEpoch,
+    ...(trimmed && { instruction: trimmed }),
   });
 }
 

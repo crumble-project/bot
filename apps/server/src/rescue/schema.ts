@@ -20,6 +20,7 @@ export const rescueConnections = sqliteTable(
     id: text("id").primaryKey(),
     tokenHash: text("token_hash").notNull(),
     status: text("status", { enum: RESCUE_CONNECTION_STATUSES }).notNull(),
+    label: text("label").notNull().default(""),
     issuedAt: text("issued_at").notNull(),
     revokedAt: text("revoked_at"),
   },

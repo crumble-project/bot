@@ -32,6 +32,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/config-editor";
 import { CopyButton, EditorSheet } from "@/components/form-fields";
 import {
@@ -53,12 +54,17 @@ import {
   invalidateRescueConnection,
   invalidateRescueTasks,
   issueRescueConnectionToken,
+  MAX_RESCUE_INSTRUCTION_CHARS,
   rescueConnectionQuery,
+  rescueConnectRequest,
+  rescueConnectTarget,
   rescueTasksQuery,
+  revokeOneRescueConnection,
   revokeRescueConnection,
   takeControlRescueTask,
 } from "./api";
 import type {
+  RescueConnectRequest,
   RescueConnectionStatusView,
   RescueConnectionToken,
   RescueExecution,
@@ -82,6 +88,26 @@ function connectCommand(token: string): string {
     typeof window !== "undefined" ? window.location.origin : "https://crumble";
 
   return `glia rescue connect ${origin} ${token}`;
+}
+
+function submitToLoopback(port: number, fields: Record<string, string>) {
+  const form = document.createElement("form");
+
+  form.method = "POST";
+  form.action = rescueConnectTarget(port);
+  form.hidden = true;
+
+  for (const [name, value] of Object.entries(fields)) {
+    const input = document.createElement("input");
+
+    input.type = "hidden";
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+
+  document.body.append(form);
+  form.submit();
 }
 
 function restoreCommand(gliaTaskId: string): string {
@@ -199,41 +225,112 @@ function RescueTokenSheet({
   );
 }
 
+function ConnectComputerSection({
+  request,
+  onDone,
+}: {
+  request: RescueConnectRequest;
+  onDone: () => void;
+}) {
+  const connect = useMutation({
+    mutationFn: async () => {
+      const issued = await issueRescueConnectionToken(request.label);
+
+      submitToLoopback(request.port, {
+        token: issued.token,
+        state: request.state,
+        origin: window.location.origin,
+      });
+    },
+    onSuccess: onDone,
+  });
+
+  return (
+    <Section
+      title="Connect this computer"
+      description="Glia asked to connect a computer to this Crumble account. Confirm only if you just ran glia rescue connect on that computer."
+    >
+      <SettingRow
+        tile={
+          <RowTile>
+            <IconDeviceLaptop />
+          </RowTile>
+        }
+        title={
+          <span className="truncate">
+            {request.label
+              ? `Connect this computer (${request.label})`
+              : "Connect this computer"}
+          </span>
+        }
+        description={
+          connect.error ? (
+            <FieldError>{connect.error.message}</FieldError>
+          ) : (
+            `Issues a Rescue connection token and sends it to Glia at ${rescueConnectTarget(request.port)} on this computer.`
+          )
+        }
+      >
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={connect.isPending}
+          onClick={onDone}
+        >
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          disabled={connect.isPending}
+          onClick={() => connect.mutate()}
+        >
+          Connect this computer
+        </Button>
+      </SettingRow>
+    </Section>
+  );
+}
+
 function ConnectionSection({
   connection,
 }: {
   connection: RescueConnectionStatusView;
 }) {
   const issue = useMutation({
-    mutationFn: issueRescueConnectionToken,
+    mutationFn: () => issueRescueConnectionToken(),
     onSuccess: invalidateRescueConnection,
   });
 
   const revoke = useMutation({
+    mutationFn: revokeOneRescueConnection,
+    onSuccess: invalidateRescueConnection,
+  });
+
+  const revokeAll = useMutation({
     mutationFn: revokeRescueConnection,
     onSuccess: invalidateRescueConnection,
   });
 
-  const pending = issue.isPending || revoke.isPending;
-  const error = issue.error ?? revoke.error;
+  const pending = issue.isPending || revoke.isPending || revokeAll.isPending;
+  const error = issue.error ?? revoke.error ?? revokeAll.error;
 
   const descriptionOf = () => {
     if (error) {
       return <FieldError>{error.message}</FieldError>;
     }
 
-    if (connection.connected && connection.issuedAt) {
-      return `Active since ${new Date(connection.issuedAt).toLocaleString()}. Saving finished Glia tasks does not give a bot Control.`;
+    if (connection.connected) {
+      return "Each computer has its own connection. Saving finished Glia tasks does not give a bot Control.";
     }
 
-    return "Not connected. Issue a scoped Rescue token to link your Glia identity.";
+    return "Not connected. Run glia rescue connect with this server's address on your computer, or issue a token to paste there.";
   };
 
   return (
     <>
       <Section
-        title="Connection"
-        description="A trusted Crumble account linked to your Glia identity. A Connection lets Rescue save work and authorizes nothing more."
+        title="Connections"
+        description="Computers whose Glia is linked to this Crumble account. A Connection lets Rescue save and control that computer's tasks and authorizes nothing more."
       >
         <SettingRow
           tile={
@@ -243,7 +340,7 @@ function ConnectionSection({
           }
           title={
             <>
-              <span>Glia Rescue connection</span>
+              <span>Glia Rescue connections</span>
               <Badge variant={connection.connected ? "secondary" : "outline"}>
                 {connection.connected ? "Connected" : "Not connected"}
               </Badge>
@@ -251,35 +348,50 @@ function ConnectionSection({
           }
           description={descriptionOf()}
         >
-          {connection.connected ? (
-            <>
-              <ConfirmAction
-                title="Issue a new Rescue connection token?"
-                description="The current connection token stops working immediately. Saved Rescue tasks are preserved."
-                action="Issue new token"
-                disabled={pending}
-                onConfirm={() => issue.mutate()}
-              />
-              <ConfirmAction
-                title="Revoke the Rescue connection?"
-                description="Glia will no longer be able to save new tasks to this account until you connect again. All saved tasks and artifacts are preserved."
-                action="Revoke"
-                destructive
-                disabled={pending}
-                onConfirm={() => revoke.mutate()}
-              />
-            </>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
+          {connection.connections.length > 1 && (
+            <ConfirmAction
+              title="Revoke all Rescue connections?"
+              description="Glia on every connected computer will no longer be able to save new tasks to this account until you connect again. All saved tasks and artifacts are preserved."
+              action="Revoke all"
+              destructive
               disabled={pending}
-              onClick={() => issue.mutate()}
-            >
-              Issue token
-            </Button>
+              onConfirm={() => revokeAll.mutate()}
+            />
           )}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={pending}
+            onClick={() => issue.mutate()}
+          >
+            Issue token
+          </Button>
         </SettingRow>
+        {connection.connections.map((item) => (
+          <SettingRow
+            key={item.id}
+            tile={
+              <RowTile>
+                <IconDeviceLaptop />
+              </RowTile>
+            }
+            title={
+              <span className="truncate">
+                {item.label || "Unnamed computer"}
+              </span>
+            }
+            description={`Connected ${new Date(item.issuedAt).toLocaleString()}`}
+          >
+            <ConfirmAction
+              title="Revoke this Rescue connection?"
+              description="Glia on this computer will no longer be able to save new tasks to this account until you connect it again. Other computers stay connected, and all saved tasks and artifacts are preserved."
+              action="Revoke"
+              destructive
+              disabled={pending}
+              onConfirm={() => revoke.mutate(item.id)}
+            />
+          </SettingRow>
+        ))}
       </Section>
       {issue.data && (
         <RescueTokenSheet issued={issue.data} onClose={() => issue.reset()} />
@@ -301,9 +413,16 @@ function DelegateSheet({
     defaultBotId(task, bots),
   );
 
+  const [instruction, setInstruction] = useState("");
+
   const delegate = useMutation({
     mutationFn: (selectedBotId: string) =>
-      delegateRescueTask(task.id, selectedBotId, task.controlEpoch),
+      delegateRescueTask(
+        task.id,
+        selectedBotId,
+        task.controlEpoch,
+        instruction,
+      ),
     onSuccess: async () => {
       await invalidateRescueTasks();
       onClose();
@@ -336,6 +455,22 @@ function DelegateSheet({
         <FieldDescription>
           Control epoch {task.controlEpoch}. The selected bot becomes the single
           driver allowed to send new instructions.
+        </FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="rescue-delegate-instruction">
+          Instruction
+        </FieldLabel>
+        <Textarea
+          id="rescue-delegate-instruction"
+          value={instruction}
+          maxLength={MAX_RESCUE_INSTRUCTION_CHARS}
+          rows={4}
+          onChange={(event) => setInstruction(event.target.value)}
+        />
+        <FieldDescription>
+          Optional. What the bot should do with the task. The bot starts on it
+          at once; without an instruction, it only takes control.
         </FieldDescription>
       </Field>
     </EditorSheet>
@@ -706,6 +841,10 @@ export function RescuePanel() {
   const tasks = useQuery(rescueTasksQuery);
   const bots = useQuery(botsQuery);
 
+  const [connectRequest, setConnectRequest] = useState(() =>
+    rescueConnectRequest(window.location.search),
+  );
+
   const pending = connection.isPending || tasks.isPending || bots.isPending;
   const error = connection.error ?? tasks.error ?? bots.error;
 
@@ -714,6 +853,12 @@ export function RescuePanel() {
       <QueryState pending={pending} error={error} />
       {connection.data && tasks.data && bots.data && (
         <>
+          {connectRequest && (
+            <ConnectComputerSection
+              request={connectRequest}
+              onDone={() => setConnectRequest(null)}
+            />
+          )}
           <ConnectionSection connection={connection.data} />
           <TasksSection tasks={tasks.data.tasks} bots={bots.data} />
         </>
