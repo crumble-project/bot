@@ -23,6 +23,9 @@ import { resolveRuntimeMode } from "../bots/runtime";
 import { agentInput } from "../contract/agents";
 import type { Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
+import { Store } from "../../test/support/store";
+import { AgentRepository } from "../bot-store/agent-repository";
+import { readProfile } from "../bot-store/profile-folder";
 import { BOT_TOOL } from "../contract/tools";
 import { formatEntryId } from "../shared/entry-ids";
 import { AxonAgentRuntime } from "./axon-agent-runtime";
@@ -191,6 +194,70 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
 
     await runtime.close();
     expect(runtime.activeSessionCount()).toBe(0);
+  });
+
+  test("executes its scoped avatar edit through Axon client tools without optional grants", async () => {
+    const directory = makeTempDir("crumble-axon-avatar-");
+    const store = new Store(directory);
+    const stored = store.createAgent(
+      agentInput.parse({ name: "Aster", tools: [] }),
+    );
+    const agent = { ...stored, model: "local/m" };
+    const repo = store.run(AgentRepository);
+    const token = "avatar-test-token";
+    using soma = startScriptedSomaServer({
+      token,
+      replies: [
+        {
+          blocks: [
+            {
+              type: "tool_call",
+              callId: "avatar-edit",
+              name: "avatar",
+              args: { action: "update", avatar: { color: "#123456" } },
+            },
+          ],
+        },
+        { blocks: [{ type: "text", text: "Saved." }] },
+      ],
+    });
+    const runtime = trackRuntime(
+      new AxonAgentRuntime(
+        directory,
+        runtimeCallbacks({
+          currentAgent: (snapshot) => store.getAgent(snapshot.id),
+          writeAvatar: (id, avatar, expected) =>
+            store.runtime.runPromise(repo.update(id, { avatar }, expected)),
+        }),
+        {
+          axonBin,
+          backend: {
+            kind: "soma",
+            soma: { endpoint: soma.url, token },
+            models: ["local/m"],
+            defaultModel: "local/m",
+            defaultThinking: "off",
+          },
+        },
+      ),
+    );
+    try {
+      const conversation = await runtime.openChat(agent);
+      expect(
+        (
+          await runtime.wait(
+            await runtime.submit(agent, conversation, "Change your body color"),
+            agent,
+          )
+        ).status,
+      ).toBe("done");
+      expect(
+        readProfile(path.join(directory, "profiles"), agent.id).avatar.color,
+      ).toBe("#123456");
+    } finally {
+      await runtime.close();
+      store.close();
+    }
   });
 
   test.each(["replaced", "cleared"] as const)(

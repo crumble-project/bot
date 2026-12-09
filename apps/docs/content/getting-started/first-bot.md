@@ -9,7 +9,7 @@ A bot is something you set up once and keep, so the few minutes you spend on
 its instructions pay off for months.
 
 1. In the web app, click **+** next to **Bots** in the sidebar.
-2. Pick an avatar, choose its body and eye colors, and enter a name.
+2. Enter a name.
 3. Choose a provider, select a model from its dropdown, and choose a reasoning level.
 4. Write the bot's instructions: who it is, what it's responsible for, and how
    it should talk to you.
@@ -41,21 +41,15 @@ information you or the bot may have written there.
 
 ## Customize an avatar
 
-In the bot's settings, click its avatar to open the editor. Choose a shape from
-**Gallery**, or paste an Open Bot Avatar definition into **Import**. Invalid
-geometry is rejected with validation errors. Click **Save** to keep your changes.
+Ask a bot in chat to change its own avatar directly. Every enabled bot has
+the `avatar` tool; no extra capability is required. It can read its avatar or update its shape, body
+color, eye color, and material. Omitted fields stay unchanged.
 
-**Material** makes the avatar **Flat**, **Fluffy**, or **Glass**. Fluffy and Glass
-show on animated avatars at least 32 pixels wide in browsers with WebGL2.
-Smaller avatars, static previews, and the Apple and Android apps stay flat.
-
-To design a shape, open **Generate** and enter a description. Click
-**Copy generation prompt**, give the prompt to any bot or model, then paste its
-JSON response into **Import**. The copied prompt includes your description.
-For self-hosted bots, the editor saves the avatar in `avatar.json` in the [profile folder](/contributing/architecture#on-disk). It contains the same shape, colors, and optional material as the API’s `avatar` field.
-
-Crumble doesn't call a model from the avatar editor. A bot can also suggest its
-own definition in chat for you to import.
+The tool accepts validated Open Bot Avatar v1 geometry, hex colors, and the
+`flat`, `fluffy`, or `glass` material. It cannot change another bot or other
+profile settings. Changes are saved in its [profile folder](/contributing/architecture#on-disk)
+as `avatar.json` and included in profile downloads. If the profile changes during the turn, the tool rejects the edit.
+Ask the bot to reconcile its draft with the current profile in a new turn.
 
 The `/avatars` page previews the idle, thinking, working, waiting, blocked,
 and done states. Select a bot and click **Save avatar to bot** to apply your

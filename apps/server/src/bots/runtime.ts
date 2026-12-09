@@ -51,6 +51,8 @@ import { isCallOnly } from "../shared/chat-only";
 import type { defineAnchorTask } from "../shared/anchor-task";
 import { ProviderModels } from "../providers/providers";
 import { memoryExtension } from "../memory/memory-tool";
+import { avatarExtension } from "./avatar-tool";
+import type { AvatarStore } from "./avatar-tool";
 import type { MemoryStore } from "../memory/memory-tool";
 import { SettingsRepository } from "../shared/settings-repository";
 import { AgentRepository } from "../bot-store/agent-repository";
@@ -121,33 +123,36 @@ export function resolveRuntimeMode(
   return "pi";
 }
 
-export type RuntimeCallbacks = MemoryStore & {
-  models: Models;
-  currentAgent: (agent: Agent) => Agent | null;
-  ownerTimezone: () => string | undefined;
-  skillLibrary: BotSkills["Service"];
-  library: Library["Service"];
-  validateFiles: (
-    agentId: string,
-    ids: ReadonlyArray<string>,
-  ) => Effect.Effect<void, InvalidInput>;
-  resolveFiles: (
-    agentId: string,
-    ids: ReadonlyArray<string>,
-  ) => Effect.Effect<Array<ResolvedFile>>;
-  existingFiles: (
-    agentId: string,
-    ids: ReadonlyArray<string>,
-  ) => Effect.Effect<Set<string>>;
-  extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
-  jobExtensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
-  conversationKinds: () => Array<ConversationKind>;
-  env: (
-    agent: Agent,
-    target: EnvTarget,
-    context: PiContext,
-  ) => ExecutionEnv | undefined | Promise<ExecutionEnv | undefined>;
-};
+export type RuntimeCallbacks = MemoryStore &
+  AvatarStore & {
+    models: Models;
+    currentAgent: (agent: Agent) => Agent | null;
+    ownerTimezone: () => string | undefined;
+    skillLibrary: BotSkills["Service"];
+    library: Library["Service"];
+    validateFiles: (
+      agentId: string,
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<void, InvalidInput>;
+    resolveFiles: (
+      agentId: string,
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<Array<ResolvedFile>>;
+    existingFiles: (
+      agentId: string,
+      ids: ReadonlyArray<string>,
+    ) => Effect.Effect<Set<string>>;
+    extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
+    jobExtensions: (
+      agent: Agent,
+    ) => Array<Extension> | Promise<Array<Extension>>;
+    conversationKinds: () => Array<ConversationKind>;
+    env: (
+      agent: Agent,
+      target: EnvTarget,
+      context: PiContext,
+    ) => ExecutionEnv | undefined | Promise<ExecutionEnv | undefined>;
+  };
 
 export type RuntimeSnapshot = {
   conversationId: string;
@@ -175,6 +180,7 @@ type HarnessRecord = {
   choices: { agent: Agent };
   snapshots: Map<ConversationId, Agent>;
   memory: BotTool;
+  avatar: BotTool;
   skill: BotTool;
   skillManage: BotTool;
   library: BotTool;
@@ -530,6 +536,12 @@ class PiAgentRuntime {
       (conversationId) => snapshots.get(conversationId) ?? agent,
     );
 
+    const { tool: avatar, extension: avatarTools } = avatarExtension(
+      agent,
+      this.callbacks,
+      this.callbacks.currentAgent,
+      (conversationId) => snapshots.get(conversationId) ?? agent,
+    );
     const { skill, skillManage } = this.skillTools(agent);
 
     const registry = createRegistry();
@@ -539,6 +551,7 @@ class PiAgentRuntime {
       tools: [skill, skillManage],
     });
 
+    registry.install(avatarTools);
     registry.install(memoryTools);
     registry.install(skillExtension);
     const library = this.libraryTools(agent);
@@ -551,6 +564,7 @@ class PiAgentRuntime {
 
     return {
       memory,
+      avatar,
       skill,
       skillManage,
       memoryExtension: memoryTools,
@@ -687,6 +701,7 @@ class PiAgentRuntime {
   ) {
     return {
       memory: agent.tools.includes(BOT_TOOL.memory) ? [record.memory] : [],
+      avatar: record.avatar,
       skill: skillCount > 0 ? [record.skill] : [],
       skillManage: record.skillManage,
       library: record.library,
@@ -1552,6 +1567,20 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
                 .get(agentId)
                 .pipe(Effect.map((agent) => agent?.memory ?? "")),
             ),
+          writeAvatar: async (agentId, avatar, expectedProfileRevision) => {
+            const result = await Effect.runPromise(
+              agents.update(agentId, { avatar }, expectedProfileRevision).pipe(
+                Effect.match({
+                  onFailure: (error) => ({ error }),
+                  onSuccess: (agent) => ({ agent }),
+                }),
+              ),
+            );
+            if ("error" in result) {
+              throw result.error;
+            }
+            return result.agent;
+          },
           writeMemory: async (agentId, content, expectedProfileRevision) => {
             const result = await Effect.runPromise(
               agents.setMemory(agentId, content, expectedProfileRevision).pipe(
