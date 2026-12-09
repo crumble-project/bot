@@ -409,7 +409,7 @@ async function ensureAgentModels(models: Models, agent: Agent) {
   }
 }
 
-class PiAgentRuntime {
+export class AgentRuntime {
   private readonly skillReads = new SkillReads();
   private readonly records: HarnessFiles<HarnessRecord>;
   constructor(
@@ -1297,208 +1297,12 @@ class PiAgentRuntime {
   }
 }
 
-const piAgentCores = new WeakMap<AgentRuntime, PiAgentRuntime>();
+export type AgentRuntimeService = Pick<AgentRuntime, keyof AgentRuntime>;
 
-function coreOf(runtime: AgentRuntime): PiAgentRuntime {
-  const core = piAgentCores.get(runtime);
-
-  if (!core) {
-    throw new Error("AgentRuntime is not initialized");
-  }
-
-  return core;
-}
-
-export class AgentRuntime {
-  constructor(dataDir: string, callbacks: RuntimeCallbacks) {
-    piAgentCores.set(this, new PiAgentRuntime(dataDir, callbacks));
-  }
-
-  validateFiles(agentId: string, ids: ReadonlyArray<string>) {
-    return coreOf(this).validateFiles(agentId, ids);
-  }
-
-  resolveFiles(agentId: string, ids: ReadonlyArray<string>) {
-    return coreOf(this).resolveFiles(agentId, ids);
-  }
-
-  documents(agent: Agent) {
-    return coreOf(this).documents(agent);
-  }
-
-  usage(agent: Agent) {
-    return coreOf(this).usage(agent);
-  }
-
-  openChat(agent: Agent) {
-    return coreOf(this).openChat(agent);
-  }
-
-  openAnchored(
-    agent: Agent,
-    anchor: ReturnType<typeof defineAnchorTask>,
-    init: (tx: Tx, id: ConversationId) => Promise<void>,
-  ) {
-    return coreOf(this).openAnchored(agent, anchor, init);
-  }
-
-  contextWindow(agent: Agent, choice: Pick<Agent, "provider" | "model">) {
-    return coreOf(this).contextWindow(agent, choice);
-  }
-
-  settledTurn(agent: Agent, conversationId: string, submissionId: string) {
-    return coreOf(this).settledTurn(agent, conversationId, submissionId);
-  }
-
-  acceptsImages(agent: Agent) {
-    return coreOf(this).acceptsImages(agent);
-  }
-
-  complete(
-    agent: Agent,
-    systemPrompt: string,
-    text: string,
-    signal?: AbortSignal,
-  ) {
-    return coreOf(this).complete(agent, systemPrompt, text, signal);
-  }
-
-  compact(agent: Agent, conversationId: string) {
-    return coreOf(this).compact(agent, conversationId);
-  }
-
-  prepareInput(agent: Agent, text: string, replyTo: string | undefined) {
-    return coreOf(this).prepareInput(agent, text, replyTo);
-  }
-
-  submit(
-    agent: Agent,
-    conversationId: string,
-    text: string,
-    requestId?: string,
-    options?: {
-      input?: PreparedInput | undefined;
-      origin?: InputOrigin;
-      files?: Array<ResolvedFile> | undefined;
-    },
-  ) {
-    return coreOf(this).submit(agent, conversationId, text, requestId, options);
-  }
-
-  recordBotMessage(
-    agent: Agent,
-    conversationId: string,
-    event: BotMessageEvent,
-    requestId: string,
-  ) {
-    return coreOf(this).recordBotMessage(
-      agent,
-      conversationId,
-      event,
-      requestId,
-    );
-  }
-
-  recordCallEvent(
-    agent: Agent,
-    conversationId: string,
-    event: CallEventData,
-    requestId: string,
-  ) {
-    return coreOf(this).recordCallEvent(
-      agent,
-      conversationId,
-      event,
-      requestId,
-    );
-  }
-
-  attachment(agent: Agent, entryId: string, index: number) {
-    return coreOf(this).attachment(agent, entryId, index);
-  }
-
-  wait(
-    submissionId: string,
-    agent: Agent,
-    context: PiContext = BACKGROUND_CONTEXT,
-  ) {
-    return coreOf(this).wait(submissionId, agent, context);
-  }
-
-  snapshot(agent: Agent, conversationId: string, options?: SnapshotOptions) {
-    return coreOf(this).snapshot(agent, conversationId, options);
-  }
-
-  history(agent: Agent, options?: HistoryOptions) {
-    return coreOf(this).history(agent, options);
-  }
-
-  jobs(agent: Agent, kind: JobKindName) {
-    return coreOf(this).jobs(agent, kind);
-  }
-
-  jobNeed(agent: Agent) {
-    return coreOf(this).jobNeed(agent);
-  }
-
-  answerJob(
-    agent: Agent,
-    kind: string,
-    answer: { name: string; questionId: string; text: string; by?: string },
-  ) {
-    return coreOf(this).answerJob(agent, kind, answer);
-  }
-
-  turnWork(agent: Agent, submissionId: string) {
-    return coreOf(this).turnWork(agent, submissionId);
-  }
-
-  jobHistory(
-    agent: Agent,
-    kind: JobKindName,
-    name: string,
-    options?: HistoryOptions,
-  ) {
-    return coreOf(this).jobHistory(agent, kind, name, options);
-  }
-
-  conversationHistory(
-    agent: Agent,
-    conversationId: string,
-    options?: HistoryOptions,
-  ) {
-    return coreOf(this).conversationHistory(agent, conversationId, options);
-  }
-
-  response(agent: Agent, conversationId: string, submissionId: string) {
-    return coreOf(this).response(agent, conversationId, submissionId);
-  }
-
-  watch(
-    agent: Agent,
-    conversationId: string,
-    callback: RuntimeWatch,
-    options?: SnapshotOptions,
-  ) {
-    return coreOf(this).watch(agent, conversationId, callback, options);
-  }
-
-  abort(agent: Agent, conversationId: string) {
-    return coreOf(this).abort(agent, conversationId);
-  }
-
-  deleteAgent(agentId: string) {
-    return coreOf(this).deleteAgent(agentId);
-  }
-
-  close() {
-    return coreOf(this).close();
-  }
-}
-
-export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
-  "crumble/bots/BotRuntime",
-) {
+export class BotRuntime extends Context.Service<
+  BotRuntime,
+  AgentRuntimeService
+>()("crumble/bots/BotRuntime") {
   static layer(
     dataDir: string,
     options: Pick<
@@ -1570,7 +1374,7 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
         const mode = resolveRuntimeMode(process.env);
 
         return yield* Effect.acquireRelease(
-          Effect.sync((): AgentRuntime => {
+          Effect.sync((): AgentRuntimeService => {
             if (mode === "axon") {
               return new AxonAgentRuntime(dataDir, callbacks, {
                 axonBin: process.env["CRUMBLE_AXON_BIN"]?.trim() || undefined,

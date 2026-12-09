@@ -6,7 +6,7 @@ import type { activityFeedResponse } from "../contract/api-responses";
 import type { Register } from "../contract/route";
 import { decodeCursor, activityPage } from "./activity";
 import { AgentRepository } from "../bot-store/agent-repository";
-import type { AgentRuntime } from "../bots/runtime";
+import type { AgentRuntimeService } from "../bots/runtime";
 import type { BotLookup } from "../bot-ports/bot-lookup";
 import { ConversationRepository } from "../bot-store/conversation-repository";
 import { InvalidInput } from "../shared/errors";
@@ -19,7 +19,7 @@ export function registerActivityRoutes(options: {
     AgentRepository | ConversationRepository | LearnedChangeRepository
   >;
   service: BotLookup;
-  runtime: AgentRuntime;
+  runtime: AgentRuntimeService;
 }) {
   const { register, service, runtime } = options;
 

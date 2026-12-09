@@ -171,13 +171,15 @@ function script(
 
     if (role === "job") {
       if (last.role === "user")
-        return call("computer_use", { action: "capture" });
-
-      if (last.role === "toolResult" && textOf(last).includes("window 101"))
         return call("computer_use", {
-          action: "set_value",
-          element: 2,
-          value: "Ada",
+          tool: "get_window_state",
+          args: { window_id: 101 },
+        });
+
+      if (last.role === "toolResult" && textOf(last).includes("s1"))
+        return call("computer_use", {
+          tool: "set_value",
+          args: { element_token: "s1:2", value: "Ada" },
         });
 
       return fauxAssistantMessage([fauxText("Filled in Ada.")]);
@@ -444,7 +446,7 @@ test("a desktop job's prompt lists the bot's logins; the bot's chat gets request
       "<desktop_logins>",
       "Logins the owner gave this bot, with the hosts each works for:",
       "- github: github.com, *.github.com",
-      "To sign in, read the sign-in page, then call computer_use with action='fill_login', login, field (username, password, or one_time_code), and the field's ref. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
+      "To sign in, read the sign-in page, then call computer_use with tool='fill_login' and args { login, field (username, password, or one_time_code), ref }. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
       "</desktop_logins>",
     ].join("\n"),
   );

@@ -6,7 +6,7 @@ import type { Register } from "../contract/route";
 import { registerAgentRoutes } from "../bots/agents-api";
 import { registerExecutionRoutes } from "../bots/executions-api";
 import { registerBotActivityRoutes } from "../bots/bot-activity-api";
-import type { AgentRuntime } from "../bots/runtime";
+import type { AgentRuntimeService } from "../bots/runtime";
 import type { BotsAccess } from "../bots/bots";
 import { registerChatRoutes } from "../bots/chat-api";
 import { registerDesktopRoutes } from "../bot-desktop/desktop-api";
@@ -82,7 +82,7 @@ export type ApiServices =
 
 export type ApiBots = BotsAccess & {
   core: Runner<ApiServices>;
-  runtime: AgentRuntime;
+  runtime: AgentRuntimeService;
 };
 
 type ApiApp = ReturnType<typeof contractApp>;

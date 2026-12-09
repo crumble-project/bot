@@ -383,7 +383,7 @@ export function jobLoginSection(logins: ReadonlyArray<Login>) {
   return [
     "Logins the owner gave this bot, with the hosts each works for:",
     ...hostLines(logins),
-    "To sign in, read the sign-in page, then call computer_use with action='fill_login', login, field (username, password, or one_time_code), and the field's ref. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
+    "To sign in, read the sign-in page, then call computer_use with tool='fill_login' and args { login, field (username, password, or one_time_code), ref }. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
   ].join("\n");
 }
 

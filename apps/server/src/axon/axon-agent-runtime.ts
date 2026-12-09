@@ -26,7 +26,7 @@ import type { BotTool } from "../bot-ports/conversation-kind";
 import { CHAT_STYLE } from "../bot-ports/conversation-kind";
 import { clockInstructions, conversationPromptParts } from "../bots/prompts";
 import type {
-  AgentRuntime,
+  AgentRuntimeService,
   PreparedInput,
   RuntimeCallbacks,
   RuntimeSnapshot,
@@ -743,7 +743,7 @@ function buildEntryMetadata(
   return z.json().parse(metadata);
 }
 
-export class AxonAgentRuntime implements AgentRuntime {
+export class AxonAgentRuntime implements AgentRuntimeService {
   private readonly dataDir: string;
   private readonly axonRootDir: string;
   private readonly callbacks: RuntimeCallbacks;

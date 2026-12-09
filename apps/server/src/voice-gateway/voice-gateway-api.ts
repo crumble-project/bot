@@ -8,7 +8,7 @@ import { accessOf, noServices } from "../shared/runner";
 import { ExecutionRepository } from "../bot-store/execution-repository";
 import type { BotsAccess } from "../bots/bots";
 import { chatEventStream } from "../bots/chat-api";
-import type { AgentRuntime } from "../bots/runtime";
+import type { AgentRuntimeService } from "../bots/runtime";
 import type { Execution } from "../shared/domain";
 import { Conflict, NotFound } from "../shared/errors";
 import { streamEvents } from "../shared/event-stream";
@@ -34,7 +34,7 @@ type VoiceGatewayRoutesOptions = {
   register: Register<Env, VoiceGateway | ExecutionRepository>;
   voiceGateway: VoiceGateway["Service"];
   service: BotsAccess;
-  runtime: AgentRuntime;
+  runtime: AgentRuntimeService;
 };
 
 const tokenChanged = () =>

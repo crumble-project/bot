@@ -1,28 +1,25 @@
 import type { Context } from "@earendil-works/chord";
-import { hostMatches } from "../shared/domain";
+import { z } from "zod";
 import { loginFieldInput } from "../contract/secrets";
 import type { LoginField } from "../contract/secrets";
 import type { LoginFill, LoginSummary } from "../logins/login-fill";
-import type { ComputerUseArgs } from "./computer-use-args";
-import type { ComputerUseResult } from "./computer-use";
+import { hostMatches } from "../shared/domain";
 import {
   codeOf,
   driverCall,
+  isChromium,
   listWindows,
   messageOf,
-  ourNames,
   refusalOf,
-  isChromium,
-  sh,
-} from "./computer-use-driver";
-import {
-  currentPage,
-  pageHost,
-  refOf,
   scrubText,
+  sh,
   textResult,
-} from "./computer-use-state";
-import type { ComputerUseState } from "./computer-use-state";
+} from "./computer-use";
+import type {
+  ComputerUseResult,
+  ComputerUseState,
+  DriverArgs,
+} from "./computer-use";
 
 export type DesktopFill = {
   value: string;
@@ -42,8 +39,26 @@ type Target = {
   field: LoginField;
   ref: string;
   host: string;
-  ids: { target_id: string; tab_id: string };
+  targetId?: string | undefined;
+  tabId?: string | undefined;
 };
+
+const UNKNOWN_CHROMIUM = "unknown";
+
+const loose = <T extends z.ZodType>(schema: T) =>
+  schema.optional().catch(undefined);
+
+const tabSchema = z.object({
+  tab_id: z.string(),
+  url: loose(z.string()),
+  active: loose(z.boolean()),
+});
+
+const browserStateSchema = z.object({
+  target_id: loose(z.string()),
+  tabs: loose(z.array(tabSchema)),
+  page: loose(z.object({ url: loose(z.string()) })),
+});
 
 const refused = (text: string): ComputerUseResult =>
   textResult(`REFUSED: ${text}`, true);
@@ -51,39 +66,14 @@ const refused = (text: string): ComputerUseResult =>
 const noLoginFor = (host: string) =>
   `No login of this bot covers ${host}. Say so in your answer, naming ${host}, so the bot can ask the owner for a login.`;
 
-function pageOf(
-  state: ComputerUseState,
-  ref: string,
-):
-  | { latest: NonNullable<ComputerUseState["lastRead"]>; url: string }
-  | Refusal {
-  const latest = state.lastRead;
-  const url = currentPage(state);
+const label = (name: string, field: LoginField) => `[login ${name} ${field}]`;
 
-  if (!latest || url === undefined) {
-    return {
-      refused: "read the sign-in page, then fill_login with a ref from it",
-    };
+function pageHost(url: string | undefined) {
+  if (!url || !URL.canParse(url)) {
+    return;
   }
 
-  const element = refOf(state, ref);
-
-  if (!element) {
-    return { refused: `${ref} is not in the latest read; read the page again` };
-  }
-
-  if (element.frame !== "main") {
-    return {
-      refused:
-        "fill_login fills fields of the page itself, not of embedded frames",
-    };
-  }
-
-  if (element.role !== "textbox") {
-    return { refused: `${ref} is not a text field` };
-  }
-
-  return { latest, url };
+  return new URL(url).hostname || undefined;
 }
 
 function hostOf(url: string): { host: string } | Refusal {
@@ -124,21 +114,102 @@ function loginFor(
   };
 }
 
+async function livePage(
+  state: ComputerUseState,
+  targetIdArg: string | undefined,
+  tabIdArg: string | undefined,
+  context: Context,
+): Promise<
+  | {
+      url: string;
+      targetId?: string | undefined;
+      tabId?: string | undefined;
+    }
+  | Refusal
+> {
+  const stateArgs: DriverArgs = {};
+
+  if (targetIdArg) {
+    stateArgs["target_id"] = targetIdArg;
+  } else {
+    const browser = (await listWindows(state, context)).find(isChromium);
+
+    if (!browser) {
+      return { refused: "Chromium is not open" };
+    }
+
+    stateArgs["pid"] = browser.pid;
+    stateArgs["window_id"] = browser.window_id;
+  }
+
+  if (tabIdArg) {
+    stateArgs["tab_id"] = tabIdArg;
+  }
+
+  const { reply } = await driverCall(
+    state,
+    "get_browser_state",
+    stateArgs,
+    context,
+  );
+
+  if (refusalOf(reply)) {
+    return {
+      refused:
+        messageOf(reply) ?? codeOf(reply) ?? "could not read browser state",
+    };
+  }
+
+  const parsed = browserStateSchema.safeParse(reply);
+
+  if (!parsed.success) {
+    return { refused: "could not read browser state" };
+  }
+
+  const tabs = parsed.data.tabs ?? [];
+  const tab = tabIdArg
+    ? tabs.find((each) => each.tab_id === tabIdArg)
+    : (tabs.find((each) => each.active) ?? tabs[0]);
+
+  const url = tab?.url ?? parsed.data.page?.url;
+
+  if (!url) {
+    return {
+      refused: "no active browser page found; open the sign-in page first",
+    };
+  }
+
+  return {
+    url,
+    targetId: targetIdArg ?? parsed.data.target_id,
+    tabId: tabIdArg ?? tab?.tab_id,
+  };
+}
+
 async function targetOf(
   state: ComputerUseState,
   logins: LoginFill,
-  args: ComputerUseArgs,
+  args: DriverArgs,
+  context: Context,
 ): Promise<Target | Refusal> {
-  const field = loginFieldInput.safeParse(args.field);
+  const loginArg = args["login"];
+  const refArg = args["ref"];
+  const rawTargetId = args["target_id"];
+  const rawTabId = args["tab_id"];
+  const loginName = typeof loginArg === "string" ? loginArg : "";
+  const field = loginFieldInput.safeParse(args["field"]);
+  const ref = typeof refArg === "string" ? refArg : "";
+  const targetIdArg = typeof rawTargetId === "string" ? rawTargetId : undefined;
+  const tabIdArg = typeof rawTabId === "string" ? rawTabId : undefined;
 
-  if (!args.login || !field.success || !args.ref) {
+  if (!loginName || !field.success || !ref) {
     return {
       refused:
         "fill_login needs login, field (username, password, or one_time_code), and ref",
     };
   }
 
-  const page = pageOf(state, args.ref);
+  const page = await livePage(state, targetIdArg, tabIdArg, context);
 
   if ("refused" in page) {
     return page;
@@ -150,7 +221,7 @@ async function targetOf(
     return host;
   }
 
-  const login = loginFor(await logins.list(), args.login, host.host);
+  const login = loginFor(await logins.list(), loginName, host.host);
 
   if ("refused" in login) {
     return login;
@@ -159,16 +230,12 @@ async function targetOf(
   return {
     login,
     field: field.data,
-    ref: args.ref,
+    ref,
     host: host.host,
-    ids: {
-      target_id: page.latest.page.target_id,
-      tab_id: page.latest.page.tab_id,
-    },
+    targetId: page.targetId,
+    tabId: page.tabId,
   };
 }
-
-const label = (name: string, field: LoginField) => `[login ${name} ${field}]`;
 
 async function readValue(logins: LoginFill, target: Target) {
   const read = await logins.read(target.login.name, target.field);
@@ -201,8 +268,6 @@ async function remember(state: ComputerUseState, fill: DesktopFill) {
   state.filled.set(fill.value, fill.label);
   state.browsers.add(fill.browser);
 }
-
-const UNKNOWN_CHROMIUM = "unknown";
 
 async function chromiumInstance(state: ComputerUseState, context: Context) {
   const browser = (await listWindows(state, context)).find(isChromium);
@@ -240,14 +305,14 @@ export async function passwordMayShow(
 
 export async function fillLogin(
   state: ComputerUseState,
-  args: ComputerUseArgs,
+  args: DriverArgs,
   context: Context,
 ): Promise<ComputerUseResult> {
   if (!state.logins) {
     return refused("this bot has no logins here");
   }
 
-  const target = await targetOf(state, state.logins, args);
+  const target = await targetOf(state, state.logins, args, context);
 
   if ("refused" in target) {
     return refused(target.refused);
@@ -270,7 +335,13 @@ export async function fillLogin(
   const { reply } = await driverCall(
     state,
     "browser_type",
-    { ...target.ids, ref: target.ref, text: read.value, replace: true },
+    {
+      ...(target.targetId && { target_id: target.targetId }),
+      ...(target.tabId && { tab_id: target.tabId }),
+      ref: target.ref,
+      text: read.value,
+      replace: true,
+    },
     context,
   );
 
@@ -278,7 +349,7 @@ export async function fillLogin(
     return textResult(
       scrubText(
         state,
-        `REFUSED (${codeOf(reply) ?? "refused"}): ${ourNames(messageOf(reply) ?? "")}`,
+        `REFUSED (${codeOf(reply) ?? "refused"}): ${messageOf(reply) ?? ""}`,
       ),
       true,
     );
@@ -287,24 +358,6 @@ export async function fillLogin(
   return textResult(
     `filled ${target.field.replaceAll("_", " ")} of login ${target.login.name} on ${target.host}`,
   );
-}
-
-export function scrubFilled(
-  state: ComputerUseState,
-  result: ComputerUseResult,
-): ComputerUseResult {
-  if (!state.filled.size) {
-    return result;
-  }
-
-  return {
-    ...result,
-    content: result.content.map((part) =>
-      part.type === "text"
-        ? { ...part, text: scrubText(state, part.text) }
-        : part,
-    ),
-  };
 }
 
 export async function restoreFilled(state: ComputerUseState) {
