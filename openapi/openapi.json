@@ -9416,6 +9416,12 @@
                   "expectedEpoch": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "instruction": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "description": "What the bot should do with the task, in the owner's words. Crumble posts it to the bot's main chat, which starts a bot turn. Without it, the bot takes control and waits."
                   }
                 },
                 "required": [
@@ -10150,6 +10156,12 @@
                   "expectedEpoch": {
                     "type": "integer",
                     "minimum": 0
+                  },
+                  "instruction": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "description": "What the bot should do with the task, in the owner's words. Crumble posts it to the bot's main chat, which starts a bot turn. Without it, the bot takes control and waits."
                   }
                 },
                 "required": [

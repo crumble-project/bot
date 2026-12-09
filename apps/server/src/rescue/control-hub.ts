@@ -44,7 +44,7 @@ export type BrokerJson =
 export type BrokerReq = {
   id: number;
   method: string;
-  role?: "watch" | "control";
+  role?: "watch" | "driver";
   driver?: RescueDriver;
   expected_epoch?: number;
   epoch?: number;
@@ -137,6 +137,11 @@ export type RescueControlHubService = {
     driver: RescueDriver,
     expectedEpoch: number,
   ) => Promise<ControlTakeResult>;
+  readonly claim: (
+    gliaTaskId: string,
+    driver: RescueDriver,
+    expectedEpoch: number,
+  ) => Promise<void>;
   readonly sendRpc: (
     gliaTaskId: string,
     epoch: number,
@@ -513,6 +518,21 @@ export function createRescueControlHub(): RescueControlHubService {
         driver: asDriver(resultObj?.["driver"] ?? resp.driver, driver),
         epoch: asEpoch(resultObj?.["epoch"] ?? resp.epoch, expectedEpoch + 1),
       };
+    },
+
+    claim: async (gliaTaskId, driver, expectedEpoch) => {
+      const session = requireSession(gliaTaskId);
+
+      if (!session) {
+        throw new RescueSandboxLost({ message: "sandbox_lost" });
+      }
+
+      await sendRequest(session, {
+        method: "attach",
+        role: "driver",
+        driver,
+        expected_epoch: expectedEpoch,
+      });
     },
 
     sendRpc: async (gliaTaskId, epoch, method, params) => {

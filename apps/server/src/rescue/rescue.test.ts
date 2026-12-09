@@ -11,6 +11,8 @@ import {
   startServer as startIdentityServer,
 } from "../app/server";
 import { agentResponse } from "../contract/api-responses";
+import { agentInput } from "../contract/agents";
+import { parseRequestId } from "../shared/request-ids";
 import {
   MAX_RESCUE_ARTIFACT_BYTES,
   rescueArtifactNameSchema,
@@ -31,6 +33,7 @@ import {
 import { standaloneBots } from "../bots/bots-test-support";
 import { testAPI } from "../../test/support/api";
 import { Store } from "../../test/support/store";
+import { takeNotices } from "../../test/support/notices";
 import { RescueBlobStore } from "./blob-store";
 import { RESCUE_TOKEN_HEADER } from "./rescue-api";
 
@@ -1734,4 +1737,161 @@ test("schema foreign keys enforce ON DELETE SET NULL and ON DELETE CASCADE", () 
 
   expect(artifacts).toEqual([]);
   db.close();
+});
+
+async function instructionFixture() {
+  const dir = tempDir("crumble-rescue-instruction-");
+  const store = new Store(dir);
+  const service = standaloneBots(store, idleRuntime());
+  const token = "t".repeat(40);
+  const app = testAPI(service, token);
+  const notices = takeNotices(store);
+  cleanups.push(() => store.close());
+  cleanups.push(() => notices.stop());
+
+  const owner = {
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+  };
+
+  const bot = store.createAgent(agentInput.parse({ name: "Ada" }));
+
+  const issued = rescueConnectionTokenResponse.parse(
+    await (
+      await app.request("/v1/rescue-connection/token", {
+        method: "POST",
+        headers: owner,
+      })
+    ).json(),
+  );
+
+  const created = rescueCreateTaskResponse.parse(
+    await (
+      await app.request("/v1/rescue/tasks", {
+        method: "POST",
+        headers: { ...owner, [RESCUE_TOKEN_HEADER]: issued.token },
+        body: JSON.stringify(sampleTaskInput("glia-instruction")),
+      })
+    ).json(),
+  );
+
+  const delegate = (body: object) =>
+    app.request(`/v1/rescue-tasks/${created.id}/delegate`, {
+      method: "POST",
+      headers: owner,
+      body: JSON.stringify(body),
+    });
+
+  return { notices: notices.notices, bot, created, delegate };
+}
+
+function idleRuntime(): any {
+  return {
+    openChat: async () => "c1",
+    prepareInput: async (_a: unknown, text: string) => ({
+      modelContent: text,
+      data: { text },
+    }),
+    submit: async () => "sub-1",
+    wait: async () => ({ status: "done" }),
+    snapshot: async () => ({
+      conversationId: "c1",
+      messages: [],
+      live: null,
+      status: "idle",
+      updatedAt: Date.now(),
+    }),
+    abort: async () => {},
+    deleteAgent: async () => {},
+    history: async () => ({ messages: [] }),
+    jobs: async () => [],
+    close: async () => {},
+  };
+}
+
+test("delegating with an instruction posts it to the bot as a notice", async () => {
+  const { notices, bot, created, delegate } = await instructionFixture();
+  const instruction =
+    'Finish the "migration" tests\nthen run $HOME/bin/check -x';
+
+  const delegated = await delegate({
+    botId: bot.id,
+    expectedEpoch: 0,
+    instruction,
+  });
+
+  expect(delegated.status).toBe(200);
+  expect(notices).toHaveLength(1);
+
+  const [notice] = notices;
+
+  expect(notice?.agentId).toBe(bot.id);
+  expect(notice?.requestId).toBe(`rescue:${created.id}:delegate-1`);
+  expect(parseRequestId(notice!.requestId)).toEqual({
+    kind: "rescue",
+    taskId: created.id,
+    detail: "delegate-1",
+  });
+
+  for (const part of [
+    instruction,
+    "Fix flaky migration",
+    "crumble-project/bot",
+    "fix/rescue",
+    "rescue_task",
+  ]) {
+    expect(notice?.text).toContain(part);
+  }
+});
+
+test("delegating without an instruction posts nothing", async () => {
+  const { notices, bot, delegate } = await instructionFixture();
+
+  const delegated = await delegate({ botId: bot.id, expectedEpoch: 0 });
+
+  expect(delegated.status).toBe(200);
+  expect(notices).toEqual([]);
+});
+
+test("an instruction over 4000 characters is refused with 400", async () => {
+  const { notices, bot, delegate } = await instructionFixture();
+
+  const refused = await delegate({
+    botId: bot.id,
+    expectedEpoch: 0,
+    instruction: "x".repeat(4001),
+  });
+
+  expect(refused.status).toBe(400);
+
+  const blank = await delegate({
+    botId: bot.id,
+    expectedEpoch: 0,
+    instruction: "   ",
+  });
+
+  expect(blank.status).toBe(400);
+  expect(notices).toEqual([]);
+
+  const accepted = await delegate({
+    botId: bot.id,
+    expectedEpoch: 0,
+    instruction: ` ${"x".repeat(4000)} `,
+  });
+
+  expect(accepted.status).toBe(200);
+});
+
+test("a delegate that loses the epoch race posts nothing", async () => {
+  const { notices, bot, delegate } = await instructionFixture();
+
+  const responses = await Promise.all([
+    delegate({ botId: bot.id, expectedEpoch: 0, instruction: "First." }),
+    delegate({ botId: bot.id, expectedEpoch: 0, instruction: "Second." }),
+  ]);
+
+  expect(responses.map((response) => response.status).sort()).toEqual([
+    200, 409,
+  ]);
+  expect(notices).toHaveLength(1);
 });

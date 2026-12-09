@@ -19,6 +19,7 @@ export type InputOrigin =
   | { kind: "call" }
   | { kind: "callee"; name: string }
   | { kind: "call_request" }
+  | { kind: "rescue" }
   | { kind: JobKindName; name: string };
 
 export const isBotOrigin = (origin: { kind: string } | undefined) =>
@@ -43,6 +44,7 @@ const REQUEST_SOURCES: Record<
   call: undefined,
   callee: undefined,
   call_request: undefined,
+  rescue: undefined,
   coding: undefined,
   desktop: undefined,
 };
@@ -67,6 +69,7 @@ export type TurnSource =
   | { kind: "call" }
   | { kind: "callee" }
   | { kind: "call_request" }
+  | { kind: "rescue" }
   | { kind: "owner"; via?: string };
 
 export function turnSource({
@@ -121,6 +124,10 @@ export function turnSource({
 
   if (request.kind === "call-request") {
     return { kind: "call_request" };
+  }
+
+  if (request.kind === "rescue") {
+    return { kind: "rescue" };
   }
 
   return { kind: "owner" };

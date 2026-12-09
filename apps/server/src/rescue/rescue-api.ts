@@ -573,6 +573,7 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
             },
             principal.connectionId,
           );
+          Effect.runFork(rescue.watchTunnel(principal.gliaTaskId));
         },
         onMessage: (event) => {
           if (!session) {

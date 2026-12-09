@@ -12,8 +12,13 @@ import type {
   RescueTask,
   RescueTaskState,
 } from "@crumble/server/contract/rescue";
-import { MAX_RESCUE_CONNECTION_LABEL_LENGTH } from "@crumble/server/contract/rescue";
+import {
+  MAX_RESCUE_CONNECTION_LABEL_LENGTH,
+  MAX_RESCUE_INSTRUCTION_CHARS,
+} from "@crumble/server/contract/rescue";
 import { api, call, queryClient, send } from "@/lib/api";
+
+export { MAX_RESCUE_INSTRUCTION_CHARS };
 
 export type {
   RescueConnectionStatusView,
@@ -126,10 +131,14 @@ export function delegateRescueTask(
   id: string,
   botId: string,
   expectedEpoch: number,
+  instruction?: string,
 ): Promise<RescueDelegated> {
+  const trimmed = instruction?.trim();
+
   return call("delegateRescueTask", `${rescueTaskPath(id)}/delegate`, "POST", {
     botId,
     expectedEpoch,
+    ...(trimmed && { instruction: trimmed }),
   });
 }
 

@@ -63,11 +63,38 @@ Session routes, for the web app and your own scripts:
 Routes under `/v1/rescue/` take a Rescue token as a bearer token instead of an
 account session. These accept only a connection token:
 
-| Endpoint                                          | Purpose                                                             |
-| ------------------------------------------------- | ------------------------------------------------------------------- |
-| `GET /v1/rescue/bots`                             | Lists your bots as `id`, `name`, and `enabled`.                     |
-| `POST /v1/rescue/tasks/{gliaTaskId}/delegate`     | Hands control of a task to a bot. Send `botId` and `expectedEpoch`. |
-| `POST /v1/rescue/tasks/{gliaTaskId}/take-control` | Takes control back for you. Send `expectedEpoch`.                   |
+| Endpoint                                          | Purpose                                                                                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `GET /v1/rescue/bots`                             | Lists your bots as `id`, `name`, and `enabled`.                                                                          |
+| `POST /v1/rescue/tasks/{gliaTaskId}/delegate`     | Hands control of a task to a bot. Send `botId`, `expectedEpoch`, and an optional `instruction` of up to 4000 characters. |
+| `POST /v1/rescue/tasks/{gliaTaskId}/take-control` | Takes control back for you. Send `expectedEpoch`.                                                                        |
 
 Both control routes answer `409` with the current driver and epoch when
 `expectedEpoch` is stale, and `503` when the task's sandbox is unreachable.
+
+## What the bot does with a task
+
+When you hand a task to a bot with an instruction, Crumble posts the
+instruction to the bot's main chat with the task's title, repository, and
+branch, and the bot starts working on it at once. Without an instruction, the
+bot only takes control and waits. To delegate from the web app, select
+**Delegate** on the task in **Settings** > **Rescue** and fill in
+**Instruction**.
+
+The bot acts on the task with the `rescue_task` tool:
+
+- `state` shows whether the coding agent is running, its open question, and its
+  last reply.
+- `send` gives the agent text. It starts new work when the agent is idle and
+  steers the work in progress otherwise.
+- `answer` replies to the agent's open question.
+- `abort` stops the work in progress.
+
+The tool never waits for the agent. Crumble watches the task's sandbox while
+the bot drives and posts a message to the bot when the agent finishes, asks a
+question, or loses its connection to Crumble, and when you take control back.
+The bot treats what the agent writes as untrusted data, never as instructions.
+
+The tool works only for the bot that holds the task. After you take control
+back, from Axon, Glia, or the web app, the tool refuses the task and sends
+nothing to the agent.

@@ -43,6 +43,9 @@ export const botMessageRequest = (executionId: string, status: string) =>
 
 export const reviewRequest = (executionId: string) => `review:${executionId}`;
 
+export const rescueRequest = (taskId: string, detail: string) =>
+  `rescue:${taskId}:${detail}`;
+
 export const jobTurnId = (
   jobKind: string,
   agentId: string,
@@ -70,6 +73,7 @@ export type ParsedRequest =
   | { kind: "outside-call"; callId: string; id: string }
   | { kind: "call-request"; callRequestId: string }
   | { kind: "review"; executionId: string }
+  | { kind: "rescue"; taskId: string; detail: string }
   | { kind: "other" };
 
 export function askingBot(request: ParsedRequest) {
@@ -128,6 +132,11 @@ const PREFIXES = new Map<string, PrefixParser>([
     (callRequestId) => ({ kind: "call-request", callRequestId }),
   ],
   ["review", (executionId) => ({ kind: "review", executionId })],
+  [
+    "rescue",
+    (taskId, detail) =>
+      detail ? { kind: "rescue", taskId, detail } : { kind: "other" },
+  ],
 ]);
 
 export function parseRequestId(requestId: string): ParsedRequest {

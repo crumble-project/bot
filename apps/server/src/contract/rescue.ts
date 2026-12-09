@@ -179,10 +179,22 @@ export const rescueTasksResponse = z
   })
   .openapi("RescueTasks");
 
+export const MAX_RESCUE_INSTRUCTION_CHARS = 4000;
+
 export const rescueDelegateInput = z
   .object({
     botId: z.string().trim().min(1),
     expectedEpoch: z.number().int().nonnegative(),
+    instruction: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_RESCUE_INSTRUCTION_CHARS)
+      .optional()
+      .openapi({
+        description:
+          "What the bot should do with the task, in the owner's words. Crumble posts it to the bot's main chat, which starts a bot turn. Without it, the bot takes control and waits.",
+      }),
   })
   .strict();
 

@@ -78,6 +78,7 @@ import { EventDispatcher } from "../automations/event-dispatcher";
 import { VoiceGateway } from "../voice-gateway/voice-gateway";
 import { Rescue } from "../rescue/rescue";
 import { RescueControlHub } from "../rescue/control-hub";
+import { rescueTools } from "../rescue/rescue-tool";
 import { callMarkers } from "../voice-gateway/call-markers";
 import { callOwnerTools } from "../voice-gateway/call-owner";
 import { callConversations } from "../voice-gateway/call-conversation";
@@ -302,8 +303,12 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     EventDispatcher.layer.pipe(Layer.provide(automations)),
     scriptRunRetention,
     botSecretUseRetention,
-    Rescue.layer(options.tenantId).pipe(
-      Layer.provideMerge(RescueControlHub.layer),
+    rescueTools.pipe(
+      Layer.provideMerge(
+        Rescue.layer(options.tenantId).pipe(
+          Layer.provideMerge(RescueControlHub.layer),
+        ),
+      ),
     ),
   );
 

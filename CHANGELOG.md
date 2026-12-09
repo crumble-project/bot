@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A bot that receives a Rescue task now works on it. `POST /v1/rescue/tasks/{gliaTaskId}/delegate` and `POST /v1/rescue-tasks/{id}/delegate` accept an optional `instruction` of up to 4000 characters, which Crumble posts to the bot's main chat; the web app's delegate sheet has an **Instruction** field. The bot drives the coding agent with the new `rescue_task` tool (`state`, `send`, `answer`, `abort`) and is told when the agent finishes, asks a question, or loses its connection, and when you take control back. See [Rescue](https://docs.crumbli.ng/concepts/rescue#what-the-bot-does-with-a-task).
+
 - Rescue keeps one connection per computer. `POST /v1/rescue-connection/token` takes an optional `label` and no longer revokes earlier connections, `GET /v1/rescue-connection` lists them as `connections`, and `DELETE /v1/rescue-connection/{id}` revokes one; `DELETE /v1/rescue-connection` still revokes all. **Settings** > **Rescue** lists the computers with a **Revoke** button each and confirms `glia rescue connect` from the browser with **Connect this computer**. Glia can list bots with `GET /v1/rescue/bots` and change control with `POST /v1/rescue/tasks/{gliaTaskId}/delegate` and `/take-control`, all with its connection token. See [Rescue](https://docs.crumbli.ng/concepts/rescue).
 
 - Choose bot and desktop-job models from a dropdown instead of typing model IDs. Existing saved model selections stay unchanged.

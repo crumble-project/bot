@@ -32,6 +32,7 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/config-editor";
 import { CopyButton, EditorSheet } from "@/components/form-fields";
 import {
@@ -53,6 +54,7 @@ import {
   invalidateRescueConnection,
   invalidateRescueTasks,
   issueRescueConnectionToken,
+  MAX_RESCUE_INSTRUCTION_CHARS,
   rescueConnectionQuery,
   rescueConnectRequest,
   rescueConnectTarget,
@@ -411,9 +413,16 @@ function DelegateSheet({
     defaultBotId(task, bots),
   );
 
+  const [instruction, setInstruction] = useState("");
+
   const delegate = useMutation({
     mutationFn: (selectedBotId: string) =>
-      delegateRescueTask(task.id, selectedBotId, task.controlEpoch),
+      delegateRescueTask(
+        task.id,
+        selectedBotId,
+        task.controlEpoch,
+        instruction,
+      ),
     onSuccess: async () => {
       await invalidateRescueTasks();
       onClose();
@@ -446,6 +455,22 @@ function DelegateSheet({
         <FieldDescription>
           Control epoch {task.controlEpoch}. The selected bot becomes the single
           driver allowed to send new instructions.
+        </FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="rescue-delegate-instruction">
+          Instruction
+        </FieldLabel>
+        <Textarea
+          id="rescue-delegate-instruction"
+          value={instruction}
+          maxLength={MAX_RESCUE_INSTRUCTION_CHARS}
+          rows={4}
+          onChange={(event) => setInstruction(event.target.value)}
+        />
+        <FieldDescription>
+          Optional. What the bot should do with the task. The bot starts on it
+          at once; without an instruction, it only takes control.
         </FieldDescription>
       </Field>
     </EditorSheet>
