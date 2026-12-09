@@ -1529,7 +1529,8 @@
             "type": "string",
             "enum": [
               "flat",
-              "fluffy"
+              "fluffy",
+              "glass"
             ],
             "description": "The body's finish. Absent means flat. A patch whose avatar leaves it out keeps the bot's material; send flat to change it back."
           }
@@ -2846,7 +2847,8 @@
                     "type": "string",
                     "enum": [
                       "flat",
-                      "fluffy"
+                      "fluffy",
+                      "glass"
                     ]
                   }
                 },
@@ -14059,7 +14061,8 @@
                         "type": "string",
                         "enum": [
                           "flat",
-                          "fluffy"
+                          "fluffy",
+                          "glass"
                         ]
                       }
                     },
@@ -14937,7 +14940,8 @@
                         "type": "string",
                         "enum": [
                           "flat",
-                          "fluffy"
+                          "fluffy",
+                          "glass"
                         ]
                       }
                     },
@@ -18606,7 +18610,8 @@
                             "type": "string",
                             "enum": [
                               "flat",
-                              "fluffy"
+                              "fluffy",
+                              "glass"
                             ]
                           }
                         },

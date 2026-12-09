@@ -12,6 +12,7 @@ export type BotTool = ReturnType<typeof defineTool>;
 
 export type ConversationParts = {
   memory: Array<BotTool>;
+  avatar: BotTool;
   skill: Array<BotTool>;
   skillManage: BotTool;
   library: BotTool;
@@ -51,6 +52,7 @@ export const chatTools = (
   own: Array<BotTool> = [],
 ) => [
   ...parts.memory,
+  parts.avatar,
   ...parts.skill,
   parts.skillManage,
   parts.library,

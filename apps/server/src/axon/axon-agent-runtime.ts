@@ -42,6 +42,7 @@ import { modelBlocks } from "../files/message-files";
 import type { MessageFile, ResolvedFile } from "../files/message-files";
 import type { TurnWork } from "../jobs/jobs";
 import { memoryExtension } from "../memory/memory-tool";
+import { avatarExtension } from "../bots/avatar-tool";
 import { SOMA_TOKEN_ENV, SOMA_URL_ENV } from "../providers/soma/client";
 import type { defineAnchorTask } from "../shared/anchor-task";
 import { readsImages } from "../shared/attachment-rules";
@@ -905,7 +906,12 @@ export class AxonAgentRuntime implements AgentRuntime {
       return current;
     };
 
-    const tools: Array<BotTool> = [];
+    const { tool: avatar } = avatarExtension(
+      agent,
+      this.callbacks,
+      this.callbacks.currentAgent,
+    );
+    const tools: Array<BotTool> = [avatar];
 
     if (agent.tools.includes(BOT_TOOL.memory)) {
       const { tool: memory } = memoryExtension(

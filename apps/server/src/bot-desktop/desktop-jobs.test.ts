@@ -316,6 +316,7 @@ test("a desktop job operates the bot desktop and reports to the bot's chat", asy
 
   expect(offered.get("job")).toEqual(["computer_use", "skill", "library"]);
   expect(offered.get("bot")).toEqual([
+    "avatar",
     "skill_manage",
     "library",
     "desktop",

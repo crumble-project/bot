@@ -2,11 +2,7 @@ import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  IconChevronDown,
-  IconChevronRight,
-  IconPencil,
-} from "@tabler/icons-react";
+import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Field,
@@ -18,17 +14,12 @@ import {
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { Select, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, randomId } from "@/lib/utils";
 import { capabilitiesQuery } from "./api";
-import type { Bot, BotInput, Capabilities } from "./api";
+import type { BotInput, Capabilities } from "./api";
 import { mcpServersQuery } from "@/features/integrations/api";
 import type { McpServer } from "@/features/integrations/api";
 import { modelsQuery, providersQuery } from "@/features/providers/api";
@@ -40,7 +31,6 @@ import {
 } from "@/features/web-search/web-search";
 import { SelectOptions } from "@/components/form-fields";
 import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
-import { AvatarEditor } from "@/features/avatars/avatar-editor";
 import { CAPABILITIES } from "./capabilities";
 import { ReasoningSelect, useReasoningPreview } from "./reasoning";
 import type { ThinkingLevel } from "./reasoning";
@@ -379,41 +369,6 @@ function isConfigured(providers: Array<Provider>, id: string) {
   return providers.find((each) => each.provider === id)?.configured ?? false;
 }
 
-function AvatarPicker({
-  id,
-  value,
-  onChange,
-}: {
-  id: string;
-  value: Bot["avatar"];
-  onChange: (value: Bot["avatar"]) => void;
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            aria-label="Change avatar"
-            className="relative shrink-0 rounded-3xl p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          />
-        }
-      >
-        <BotAvatar bot={{ id, avatar: value }} size={96} live />
-        <span className="absolute -right-1 -bottom-1 rounded-full bg-background p-2">
-          <IconPencil className="size-4" />
-        </span>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="max-h-[80dvh] w-[min(30rem,calc(100vw-2rem))] overflow-y-auto"
-      >
-        <AvatarEditor value={value} onChange={onChange} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 function DesktopModelFields({
   providers,
   access,
@@ -690,11 +645,9 @@ function BotIdentityFields({
 
   return (
     <div className="flex items-start gap-6">
-      <AvatarPicker
-        id={botId ?? ""}
-        value={avatar}
-        onChange={(next) => change({ avatar: next })}
-      />
+      <div role="img" aria-label="Bot avatar" className="shrink-0 p-1">
+        <BotAvatar bot={{ id: botId ?? "", avatar }} size={96} live />
+      </div>
 
       <FieldGroup className="flex-1 gap-4">
         <Field data-invalid={(failed && !name.trim()) || undefined}>

@@ -24,6 +24,8 @@ import type { AvailableSkill } from "../skills/skill-library";
 import type { BotSkills } from "../skills/skills";
 import { standaloneSkills } from "../skills/skills-test-support";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import { AgentRepository } from "../bot-store/agent-repository";
+import { readProfile } from "../bot-store/profile-folder";
 
 const directories: string[] = [];
 const runtimes: AgentRuntime[] = [];
@@ -116,6 +118,74 @@ function setup(options: Partial<RuntimeCallbacks> = {}, slow = false) {
 
   return { runtime, faux };
 }
+
+test("chat offers and executes its own avatar tool with codemode enabled and no optional grants", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "crumble-avatar-runtime-"));
+  directories.push(directory);
+  const store = new Store(directory);
+  const stored = store.createAgent(
+    agentInput.parse({ name: "Aster", tools: [] }),
+  );
+  const repo = store.run(AgentRepository);
+  const offered: string[] = [];
+  const { runtime, faux } = setup({
+    currentAgent: (snapshot) => store.getAgent(snapshot.id),
+    writeAvatar: (id, avatar, expected) =>
+      store.runtime.runPromise(repo.update(id, { avatar }, expected)),
+    extensions: () => [
+      defineExtension({
+        name: "codemode",
+        tools: [
+          defineTool({
+            name: "codemode",
+            callers: ["model"],
+            description: "Enable the codemode model-tool filter",
+            parameters: Type.Object({}),
+            execute: async () => ({ output: [] }),
+          }),
+        ],
+      }),
+    ],
+  });
+  faux.setResponses([
+    (context) => {
+      offered.push(
+        ...context.messages.flatMap((message) =>
+          message.role === "system"
+            ? (message.toolsAdded ?? []).map((tool) => tool.name)
+            : [],
+        ),
+      );
+      return fauxAssistantMessage(
+        fauxToolCall("avatar", {
+          action: "update",
+          avatar: { color: "#123456" },
+        }),
+        { stopReason: "toolUse" },
+      );
+    },
+    fauxAssistantMessage("Saved."),
+  ]);
+  const agent = { ...stored, provider: "faux" as never, model: "test" };
+  try {
+    const conversation = await runtime.openChat(agent);
+    expect(
+      (
+        await runtime.wait(
+          await runtime.submit(agent, conversation, "Change your body color"),
+          agent,
+        )
+      ).status,
+    ).toBe("done");
+    expect(offered).toContain("avatar");
+    expect(
+      readProfile(join(directory, "profiles"), agent.id).avatar.color,
+    ).toBe("#123456");
+  } finally {
+    await runtime.close();
+    store.close();
+  }
+});
 
 test("saved credentials rotate without opening a new runtime", async () => {
   const directory = mkdtempSync(join(tmpdir(), "crumble-credentials-"));

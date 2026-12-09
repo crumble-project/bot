@@ -1,7 +1,27 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
+import { materialIds } from "open-bot-avatar";
+import { materials } from "open-bot-avatar/materials";
+import { botMaterial } from "./bot-avatar";
 import { act } from "react";
 import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
+
+test.each(materialIds)(
+  "resolves %s to its renderer at 32 pixels",
+  (material) => {
+    const look = { ...defaultAvatarDefinition("material"), material };
+    expect(botMaterial(look, 32)).toBe(materials[material]);
+  },
+);
+
+test.each(materialIds)("draws %s flat below 32 pixels", (material) => {
+  const look = { ...defaultAvatarDefinition("material"), material };
+  expect(botMaterial(look, 31)).toBe("flat");
+});
+
+test("draws avatars without a material flat", () => {
+  expect(botMaterial(defaultAvatarDefinition("material"), 80)).toBe("flat");
+});
 
 test("static and live avatars update geometry, moods and colors, and honor reduced motion", async () => {
   const window = new Window();

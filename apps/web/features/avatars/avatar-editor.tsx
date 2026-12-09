@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { examples, validateAvatar } from "open-bot-avatar";
+import { examples, materialIds, validateAvatar } from "open-bot-avatar";
 import { avatarDefinitionSchema } from "@crumble/server/contract/avatar";
 import type { BotAvatarDefinition } from "@crumble/server/contract/avatar";
 import { Button } from "@/components/ui/button";
@@ -107,11 +107,6 @@ function ColorFields({
   );
 }
 
-const MATERIALS = [
-  { value: "flat", label: "Flat" },
-  { value: "fluffy", label: "Fluffy" },
-] as const;
-
 function MaterialField({
   value,
   onChange,
@@ -129,18 +124,18 @@ function MaterialField({
     >
       <span id={id}>Material</span>
       <div className="flex gap-1">
-        {MATERIALS.map((material) => {
-          const chosen = (value.material ?? "flat") === material.value;
+        {materialIds.map((material) => {
+          const chosen = (value.material ?? "flat") === material;
 
           return (
             <Button
-              key={material.value}
+              key={material}
               type="button"
               variant={chosen ? "secondary" : "ghost"}
               aria-pressed={chosen}
-              onClick={() => onChange({ ...value, material: material.value })}
+              onClick={() => onChange({ ...value, material })}
             >
-              {material.label}
+              {material.charAt(0).toUpperCase() + material.slice(1)}
             </Button>
           );
         })}

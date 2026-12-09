@@ -11,6 +11,8 @@ import { agentFixture } from "@/test/agent-fixture";
 import { settle, waitFor, waitForIdle } from "@/test/wait-for";
 import type { Bot } from "./api";
 import { z } from "zod";
+import { examples } from "open-bot-avatar";
+import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
 
 const requestBody = z.record(z.string(), z.json());
 
@@ -311,6 +313,56 @@ test("importing a folder creates a separate bot without navigating away from the
     expect(
       view.container.querySelector('a[href="/bots/imported"]'),
     ).not.toBeNull();
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("the profile avatar is a noninteractive preview with no editor modal", async () => {
+  const view = await render(agentFixture({ id: "bot", name: "Bot" }));
+  try {
+    const preview = view.container.querySelector<HTMLElement>(
+      '[role="img"][aria-label="Bot avatar"]',
+    )!;
+    expect(preview).not.toBeNull();
+    expect(preview.closest('button, a, [role="button"]')).toBeNull();
+    expect(preview.hasAttribute("tabindex")).toBe(false);
+    expect(preview.querySelector("button, input, [tabindex]")).toBeNull();
+    expect(
+      view.container.querySelector('[aria-label="Change avatar"]'),
+    ).toBeNull();
+    await act(async () => preview.click());
+    expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(view.requests).toEqual([]);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("updating bot details does not reset a custom avatar", async () => {
+  const avatar = {
+    ...defaultAvatarDefinition("custom"),
+    definition: examples.find((definition) => definition.id === "mug")!,
+    color: "#123456",
+    eyeColor: "#fedcba",
+    material: "glass" as const,
+  };
+  const view = await render(
+    agentFixture({
+      id: "bot",
+      name: "Bot",
+      profileRevision: "original",
+      avatar,
+    }),
+  );
+  try {
+    await view.editMemory("Updated memory");
+    await view.save();
+    expect(view.requests).toEqual([
+      { memory: "Updated memory", expectedProfileRevision: "original" },
+    ]);
   } finally {
     await view.cleanup();
   }

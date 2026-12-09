@@ -44,6 +44,9 @@ export const runtimeCallbacks = (
   ownerTimezone: () => {},
   readMemory: () => "",
   writeMemory: noMemoryStore,
+  writeAvatar: () => {
+    throw new Error("no avatar store in this test");
+  },
   skillLibrary: noSkills,
   library: noLibrary,
   validateFiles: (_agentId, ids) =>

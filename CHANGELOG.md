@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Bot avatars support **Glass** alongside **Flat** and **Fluffy**. The API and web editor use the pinned avatar library's material catalog. Non-flat finishes show on animated web avatars at least 32 pixels wide; smaller avatars and static previews stay flat. The bot profile shows the avatar without an editor popover. Ask a bot in chat to update its own `avatar.json`.
 - Bot profiles are portable folders. Download a bot’s identity, memory, `avatar.json`, and bot-specific skills, edit them offline, then import the folder as a new bot or update the original. Existing bots keep their IDs. Back up the entire data directory before upgrading.
 - Open chats use current profile content on the next turn. The profile editor, folder update, and memory tool report conflicts instead of silently overwriting newer edits.
 

@@ -316,6 +316,7 @@ test("a coding job works in the workspace and reports to the bot's chat once", a
   });
 
   expect(offered.get("bot")).toEqual([
+    "avatar",
     "skill_manage",
     "library",
     "read",
@@ -577,7 +578,7 @@ test("a bot without the coding tool is offered none", async () => {
     ),
   );
 
-  expect(offered.get("bot")).toEqual(["skill_manage", "library"]);
+  expect(offered.get("bot")).toEqual(["avatar", "skill_manage", "library"]);
   expect(workspaces.envs).toBe(0);
   expect(existsSync(join(dir, "workspace"))).toBe(false);
 });
@@ -654,6 +655,7 @@ test("the bot works in its workspace itself, in its chat", async () => {
   expect(readFileSync(join(workspace, "direct.txt"), "utf8")).toBe("direct");
   expect(workspaces.synced).toEqual([agent.id]);
   expect(offered.at(-1)).toEqual([
+    "avatar",
     "skill_manage",
     "library",
     "read",

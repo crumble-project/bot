@@ -131,7 +131,7 @@ test("code mode offers one tool whose scripts call the agent's other tools", asy
   }
 
   expect(reply).toBe("The tool said hi.");
-  expect(offered[0]).toEqual(["skill_manage", "codemode"]);
+  expect(offered[0]).toEqual(["avatar", "skill_manage", "codemode"]);
   expect(echoed).toEqual(["hi"]);
   expect(toolResult?.content.at(-1)).toEqual({
     type: "text",
@@ -198,7 +198,12 @@ test("code mode keeps request_credential a direct tool, so the chat can offer it
 
   for (let i = 0; i < 500 && !offered.length; i++)
     await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(offered).toEqual(["skill_manage", "request_credential", "codemode"]);
+  expect(offered).toEqual([
+    "avatar",
+    "skill_manage",
+    "request_credential",
+    "codemode",
+  ]);
 });
 
 test("code mode receives structured schedule and coordination results", async () => {
