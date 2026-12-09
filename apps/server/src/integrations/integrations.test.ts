@@ -9,7 +9,6 @@ import {
 import type { Agent } from "../contract/agents";
 import type { MCPServer } from "./mcp-server-repository";
 import { defaultAvatarDefinition } from "../contract/avatar";
-import { mcpToolPrefix } from "../contract/tools";
 import type { MCPClient } from "./integrations";
 import { standaloneIntegrations } from "./integrations-test-support";
 import { Store } from "../../test/support/store";
@@ -192,38 +191,6 @@ describe("MCP integrations", () => {
 
     expect((result.output as any)[0].text).toBe("ok");
     expect(called).toBe(1);
-    await close();
-    store.close();
-  });
-
-  test("groups each enabled server's tools for code mode", async () => {
-    const store = new Store((await tempDir()).trim());
-
-    const linear = store.createMCPServer({
-      name: "Linear",
-      url: "https://mcp.linear.app/mcp",
-      enabled: true,
-    });
-
-    const off = store.createMCPServer({
-      name: "Off",
-      url: "https://off.example.test",
-      enabled: false,
-    });
-
-    const { integrations, close } = standaloneIntegrations(store.runtime);
-
-    const namespaces = integrations.codemodeNamespaces(
-      agent("a1", [linear.id, off.id]),
-    );
-
-    expect(namespaces).toEqual([
-      {
-        name: "Linear",
-        description: "Tools of the Linear MCP server",
-        prefix: mcpToolPrefix(linear.id),
-      },
-    ]);
     await close();
     store.close();
   });

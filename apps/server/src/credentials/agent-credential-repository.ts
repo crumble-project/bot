@@ -4,16 +4,16 @@ import type {
   credentialUseResponse,
 } from "../contract/api-responses";
 import { randomBytes } from "node:crypto";
-import { and, asc, eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
-import { parseHosts } from "../bot-secrets/schema";
+import { hostBoundSecretCrud } from "../bot-secrets/host-bound-secret-repository";
 import type { BotSecretRequest } from "../bot-secrets/bot-secret-requests";
+import { parseHosts } from "../bot-secrets/schema";
 import { lastUseError } from "../bot-secrets/bot-secret-uses";
 import { botSecretKey } from "../secrets/secret-key";
 import { ProductDatabase } from "../shared/product-database";
 import { required } from "../shared/required";
 import { SecretBox } from "../shared/secret-box";
-import { nowIso } from "../shared/time";
 import { agentCredentials, credentialAuthorities } from "./schema";
 
 export type AgentCredential = z.infer<typeof credentialResponse>;
@@ -33,33 +33,7 @@ export const credentialSecretKey = (agentId: string, name: string) =>
 
 export type CredentialRecord = Omit<AgentCredential, "secret">;
 
-const credentialOf = (row: {
-  name: string;
-  hosts: string;
-  createdAt: string;
-  updatedAt: string;
-  lastUsedAt: string | null;
-  lastError: string | null;
-  github: boolean;
-}): CredentialRecord => ({
-  ...row,
-  hosts: parseHosts(row.hosts),
-});
-
 export type CredentialAuthority = { certificate: string; key: string };
-
-const metadata = {
-  name: agentCredentials.name,
-  hosts: agentCredentials.hosts,
-  createdAt: agentCredentials.createdAt,
-  updatedAt: agentCredentials.updatedAt,
-  lastUsedAt: agentCredentials.lastUsedAt,
-  github: agentCredentials.github,
-  lastError: lastUseError("credential", agentCredentials),
-};
-
-const credential = (agentId: string, name: string) =>
-  and(eq(agentCredentials.agentId, agentId), eq(agentCredentials.name, name));
 
 export class AgentCredentialRepository extends Context.Service<
   AgentCredentialRepository,
@@ -69,7 +43,6 @@ export class AgentCredentialRepository extends Context.Service<
       agentId: string,
       name: string,
     ) => Effect.Effect<CredentialRecord | undefined>;
-
     readonly save: (
       agentId: string,
       name: string,
@@ -80,11 +53,9 @@ export class AgentCredentialRepository extends Context.Service<
       agentId: string,
     ) => Effect.Effect<Record<string, string>>;
     readonly grants: (agentId: string) => Effect.Effect<Array<CredentialGrant>>;
-
     readonly getAuthority: (
       agentId: string,
     ) => Effect.Effect<CredentialAuthority | undefined>;
-
     readonly saveAuthority: (
       agentId: string,
       authority: CredentialAuthority,
@@ -102,72 +73,52 @@ export class AgentCredentialRepository extends Context.Service<
       const db = yield* ProductDatabase;
       const box = yield* SecretBox;
 
-      const list = Effect.fn("AgentCredentialRepository.list")(function* (
-        agentId: string,
-      ) {
-        const rows = yield* db
-          .select(metadata)
-          .from(agentCredentials)
-          .where(eq(agentCredentials.agentId, agentId))
-          .orderBy(asc(agentCredentials.name));
+      const crud = hostBoundSecretCrud({
+        db,
+        service: "AgentCredentialRepository",
+        table: agentCredentials,
+        selectRows: (where) =>
+          db
+            .select({
+              name: agentCredentials.name,
+              hosts: agentCredentials.hosts,
+              createdAt: agentCredentials.createdAt,
+              updatedAt: agentCredentials.updatedAt,
+              lastUsedAt: agentCredentials.lastUsedAt,
+              github: agentCredentials.github,
+              lastError: lastUseError("credential", agentCredentials),
+            })
+            .from(agentCredentials)
+            .where(where)
+            .orderBy(asc(agentCredentials.name))
+            .pipe(Effect.orDie),
+        mapRow: (row): CredentialRecord => row,
+        notStoredMessage: "The agent credential was not stored",
+      });
 
-        return rows.map(credentialOf);
-      }, Effect.orDie);
-
-      const get = Effect.fn("AgentCredentialRepository.get")(function* (
-        agentId: string,
-        name: string,
-      ) {
-        const [row] = yield* db
-          .select(metadata)
-          .from(agentCredentials)
-          .where(credential(agentId, name));
-
-        return row ? credentialOf(row) : undefined;
-      }, Effect.orDie);
-
-      const save = Effect.fn("AgentCredentialRepository.save")(function* (
+      const save = (
         agentId: string,
         name: string,
         input: { hosts: Array<string>; github: boolean },
-      ) {
-        const at = yield* nowIso;
-        const hosts = JSON.stringify(input.hosts);
-
-        if (yield* get(agentId, name)) {
-          yield* db
-            .update(agentCredentials)
-            .set({ hosts, github: input.github, updatedAt: at })
-            .where(credential(agentId, name));
-        } else {
-          yield* db.insert(agentCredentials).values({
-            agentId,
-            name,
-            hosts,
-            github: input.github,
-            placeholder: `crumble-credential-${randomBytes(24).toString("hex")}`,
-            createdAt: at,
-            updatedAt: at,
-          });
-        }
-
-        return required(
-          yield* get(agentId, name),
-          "The agent credential was not stored",
+      ) =>
+        crud.upsert(agentId, name, input.hosts, ({ hosts, at }) =>
+          db
+            .insert(agentCredentials)
+            .values({
+              agentId,
+              name,
+              hosts,
+              github: input.github,
+              placeholder: `crumble-credential-${randomBytes(24).toString("hex")}`,
+              createdAt: at,
+              updatedAt: at,
+            })
+            .onConflictDoUpdate({
+              target: [agentCredentials.agentId, agentCredentials.name],
+              set: { hosts, github: input.github, updatedAt: at },
+            })
+            .pipe(Effect.asVoid, Effect.orDie),
         );
-      }, Effect.orDie);
-
-      const remove = Effect.fn("AgentCredentialRepository.delete")(function* (
-        agentId: string,
-        name: string,
-      ) {
-        const deleted = yield* db
-          .delete(agentCredentials)
-          .where(credential(agentId, name))
-          .returning({ name: agentCredentials.name });
-
-        return deleted.length > 0;
-      }, Effect.orDie);
 
       const placeholders = Effect.fn("AgentCredentialRepository.placeholders")(
         function* (agentId: string) {
@@ -239,27 +190,16 @@ export class AgentCredentialRepository extends Context.Service<
         );
       }, Effect.orDie);
 
-      const touch = Effect.fn("AgentCredentialRepository.touch")(function* (
-        agentId: string,
-        name: string,
-        at: string,
-      ) {
-        yield* db
-          .update(agentCredentials)
-          .set({ lastUsedAt: at })
-          .where(credential(agentId, name));
-      }, Effect.orDie);
-
       return AgentCredentialRepository.of({
-        list,
-        get,
+        list: crud.list,
+        get: crud.get,
         save,
-        delete: remove,
+        delete: crud.delete,
         placeholders,
         grants,
         getAuthority,
         saveAuthority,
-        touch,
+        touch: crud.touch,
       });
     }),
   );

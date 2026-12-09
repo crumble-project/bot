@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { DragEvent, RefObject } from "react";
+import type { RefObject } from "react";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -22,6 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { ErrorAlert, Page } from "@/components/page";
 import { apiRaw, bodyOf, queryClient } from "@/lib/api";
+import { useFileDrop } from "@/lib/use-file-drop";
 import { agentPath, botsQuery } from "@/features/bots/api";
 import { MAX_FILE_BYTES } from "@crumble/server/contract/limits";
 import { uploadFile, useFileDownload } from "./api";
@@ -205,54 +206,6 @@ function LibraryFiles({
   );
 }
 
-const hasFiles = (event: DragEvent) =>
-  event.dataTransfer.types.includes("Files");
-
-function useDropZone(onDrop: (files: Array<File>) => void) {
-  const depth = useRef(0);
-  const [over, setOver] = useState(false);
-
-  return {
-    over,
-    handlers: {
-      onDragEnter: (event: DragEvent) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-
-        depth.current += 1;
-        setOver(true);
-      },
-      onDragLeave: (event: DragEvent) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-
-        depth.current -= 1;
-
-        if (depth.current === 0) {
-          setOver(false);
-        }
-      },
-      onDragOver: (event: DragEvent) => {
-        if (hasFiles(event)) {
-          event.preventDefault();
-        }
-      },
-      onDrop: (event: DragEvent) => {
-        if (!hasFiles(event)) {
-          return;
-        }
-
-        event.preventDefault();
-        depth.current = 0;
-        setOver(false);
-        onDrop([...event.dataTransfer.files]);
-      },
-    },
-  };
-}
-
 function useLibraryFiles(id: string, path: string) {
   const key = ["library", "bot", id];
   const download = useFileDownload();
@@ -346,7 +299,7 @@ export function Library({ id }: { id: string }) {
   const title = useLibraryTitle(id);
   const [view, setView] = useView();
   const uploads = useUploads(path);
-  const drop = useDropZone(uploads.upload);
+  const drop = useFileDrop(uploads.upload);
   const picker = useRef<HTMLInputElement>(null);
 
   const { files, entries, actions, downloadError } = useLibraryFiles(id, path);

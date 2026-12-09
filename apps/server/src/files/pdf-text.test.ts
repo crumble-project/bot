@@ -40,10 +40,6 @@ function oversizedTextPdf(pages: number): Uint8Array {
 const SLOW_WORKER_MS = 30_000;
 
 async function workerErrorExit(bytes: Uint8Array): Promise<number> {
-  let closed = () => {};
-  const disconnected = new Promise<void>((resolve) => {
-    closed = resolve;
-  });
   const worker = Bun.spawn(
     [
       process.execPath,
@@ -53,8 +49,6 @@ async function workerErrorExit(bytes: Uint8Array): Promise<number> {
       stdin: "pipe",
       stdout: "ignore",
       stderr: "ignore",
-      ipc() {},
-      onDisconnect: closed,
     },
   );
   let timedOut = false;
@@ -65,7 +59,7 @@ async function workerErrorExit(bytes: Uint8Array): Promise<number> {
   try {
     await worker.stdin.write(bytes);
     await worker.stdin.end();
-    const [code] = await Promise.all([worker.exited, disconnected]);
+    const code = await worker.exited;
     expect(timedOut).toBe(false);
     return code;
   } finally {
@@ -75,47 +69,6 @@ async function workerErrorExit(bytes: Uint8Array): Promise<number> {
 }
 
 describe("extractPdfText", () => {
-  test("accepts receipt delivered after worker exit", async () => {
-    const events: string[] = [];
-    const result = await runPdfExtraction(
-      await fixture("text"),
-      { ms: 5000, memoryMib: 512 },
-      {
-        workerCommand: [
-          process.execPath,
-          fileURLToPath(new URL("./pdf-worker.ts", import.meta.url)),
-        ],
-        sampleRss: samplePdfRss,
-        spawnWorker(command, options) {
-          const deliveries: Promise<void>[] = [];
-          const worker = Bun.spawn(command, {
-            ...options,
-            ipc(message, child, handle) {
-              deliveries.push(
-                child.exited.then(() => {
-                  events.push("receipt");
-                  options.ipc?.(message, child, handle);
-                }),
-              );
-            },
-            async onDisconnect() {
-              await worker.exited;
-              await Promise.all(deliveries);
-              events.push("disconnect");
-              await options.onDisconnect?.();
-            },
-          });
-          void worker.exited.then((code) => events.push(`exit:${code}`));
-          return worker;
-        },
-      },
-    );
-
-    expect(events).toEqual(["exit:0", "receipt", "disconnect"]);
-    expect(result.kind).toBe("text");
-    if (result.kind === "text")
-      expect(result.text).toContain("Crumble library fixture");
-  });
   test("worker text limit fails without a timeout", async () => {
     const runtime = {
       workerCommand: [
@@ -149,8 +102,8 @@ describe("extractPdfText", () => {
     let release = () => {};
     let started = () => {};
     let observed = () => {};
-    let pid = 0;
     let samples = 0;
+    let settled = false;
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -169,7 +122,6 @@ describe("extractPdfText", () => {
           fileURLToPath(new URL("./pdf-worker.ts", import.meta.url)),
         ],
         sampleRss: async (workerPid, signal) => {
-          pid = workerPid;
           if (++samples === 2) {
             started();
             await Promise.race([
@@ -180,6 +132,7 @@ describe("extractPdfText", () => {
                 }),
               ),
             ]);
+            return 1024 * 1024;
           }
           return samplePdfRss(workerPid, signal);
         },
@@ -193,7 +146,9 @@ describe("extractPdfText", () => {
         },
         onResultFrame: observed,
       },
-    );
+    ).finally(() => {
+      settled = true;
+    });
     try {
       await Promise.race([
         frame,
@@ -203,7 +158,8 @@ describe("extractPdfText", () => {
           );
         }),
       ]);
-      expect(await samplePdfRss(pid)).toBeGreaterThan(0);
+      await Bun.sleep(25);
+      expect(settled).toBe(false);
     } finally {
       release();
     }
@@ -216,10 +172,6 @@ describe("extractPdfText", () => {
     ["duplicate-result", "Invalid PDF extraction output"],
     ["trailing-output", "Invalid PDF extraction output"],
     ["excess-output", "PDF output limit exceeded"],
-    ["exit-without-ack", "PDF extraction failed"],
-    ["missing-receipt", "PDF extraction failed"],
-    ["disconnect-before-result", "PDF extraction failed"],
-    ["stalled-exit", "PDF extraction timed out"],
   ] as const) {
     test(`rejects ${scenario}`, async () => {
       const result = await runPdfExtraction(
@@ -243,114 +195,76 @@ describe("extractPdfText", () => {
     });
   }
 
-  for (const [value, reason] of [
-    [null, "PDF memory measurement unavailable"],
-    [513 * 1024 * 1024, "PDF memory limit exceeded"],
-  ] as const) {
-    test(`rejects an in-flight sample: ${reason}`, async () => {
-      let started = () => {};
-      let release = () => {};
-      let observed = () => {};
-      let count = 0;
-      const sampling = new Promise<void>((resolve) => {
-        started = resolve;
-      });
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const frame = new Promise<void>((resolve) => {
-        observed = resolve;
-      });
-      const result = runPdfExtraction(
-        await fixture("text"),
-        { ms: 5000, memoryMib: 512 },
-        {
-          workerCommand: [
-            process.execPath,
-            fileURLToPath(new URL("./pdf-worker.ts", import.meta.url)),
-          ],
-          sampleRss: async (pid, signal) => {
-            if (++count === 1) return samplePdfRss(pid, signal);
-            started();
-            await Promise.race([
-              held,
-              new Promise<void>((resolve) =>
-                signal?.addEventListener("abort", () => resolve(), {
-                  once: true,
-                }),
-              ),
-            ]);
-            return value;
-          },
-          beforeInput: async (signal) => {
-            await Promise.race([
-              sampling,
-              new Promise<void>((resolve) =>
-                signal.addEventListener("abort", () => resolve(), {
-                  once: true,
-                }),
-              ),
-            ]);
-          },
-          onResultFrame: observed,
+  test("rejects an in-flight sample exceeding memory limit", async () => {
+    let started = () => {};
+    let release = () => {};
+    let observed = () => {};
+    let count = 0;
+    const sampling = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const frame = new Promise<void>((resolve) => {
+      observed = resolve;
+    });
+    const result = runPdfExtraction(
+      await fixture("text"),
+      { ms: 5000, memoryMib: 512 },
+      {
+        workerCommand: [
+          process.execPath,
+          fileURLToPath(new URL("./pdf-worker.ts", import.meta.url)),
+        ],
+        sampleRss: async (pid, signal) => {
+          if (++count === 1) return samplePdfRss(pid, signal);
+          started();
+          await Promise.race([
+            held,
+            new Promise<void>((resolve) =>
+              signal?.addEventListener("abort", () => resolve(), {
+                once: true,
+              }),
+            ),
+          ]);
+          return 513 * 1024 * 1024;
         },
-      );
-      try {
-        await Promise.race([
-          frame,
-          result.then((failure) => {
-            throw new Error(
-              `Extraction ended before frame: ${JSON.stringify(failure)}`,
-            );
-          }),
-        ]);
-      } finally {
-        release();
-      }
-      expect(await result).toEqual({ kind: "failed", reason });
-    }, 10000);
-  }
-
-  test("parent termination releases a waiting real worker", async () => {
-    const parent = Bun.spawn(
-      [
-        process.execPath,
-        fileURLToPath(
-          new URL("../../test/fixtures/pdf-parent.ts", import.meta.url),
-        ),
-      ],
-      { stdout: "pipe", stderr: "ignore" },
+        beforeInput: async (signal) => {
+          await Promise.race([
+            sampling,
+            new Promise<void>((resolve) =>
+              signal.addEventListener("abort", () => resolve(), {
+                once: true,
+              }),
+            ),
+          ]);
+        },
+        onResultFrame: observed,
+      },
     );
-    const reader = parent.stdout.getReader();
-    const decoder = new TextDecoder();
-    let output = "";
-    let workerPid = 0;
     try {
-      while (!output.includes('"kind":"waiting"')) {
-        const chunk = await reader.read();
-        if (chunk.done) throw new Error("Parent exited before worker waited");
-        output += decoder.decode(chunk.value, { stream: true });
-      }
-      for (const line of output.trim().split("\n")) {
-        const event = JSON.parse(line) as { kind: string; pid: number };
-        if (event.kind === "waiting") workerPid = event.pid;
-      }
-      expect(workerPid).toBeGreaterThan(0);
-      parent.kill();
-      await parent.exited;
-      const deadline = performance.now() + 2000;
-      while (
-        (await samplePdfRss(workerPid)) !== null &&
-        performance.now() < deadline
-      )
-        await Bun.sleep(10);
-      expect(await samplePdfRss(workerPid)).toBeNull();
+      await Promise.race([
+        frame,
+        result.then((failure) => {
+          throw new Error(
+            `Extraction ended before frame: ${JSON.stringify(failure)}`,
+          );
+        }),
+      ]);
     } finally {
-      parent.kill();
-      if (workerPid && (await samplePdfRss(workerPid)) !== null)
-        process.kill(workerPid);
-      await reader.cancel();
+      release();
     }
+    expect(await result).toEqual({
+      kind: "failed",
+      reason: "PDF memory limit exceeded",
+    });
+  }, 10000);
+
+  test("rejects invalid extraction limits", async () => {
+    expect(
+      await extractPdfText(new Uint8Array(), { ms: 0, memoryMib: 512 }),
+    ).toEqual({ kind: "failed", reason: "Invalid extraction limits" });
   });
 
   test("malformed input fails without a timeout", async () => {

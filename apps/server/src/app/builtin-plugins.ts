@@ -4,7 +4,7 @@ import { desktopPlugin } from "../bot-desktop/desktop-jobs";
 import type { DesktopLogins } from "../bot-desktop/desktop-jobs";
 import type { DesktopControlAccess } from "../bot-desktop/desktop-control";
 import type { CrumblePlugin, PluginVendors } from "../plugins/plugins";
-import { onePassword } from "../password-managers/one-password";
+import { onePassword } from "../secrets/one-password";
 import { microsandboxWorkspacesFromEnv } from "../workspaces/microsandbox-workspaces";
 import { railwayWorkspacesFromEnv } from "../workspaces/railway/railway-workspaces";
 import { somaPlugin } from "../providers/soma/plugin";
@@ -30,12 +30,11 @@ export type PluginHost = {
   desktopControl: DesktopControlAccess;
   credentials: CredentialsAccess;
   logins: DesktopLogins;
-  questionGraceMs: () => number;
 };
 
 export const builtinPlugins = (host: PluginHost): Array<CrumblePlugin> => [
   somaPlugin(host.env),
-  codingPlugin(host.workspaces, host.questionGraceMs, host.credentials),
+  codingPlugin(host.workspaces, host.credentials),
   desktopPlugin(host.workspaces, host.desktopControl, host.logins),
   exaPlugin(host.secret),
   discordPlugin(),

@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { apiRaw, HttpError, queryClient } from "@/lib/api";
+import { triggerDownload } from "@/lib/utils";
 import { botSkillsQuery } from "@/features/skills/api";
 import { agentPath, invalidateBots } from "./api";
 import type { Bot } from "./api";
@@ -93,12 +94,11 @@ export function useProfileFolder(bot?: Bot) {
     }));
     try {
       const response = await apiRaw(`${agentPath(bot.id)}/folder`);
-      const url = URL.createObjectURL(await response.blob());
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${encodeURIComponent(bot.id)}-profile.tar`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      triggerDownload(
+        await response.blob(),
+        `${encodeURIComponent(bot.id)}-profile.tar`,
+        1000,
+      );
     } catch (error) {
       setLocal((state) => ({
         ...state,

@@ -9,7 +9,6 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { AgentRuntime } from "../bots/runtime";
 import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { Store } from "../../test/support/store";
@@ -17,7 +16,7 @@ import { testAPI } from "../../test/support/api";
 import { activityPage, decodeCursor, operationalActivity } from "./activity";
 import type { LearnedChange } from "../contract/skills";
 import type { TranscriptMessage } from "../transcript/transcript";
-import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import { axonRuntime, axonTest } from "../../test/support/axon-runtime";
 
 const dirs: string[] = [];
 
@@ -26,88 +25,88 @@ afterEach(() => {
 });
 
 describe("operational activity", () => {
-  test("serves real durable tool calls and results through the authenticated feed", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "bot-activity-api-"));
-    dirs.push(dir);
-    const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
-    faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("lookup", { value: "x" }), {
-        stopReason: "toolUse",
-      }),
-      fauxAssistantMessage("complete"),
-    ]);
-    const models = createModels();
-    models.setProvider(faux.provider);
+  axonTest(
+    "serves real durable tool calls and results through the authenticated feed",
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "bot-activity-api-"));
+      dirs.push(dir);
+      const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
+      faux.setResponses([
+        fauxAssistantMessage(fauxToolCall("lookup", { value: "x" }), {
+          stopReason: "toolUse",
+        }),
+        fauxAssistantMessage("complete"),
+      ]);
+      const models = createModels();
+      models.setProvider(faux.provider);
 
-    const lookup = defineTool({
-      name: "lookup",
-      description: "Lookup",
-      parameters: Type.Object({ value: Type.String() }),
-      execute: async () => ({
-        output: [{ type: "text" as const, text: "found" }],
-      }),
-    });
+      const lookup = defineTool({
+        name: "lookup",
+        description: "Lookup",
+        parameters: Type.Object({ value: Type.String() }),
+        execute: async () => ({
+          output: [{ type: "text" as const, text: "found" }],
+        }),
+      });
 
-    const store = new Store(dir);
+      const store = new Store(dir);
 
-    const service = standaloneBots(
-      store,
-      new AgentRuntime(
-        dir,
-        runtimeCallbacks({
+      const service = standaloneBots(
+        store,
+        axonRuntime({
           models,
           extensions: () => [
             defineExtension({ name: "lookup", tools: [lookup] }),
           ],
         }),
-      ),
-    );
+      );
 
-    const scheduler = standaloneScheduler(
-      store.runtime,
-      (agent, prompt, requestId, scheduleId) =>
-        service.dispatch(agent, prompt, requestId, scheduleId),
-    );
+      const scheduler = standaloneScheduler(
+        store.runtime,
+        (agent, prompt, requestId, scheduleId) =>
+          service.dispatch(agent, prompt, requestId, scheduleId),
+      );
 
-    const token = "t".repeat(40);
-    const app = testAPI(service, token, { scheduler });
+      const token = "t".repeat(40);
+      const app = testAPI(service, token, { scheduler });
 
-    const agent = store.createAgent({
-      name: "Helper",
-      description: "",
-      instructions: "Use lookup",
-      provider: "faux",
-      model: "chat",
-      enabled: true,
-      tools: [],
-      mcpServers: [],
-      delegates: [],
-    });
+      const agent = store.createAgent({
+        name: "Helper",
+        description: "",
+        instructions: "Use lookup",
+        provider: "faux",
+        model: "chat",
+        enabled: true,
+        tools: [],
+        mcpServers: [],
+        delegates: [],
+      });
 
-    const execution = await service.sendChat(
-      agent.id,
-      "find x",
-      "00000000-0000-4000-8000-000000000001",
-    );
+      const execution = await service.sendChat(
+        agent.id,
+        "find x",
+        "00000000-0000-4000-8000-000000000001",
+      );
 
-    await service.runtime.wait(execution.submissionId!, agent);
+      await service.runtime.wait(execution.submissionId!, agent);
 
-    const response = await app.request("/v1/activity/feed", {
-      headers: { authorization: `Bearer ${token}` },
-    });
+      const response = await app.request("/v1/activity/feed", {
+        headers: { authorization: `Bearer ${token}` },
+      });
 
-    expect(response.status).toBe(200);
-    const body: any = await response.json();
-    expect(body.activities.map((item: any) => item.kind)).toEqual([
-      "tool-result",
-      "tool-call",
-    ]);
-    expect(body.activities[0].details).toMatchObject({
-      toolName: "lookup",
-      content: "found",
-    });
-    await service.close();
-  });
+      expect(response.status).toBe(200);
+      const body: any = await response.json();
+      expect(body.activities.map((item: any) => item.kind)).toEqual([
+        "tool-result",
+        "tool-call",
+      ]);
+      expect(body.activities[0].details).toMatchObject({
+        toolName: "lookup",
+        content: "found",
+      });
+      await service.close();
+    },
+  );
 
   test("keeps tool, MCP, and bot communication events while hiding ordinary text", () => {
     const result = operationalActivity({ id: "agent-1", name: "Helper" }, [

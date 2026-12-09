@@ -147,10 +147,6 @@ test("surfaces pending decisions for a blocked bot and clears them when declined
         return Response.json({ logins: [], requests: [] });
       }
 
-      if (method === "GET" && path === "/v1/agents/crumble/call-requests") {
-        return Response.json([]);
-      }
-
       if (
         method === "POST" &&
         path === "/v1/agents/crumble/credentials/GITHUB_TOKEN/decline"

@@ -12,10 +12,10 @@ import {
   Schema,
   Scope,
 } from "effect";
-import { PasswordManagers } from "../password-managers/password-manager";
-import type { ConnectedClient } from "../password-managers/password-manager";
+import { PasswordManagers } from "./password-manager";
+import type { ConnectedClient } from "./password-manager";
 import type { PasswordManagerId } from "../contract/secrets";
-import { PasswordManagerRepository } from "../password-managers/password-manager-repository";
+import { PasswordManagerRepository } from "./password-manager-repository";
 
 export type SecretSource =
   | { readonly stored: Redacted.Redacted }

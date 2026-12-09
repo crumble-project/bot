@@ -1,5 +1,10 @@
-import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  afterEach,
+  expect,
+  setDefaultTimeout,
+  test as bunTest,
+} from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
@@ -13,16 +18,16 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
 import { Context, Effect, Layer, Scope } from "effect";
-import { inertCredentials } from "../../test/support/job-wiring";
-import { DirectoryWorkspaces } from "../../test/support/jobs";
-import { testAPI, testVoiceGateway } from "../../test/support/api";
-import { codingPlugin } from "../jobs/coding";
+import { testAPI } from "../../test/support/api";
 import { jobNeeds } from "../app/job-wiring";
-import { conversationEnv, jobExtensions, Plugins } from "../plugins/plugins";
-import { CallRequests } from "../voice-gateway/call-requests";
-import { VoiceGateway } from "../voice-gateway/voice-gateway";
+import { Plugins } from "../plugins/plugins";
 import { startServer } from "../app/server";
-import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import {
+  axonRuntime,
+  axonTest as test,
+  scriptedSomaServer,
+  describeAxon as describe,
+} from "../../test/support/axon-runtime";
 import { Store } from "../../test/support/store";
 import type { Runner } from "../shared/runner";
 import { until } from "../../test/support/until";
@@ -35,7 +40,6 @@ import { MARK_QUESTION_TOOL_NAME } from "../contract/tools";
 import { scheduleRequest } from "../shared/request-ids";
 import { standaloneBots } from "./bots-test-support";
 import { markQuestionExtension } from "./mark-question";
-import { AgentRuntime } from "./runtime";
 import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 
 setDefaultTimeout(30_000);
@@ -81,54 +85,29 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
   models.setProvider(faux.provider);
 
   const store = new Store(dir);
-  mkdirSync(join(dir, "workspace"));
-
-  const plugin = codingPlugin(
-    new DirectoryWorkspaces(join(dir, "workspace")),
-    () => 900_000,
-    inertCredentials,
-  );
-
-  const kinds = options.jobs ? (plugin.jobKinds ?? []) : [];
 
   const service = standaloneBots(
     store,
-    new AgentRuntime(
-      dir,
-      runtimeCallbacks({
+    axonRuntime(
+      {
         models,
-        extensions: (agent) => [
+        extensions: () => [
           markQuestionExtension(),
           ...(options.extensions ?? []),
-          ...jobExtensions(kinds, agent).chat,
         ],
-        jobExtensions: (agent) => jobExtensions(kinds, agent).job,
-        env: (agent, target, context) =>
-          conversationEnv(kinds, agent, target, context),
-      }),
+      },
+      { dataDir: dir },
     ),
   );
 
   if (options.jobs) {
     service.effects.runSync(
       Layer.buildWithScope(
-        jobNeeds.pipe(Layer.provide(Layer.succeed(Plugins, [plugin]))),
+        jobNeeds.pipe(Layer.provide(Layer.succeed(Plugins, []))),
         Scope.makeUnsafe(),
       ),
     );
   }
-
-  const callRequests = () =>
-    service.effects.runSync(
-      Layer.buildWithScope(
-        CallRequests.layer.pipe(
-          Layer.provide(
-            Layer.succeed(VoiceGateway, testVoiceGateway(store.runtime)),
-          ),
-        ),
-        Scope.makeUnsafe(),
-      ).pipe(Effect.map(Context.get(CallRequests))),
-    );
 
   closers.push(() => service.close());
 
@@ -192,7 +171,6 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
     store,
     core,
     built,
-    callRequests,
   };
 }
 
@@ -385,27 +363,30 @@ describe("bot status over HTTP", () => {
     expect(events.of(other.id)).toEqual(["idle"]);
   });
 
-  test("a failed turn shows as failed until the next turn succeeds", async () => {
-    const { app, bot, say, statusOf } = setup([
-      fauxAssistantMessage("", { stopReason: "error", errorMessage: "boom" }),
-      fauxAssistantMessage("Back again."),
-    ]);
+  bunTest(
+    "a failed turn shows as failed until the next turn succeeds",
+    async () => {
+      const { app, bot, say, statusOf } = setup([
+        fauxAssistantMessage("", { stopReason: "error", errorMessage: "boom" }),
+        fauxAssistantMessage("Back again."),
+      ]);
 
-    const agent = bot("Flaky");
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
+      const agent = bot("Flaky");
+      const events = await watch(app);
+      await until(() => events.of(agent.id).length > 0);
 
-    await say(agent.id, "Try something");
-    await until(async () => (await statusOf(agent.id)) === "failed");
-    await until(() => events.of(agent.id).at(-1) === "failed");
+      await say(agent.id, "Try something");
+      await until(async () => (await statusOf(agent.id)) === "failed");
+      await until(() => events.of(agent.id).at(-1) === "failed");
 
-    await say(agent.id, "Try again");
-    await until(async () => (await statusOf(agent.id)) === "idle");
-    await until(() => events.of(agent.id).at(-1) === "idle");
+      await say(agent.id, "Try again");
+      await until(async () => (await statusOf(agent.id)) === "idle");
+      await until(() => events.of(agent.id).at(-1) === "idle");
 
-    expect(events.of(agent.id)).toContain("failed");
-    expect(noRepeats(events.of(agent.id))).toBe(true);
-  });
+      expect(events.of(agent.id)).toContain("failed");
+      expect(noRepeats(events.of(agent.id))).toBe(true);
+    },
+  );
 
   test("a newer non-chat conversation never shadows the main chat status", async () => {
     const { bot, say, statusOf, store } = setup([
@@ -527,7 +508,7 @@ const answer = (
     body: JSON.stringify({ questionId, text: "blue" }),
   });
 
-describe("bot status from jobs, calls and polling", () => {
+describe("bot status from jobs and polling", () => {
   test("a working job keeps the bot working until it reports", async () => {
     const work = gate();
     const { app, bot, say, statusOf } = setup(jobScript(work.opened), {
@@ -600,33 +581,6 @@ describe("bot status from jobs, calls and polling", () => {
 
     expect((await answer(request, agent.id, question!.id)).status).toBe(204);
     await until(async () => (await statusOf(agent.id)) === "idle");
-  });
-
-  test("a pending call request blocks the bot until the owner answers", async () => {
-    const { app, bot, statusOf, callRequests, core } = setup([
-      fauxAssistantMessage("Understood."),
-    ]);
-    const agent = bot("Caller");
-    const calls = callRequests();
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
-
-    const asked = await core.runPromise(
-      calls.request(agent.id, {
-        number: "+49307654321",
-        callee: "Dentist",
-        goal: "Book a visit",
-        opening: "Hello",
-      }),
-    );
-
-    await until(() => events.of(agent.id).includes("blocked"));
-    expect(await statusOf(agent.id)).toBe("blocked");
-
-    await core.runPromise(calls.decline(agent.id, asked.id));
-    await until(async () => (await statusOf(agent.id)) === "idle");
-    await until(() => events.of(agent.id).at(-1) === "idle");
-    expect(noRepeats(events.of(agent.id))).toBe(true);
   });
 
   test("the poll moves a running turn from thinking to working", async () => {
@@ -744,6 +698,7 @@ describe("bot status ordering", () => {
 
 describe("bot status across accounts", () => {
   test("another account's stream never sees a bot's status", async () => {
+    using soma = scriptedSomaServer({ replyDelayMs: 1000 });
     const dataDir = mkdtempSync(join(tmpdir(), "bot-status-accounts-"));
     dirs.push(dataDir);
     const running = await startServer({ dataDir, port: 0, identity: "local" });
@@ -781,7 +736,7 @@ describe("bot status across accounts", () => {
     const created = await fetch(url("/v1/agents"), {
       method: "POST",
       headers: json(first),
-      body: JSON.stringify({ name: "Private bot" }),
+      body: JSON.stringify({ name: "Private bot", ...soma.model }),
     });
 
     const agent = (await created.json()) as { id: string };

@@ -6,7 +6,7 @@ import { Context, Effect, Layer, Redacted } from "effect";
 import { secretKey } from "../secrets/secret-key";
 import type { SecretUnavailable } from "../secrets/secret-values";
 import { Secrets } from "../secrets/secrets";
-import { ServerSecrets } from "../secrets/server-secrets";
+import { SecretRepository } from "../secrets/secret-repository";
 import type { SecretInput } from "../contract/secrets";
 import { ProductDatabase } from "../shared/product-database";
 import { nowIso } from "../shared/time";
@@ -80,7 +80,7 @@ export class GitHubAccounts extends Context.Service<
     Effect.gen(function* () {
       const db = yield* ProductDatabase;
       const secrets = yield* Secrets;
-      const serverSecrets = yield* ServerSecrets;
+      const serverSecrets = yield* SecretRepository;
 
       const privateKey = Effect.fn("GitHubAccounts.privateKey")(function* (
         id: string,
@@ -275,7 +275,7 @@ export class GitHubAccounts extends Context.Service<
 export const accountMembership = Effect.gen(function* () {
   const db = yield* ProductDatabase;
   const secrets = yield* Secrets;
-  const serverSecrets = yield* ServerSecrets;
+  const serverSecrets = yield* SecretRepository;
   const accounts = yield* GitHubAccounts;
 
   const assign = Effect.fn("accountMembership.assign")(function* (

@@ -48,6 +48,9 @@ for (const backend of WORKSPACE_BACKENDS) {
     const text = (r: { content: { type: string; text?: string }[] }) =>
       r.content.flatMap((c) => (c.type === "text" ? [c.text!] : [])).join("\n");
 
+    const json = (r: { content: { type: string; text?: string }[] }) =>
+      JSON.parse(text(r)) as Record<string, unknown>;
+
     const indexOf = (tree: string, pattern: RegExp) =>
       Number(
         tree
@@ -69,160 +72,102 @@ for (const backend of WORKSPACE_BACKENDS) {
       await env().writeFile("/workspace/task.html", page, BACKGROUND_CONTEXT);
       const tool = cu();
 
-      await tool.run({ action: "key", keys: "ctrl+l" }, BACKGROUND_CONTEXT);
       await tool.run(
-        { action: "type", text: "file:///workspace/task.html" },
+        { tool: "hotkey", args: { keys: ["ctrl", "l"] } },
         BACKGROUND_CONTEXT,
       );
-      await tool.run({ action: "key", keys: "return" }, BACKGROUND_CONTEXT);
+      await tool.run(
+        { tool: "type_text", args: { text: "file:///workspace/task.html" } },
+        BACKGROUND_CONTEXT,
+      );
+      await tool.run(
+        { tool: "press_key", args: { key: "return" } },
+        BACKGROUND_CONTEXT,
+      );
       await Bun.sleep(1500);
 
-      const tree = text(
-        await tool.run({ action: "capture", full: true }, BACKGROUND_CONTEXT),
+      const state = json(
+        await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT),
       );
+      const snapshotId = String(state["snapshot_id"]);
+      const tree = String(state["tree_markdown"] ?? "");
 
       await tool.run(
         {
-          action: "set_value",
-          element: indexOf(tree, /entry "Name"/),
-          value: "Ada Lovelace",
+          tool: "set_value",
+          args: {
+            element_token: `${snapshotId}:${indexOf(tree, /entry "Name"/)}`,
+            value: "Ada Lovelace",
+          },
         },
         BACKGROUND_CONTEXT,
       );
       await tool.run(
-        { action: "click", element: indexOf(tree, /combo box "City"/) },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run({ action: "type", text: "Berlin" }, BACKGROUND_CONTEXT);
-      await tool.run({ action: "key", keys: "return" }, BACKGROUND_CONTEXT);
-      await tool.run(
-        { action: "click", element: indexOf(tree, /check box "Agree"/) },
-        BACKGROUND_CONTEXT,
-      );
-
-      const after = await tool.run(
         {
-          action: "click",
-          element: indexOf(tree, /button "Submit"/),
-          capture_after: true,
+          tool: "click",
+          args: {
+            element_token: `${snapshotId}:${indexOf(tree, /combo box "City"/)}`,
+          },
         },
         BACKGROUND_CONTEXT,
       );
-
-      expect(
-        text(after).includes("Ada Lovelace|Berlin|yes") ||
-          (await eventually(async () =>
-            text(
-              await tool.run({ action: "capture" }, BACKGROUND_CONTEXT),
-            ).includes("Ada Lovelace|Berlin|yes"),
-          )),
-      ).toBe(true);
-    }, 120_000);
-
-    test("opens and reads a page with page actions", async () => {
-      await serveTask();
-      const tool = cu();
-
-      const opened = text(
-        await tool.run(
-          { action: "open", url: "http://127.0.0.1:8123/task.html" },
-          BACKGROUND_CONTEXT,
-        ),
+      await tool.run(
+        { tool: "type_text", args: { text: "Berlin" } },
+        BACKGROUND_CONTEXT,
       );
-
-      expect(opened).toContain(
-        'page "Den task" http://127.0.0.1:8123/task.html',
+      await tool.run(
+        { tool: "press_key", args: { key: "return" } },
+        BACKGROUND_CONTEXT,
       );
-
-      const read = text(
-        await tool.run({ action: "read", query: "Name" }, BACKGROUND_CONTEXT),
+      await tool.run(
+        {
+          tool: "click",
+          args: {
+            element_token: `${snapshotId}:${indexOf(tree, /check box "Agree"/)}`,
+          },
+        },
+        BACKGROUND_CONTEXT,
       );
-
-      expect(read).toMatch(/\[p\d+:\d+\] textbox "Name"/);
-    }, 120_000);
-
-    test("fills the form with page refs", async () => {
-      await serveTask();
-      const tool = cu();
-
-      const read = text(
-        await tool.run(
-          { action: "open", url: "http://127.0.0.1:8123/task.html" },
-          BACKGROUND_CONTEXT,
-        ),
+      await tool.run(
+        {
+          tool: "click",
+          args: {
+            element_token: `${snapshotId}:${indexOf(tree, /button "Submit"/)}`,
+          },
+        },
+        BACKGROUND_CONTEXT,
       );
-
-      const refOf = (pattern: RegExp) =>
-        read
-          .split("\n")
-          .find((line) => line.startsWith("[p") && pattern.test(line))!
-          .match(/\[(p\d+:\d+)\]/)![1]!;
-
-      const run = async (args: Parameters<typeof tool.run>[0]) => {
-        const result = await tool.run(args, BACKGROUND_CONTEXT);
-
-        expect(text(result)).not.toContain("REFUSED");
-      };
-
-      await run({
-        action: "type",
-        ref: refOf(/textbox "Name"/),
-        text: "Ada Lovelace",
-      });
-      await run({ action: "set_value", ref: refOf(/"City"/), value: "Berlin" });
-      await run({ action: "click", ref: refOf(/checkbox "Agree"/) });
-      await run({ action: "click", ref: refOf(/button "Submit"/) });
 
       expect(
         await eventually(async () =>
           text(
-            await tool.run(
-              { action: "read", query: "Ada" },
-              BACKGROUND_CONTEXT,
-            ),
+            await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT),
           ).includes("Ada Lovelace|Berlin|yes"),
         ),
       ).toBe(true);
     }, 120_000);
 
-    test("fills the form in one steps batch", async () => {
+    test("opens and reads a page with browser tools", async () => {
       await serveTask();
       const tool = cu();
 
-      const result = text(
+      await tool.run(
+        {
+          tool: "browser_navigate",
+          args: { url: "http://127.0.0.1:8123/task.html" },
+        },
+        BACKGROUND_CONTEXT,
+      );
+
+      const read = text(
         await tool.run(
-          {
-            action: "steps",
-            query: "Ada",
-            steps: [
-              { action: "key", keys: "ctrl+l" },
-              { action: "type", text: "http://127.0.0.1:8123/task.html" },
-              { action: "key", keys: "return" },
-              {
-                action: "set_value",
-                role: "entry",
-                name: "Name",
-                value: "Ada Lovelace",
-                wait_for: { name: "Name", timeout_ms: 8000 },
-              },
-              { action: "click", role: "combo box", name: "City" },
-              { action: "type", text: "Berlin" },
-              { action: "key", keys: "return" },
-              { action: "click", role: "check box", name: "Agree" },
-              {
-                action: "click",
-                role: "button",
-                name: "Submit",
-                expect: [{ text: "Ada Lovelace|Berlin|yes", timeout_ms: 5000 }],
-              },
-            ],
-          },
+          { tool: "get_browser_state", args: { query: "Name" } },
           BACKGROUND_CONTEXT,
         ),
       );
 
-      expect(result).not.toContain("failed");
-      expect(result).toContain("9 click");
+      expect(read).toContain("http://127.0.0.1:8123/task.html");
+      expect(read).toContain("Name");
     }, 120_000);
 
     test("fill_login checks the real tab's URL and types nothing into an http page", async () => {
@@ -244,21 +189,20 @@ for (const backend of WORKSPACE_BACKENDS) {
         },
       });
 
-      const read = text(
-        await tool.run(
-          { action: "open", url: "http://127.0.0.1:8123/task.html" },
-          BACKGROUND_CONTEXT,
-        ),
+      await tool.run(
+        {
+          tool: "browser_navigate",
+          args: { url: "http://127.0.0.1:8123/task.html" },
+        },
+        BACKGROUND_CONTEXT,
       );
-
-      const ref = read
-        .split("\n")
-        .find((line) => line.startsWith("[p") && /textbox "Name"/.test(line))!
-        .match(/\[(p\d+:\d+)\]/)![1]!;
 
       const filled = text(
         await tool.run(
-          { action: "fill_login", login: "local", field: "username", ref },
+          {
+            tool: "fill_login",
+            args: { login: "local", field: "username", ref: "p1:1" },
+          },
           BACKGROUND_CONTEXT,
         ),
       );
@@ -267,54 +211,7 @@ for (const backend of WORKSPACE_BACKENDS) {
         "REFUSED: fill_login fills https pages only, and this page is http://127.0.0.1:8123/task.html",
       );
       expect(reads).toBe(0);
-      expect(
-        text(
-          await tool.run({ action: "read", query: "Name" }, BACKGROUND_CONTEXT),
-        ),
-      ).not.toContain("ada");
     }, 120_000);
-
-    test("launches Files and Terminal, runs a command, and reads the terminal's output", async () => {
-      await env().exec(
-        "mkdir -p /workspace/vm-demo && echo hi > /workspace/vm-demo/marker.txt",
-        undefined,
-        BACKGROUND_CONTEXT,
-      );
-      const tool = cu();
-
-      expect(
-        text(
-          await tool.run(
-            { action: "launch", app: "Files", path: "/workspace/vm-demo" },
-            BACKGROUND_CONTEXT,
-          ),
-        ),
-      ).toMatch(/opened Files at \/workspace\/vm-demo: window \d+ Thunar/);
-
-      const opened = text(
-        await tool.run(
-          { action: "launch", app: "Terminal", path: "/workspace/vm-demo" },
-          BACKGROUND_CONTEXT,
-        ),
-      );
-
-      const id = Number(opened.match(/window (\d+)/)![1]);
-
-      await tool.run(
-        { action: "type", window_id: id, text: "ls -la" },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        { action: "key", window_id: id, keys: "Return" },
-        BACKGROUND_CONTEXT,
-      );
-
-      await eventually(async () =>
-        text(
-          await tool.run({ action: "read", window_id: id }, BACKGROUND_CONTEXT),
-        ).includes("marker.txt"),
-      );
-    });
 
     test("operates a native GTK dialog", async () => {
       await env().exec(
@@ -324,44 +221,46 @@ for (const backend of WORKSPACE_BACKENDS) {
       );
       const tool = cu();
 
-      const windows = text(
-        await tool.run({ action: "list_windows" }, BACKGROUND_CONTEXT),
-      );
+      const windows = json(
+        await tool.run({ tool: "list_windows" }, BACKGROUND_CONTEXT),
+      )["windows"] as Array<{ window_id: number; title: string }>;
 
-      const id = Number(
-        windows
-          .split("\n")
-          .find((l) => l.includes('"Ask"'))!
-          .split(" ")[0],
-      );
+      const id = windows.find((w) => w.title === "Ask")!.window_id;
 
+      let snapshotId = "";
       let tree = "";
 
       await eventually(async () => {
-        tree = text(
+        const state = json(
           await tool.run(
-            { action: "capture", window_id: id, full: true },
+            { tool: "get_window_state", args: { window_id: id } },
             BACKGROUND_CONTEXT,
           ),
         );
+        snapshotId = String(state["snapshot_id"] ?? "");
+        tree = String(state["tree_markdown"] ?? "");
 
         return /text box/.test(tree) && /button "OK"/.test(tree);
       });
 
       await tool.run(
         {
-          action: "set_value",
-          window_id: id,
-          element: indexOf(tree, /text box/),
-          value: "Ada",
+          tool: "set_value",
+          args: {
+            window_id: id,
+            element_token: `${snapshotId}:${indexOf(tree, /text box/)}`,
+            value: "Ada",
+          },
         },
         BACKGROUND_CONTEXT,
       );
       await tool.run(
         {
-          action: "click",
-          window_id: id,
-          element: indexOf(tree, /button "OK"/),
+          tool: "click",
+          args: {
+            window_id: id,
+            element_token: `${snapshotId}:${indexOf(tree, /button "OK"/)}`,
+          },
         },
         BACKGROUND_CONTEXT,
       );
@@ -391,7 +290,7 @@ for (const backend of WORKSPACE_BACKENDS) {
     }, 120_000);
 
     test("Chromium offers no session restore after a restart", async () => {
-      await cu().run({ action: "capture" }, BACKGROUND_CONTEXT);
+      await cu().run({ tool: "get_window_state" }, BACKGROUND_CONTEXT);
       await env().exec(
         "for i in $(seq 120); do test -f /workspace/.desktop/chromium/Default/Preferences && break; sleep 0.5; done",
         undefined,
@@ -402,7 +301,7 @@ for (const backend of WORKSPACE_BACKENDS) {
       await Bun.sleep(3000);
 
       const tree = text(
-        await tool.run({ action: "capture", full: true }, BACKGROUND_CONTEXT),
+        await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT),
       );
 
       expect(tree).toContain("Chromium");
@@ -627,7 +526,8 @@ for (const backend of WORKSPACE_BACKENDS) {
         const tool = createComputerUse(workspaces.env(agentId), { gate });
 
         expect(
-          (await tool.run({ action: "capture" }, BACKGROUND_CONTEXT)).isError,
+          (await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT))
+            .isError,
         ).toBe(false);
 
         await setControl("owner");
@@ -635,7 +535,10 @@ for (const backend of WORKSPACE_BACKENDS) {
         let done = false;
 
         const pending = tool
-          .run({ action: "key", keys: "ctrl+l" }, BACKGROUND_CONTEXT)
+          .run(
+            { tool: "hotkey", args: { keys: ["ctrl", "l"] } },
+            BACKGROUND_CONTEXT,
+          )
           .then((result) => {
             done = true;
 

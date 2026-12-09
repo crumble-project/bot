@@ -12,11 +12,7 @@ import type {
   TranscriptMessage,
   TranscriptPage,
 } from "../transcript/transcript";
-import {
-  formatEntryId,
-  parseEntryId,
-  parseMessageIndex,
-} from "../shared/entry-ids";
+import { parseMessageIndex } from "../shared/entry-ids";
 import { clip } from "../shared/limits";
 
 const DEFAULT_SEARCH_LIMIT = 20;
@@ -178,16 +174,6 @@ function parseSender(raw: string): HistorySender {
   }
 
   return result;
-}
-
-function entryNumber(chatId: string, entryId: string): number {
-  const entry = parseEntryId(entryId, chatId);
-
-  if (entry === "foreign" || entry === "malformed") {
-    throw new Error("History source returned an invalid entry identifier");
-  }
-
-  return entry;
 }
 
 function messageIndex(entryId: string, messageId: string): number {
@@ -458,7 +444,7 @@ function applyCharacterBudget(
 
 export class HistorySearch {
   private readonly db = createIndexDb();
-  private readonly syncedThrough = new Map<string, number>();
+  private readonly entryNumbers = new Map<string, Map<string, number>>();
 
   private readonly insertMessage = this.db.query(`
     INSERT OR IGNORE INTO messages
@@ -482,48 +468,56 @@ export class HistorySearch {
     fetchPage: (before?: string) => Promise<TranscriptPage>,
   ): Promise<void> {
     const syncKey = `${chat.id}:${streamId}`;
-    const highWater = this.syncedThrough.get(syncKey) ?? 0;
-    const messages: Array<PreparedMessage> = [];
-    const toolEntries: Array<number> = [];
-    let maxSeen = highWater;
+    const known = this.entryNumbers.get(syncKey) ?? new Map<string, number>();
+    const pages: Array<TranscriptPage> = [];
     let before: string | undefined;
 
     for (;;) {
       const page = await fetchPage(before);
+      pages.push(page);
 
-      for (const message of page.messages) {
-        const entry = entryNumber(chat.id, message.entryId);
-        const index = messageIndex(message.entryId, message.id);
+      if (
+        !page.hasMore ||
+        page.messages.some((message) => known.has(message.entryId))
+      ) {
+        break;
+      }
 
-        if (entry > maxSeen) {
-          maxSeen = entry;
-        }
+      if (page.oldestEntryId === null || page.oldestEntryId === before) {
+        throw new Error(
+          "History source did not provide a complete page cursor",
+        );
+      }
 
-        const senderJson = JSON.stringify(senderOf(chat, message));
-        const ts = timestampOf(message);
+      before = page.oldestEntryId;
+    }
 
-        if (toolActivityOf(message)) {
-          toolEntries.push(entry);
-          const toolText = toolBodyOf(message);
+    const fresh = pages
+      .toReversed()
+      .flatMap((page) => page.messages)
+      .filter((message) => !known.has(message.entryId));
 
-          if (toolText) {
-            messages.push({
-              entry,
-              index,
-              entryId: message.entryId,
-              messageId: message.id,
-              role: message.role,
-              senderJson,
-              timestamp: ts,
-              isTool: 1,
-              body: toolText,
-            });
-          }
-        }
+    const messages: Array<PreparedMessage> = [];
+    const toolEntries: Array<number> = [];
+    const numbered = new Map<string, number>();
 
-        const body = bodyOf(message);
+    for (const message of fresh) {
+      if (!numbered.has(message.entryId)) {
+        numbered.set(message.entryId, known.size + numbered.size + 1);
+      }
+    }
 
-        if (body !== null && body.length > 0) {
+    for (const message of fresh) {
+      const entry = numbered.get(message.entryId) ?? 0;
+      const index = messageIndex(message.entryId, message.id);
+      const senderJson = JSON.stringify(senderOf(chat, message));
+      const ts = timestampOf(message);
+
+      if (toolActivityOf(message)) {
+        toolEntries.push(entry);
+        const toolText = toolBodyOf(message);
+
+        if (toolText) {
           messages.push({
             entry,
             index,
@@ -532,35 +526,27 @@ export class HistorySearch {
             role: message.role,
             senderJson,
             timestamp: ts,
-            isTool: 0,
-            body,
+            isTool: 1,
+            body: toolText,
           });
         }
       }
 
-      if (!page.hasMore) {
-        break;
+      const body = bodyOf(message);
+
+      if (body !== null && body.length > 0) {
+        messages.push({
+          entry,
+          index,
+          entryId: message.entryId,
+          messageId: message.id,
+          role: message.role,
+          senderJson,
+          timestamp: ts,
+          isTool: 0,
+          body,
+        });
       }
-
-      if (page.oldestEntryId === null) {
-        throw new Error(
-          "History source did not provide a complete page cursor",
-        );
-      }
-
-      const oldest = entryNumber(chat.id, page.oldestEntryId);
-
-      if (before !== undefined && oldest >= entryNumber(chat.id, before)) {
-        throw new Error(
-          "History source did not provide a complete page cursor",
-        );
-      }
-
-      if (highWater > 0 && oldest < highWater) {
-        break;
-      }
-
-      before = formatEntryId(chat.id, oldest);
     }
 
     if (messages.length > 0 || toolEntries.length > 0) {
@@ -589,9 +575,10 @@ export class HistorySearch {
       commit();
     }
 
-    if (maxSeen > highWater) {
-      this.syncedThrough.set(syncKey, maxSeen);
+    for (const [entryId, entry] of numbered) {
+      known.set(entryId, entry);
     }
+    this.entryNumbers.set(syncKey, known);
   }
 
   private async sync(
@@ -805,77 +792,64 @@ export class HistorySearch {
     );
 
     const toolFilter = includeTools ? "" : " AND is_tool = 0";
+
+    const queryRows = (
+      where: string,
+      params: Array<number>,
+      dir: "ASC" | "DESC",
+      rowLimit: number,
+    ) => {
+      const result = this.db
+        .query<IndexedMessageRow, Array<string | number>>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
+           FROM messages
+           WHERE agent_id = ? AND stream_id = ?${toolFilter}${where}
+           ORDER BY entry ${dir}, msg_index ${dir}, is_tool ${dir}
+           LIMIT ?`,
+        )
+        .all(chat.id, stream, ...params, rowLimit);
+
+      return dir === "DESC" ? result.reverse() : result;
+    };
+
     let rows: Array<IndexedMessageRow>;
 
     if (around !== null) {
-      const beforeLimit = Math.floor(limit / 2);
+      const older = queryRows(
+        " AND entry < ?",
+        [around],
+        "DESC",
+        Math.floor(limit / 2),
+      );
 
-      const older = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry < ?
-           ORDER BY entry DESC, msg_index DESC, is_tool DESC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, around, beforeLimit)
-        .reverse();
-
-      const afterLimit = limit - older.length;
-
-      const newer = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ?
-           ORDER BY entry ASC, msg_index ASC, is_tool ASC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, around, afterLimit);
+      const newer = queryRows(
+        " AND entry >= ?",
+        [around],
+        "ASC",
+        limit - older.length,
+      );
 
       rows = [...older, ...newer];
-    } else if (from !== null && to !== null) {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ? AND entry <= ?
-           ORDER BY entry ASC, msg_index ASC, is_tool ASC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, from, to, limit);
-    } else if (from !== null) {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ?
-           ORDER BY entry ASC, msg_index ASC, is_tool ASC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, from, limit);
-    } else if (to !== null) {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry <= ?
-           ORDER BY entry DESC, msg_index DESC, is_tool DESC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, to, limit)
-        .reverse();
     } else {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter}
-           ORDER BY entry DESC, msg_index DESC, is_tool DESC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, limit)
-        .reverse();
+      const clauses: Array<string> = [];
+      const params: Array<number> = [];
+
+      if (from !== null) {
+        clauses.push(" AND entry >= ?");
+        params.push(from);
+      }
+
+      if (to !== null) {
+        clauses.push(" AND entry <= ?");
+        params.push(to);
+      }
+
+      rows = queryRows(
+        clauses.join(""),
+        params,
+        from !== null ? "ASC" : "DESC",
+        limit,
+      );
     }
 
     const messages = applyCharacterBudget(rows);

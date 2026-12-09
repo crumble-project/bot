@@ -41,11 +41,6 @@ import type { ServerSettings } from "./server-settings";
 import { openAPIDocument } from "../contract/api-contract";
 import { credentialAccount } from "../shared/account-id";
 import {
-  VOICE_GATEWAY_PREFIX,
-  VOICE_GATEWAY_TOKEN_HEADER,
-  voiceGatewayRefusal,
-} from "../voice-gateway/voice-gateway-api";
-import {
   RESCUE_PREFIX,
   RESCUE_TOKEN_HEADER,
   rescueRefusal,
@@ -429,14 +424,6 @@ async function scopedTokenResponse(
   return response;
 }
 
-export const voiceGatewayResponse = (request: Request, host: ScopedTokenHost) =>
-  scopedTokenResponse(
-    request,
-    host,
-    VOICE_GATEWAY_TOKEN_HEADER,
-    voiceGatewayRefusal,
-  );
-
 export const rescueResponse = (request: Request, host: ScopedTokenHost) =>
   scopedTokenResponse(request, host, RESCUE_TOKEN_HEADER, rescueRefusal);
 
@@ -458,14 +445,6 @@ function apiResponse(
   bunServer: Bun.Server<unknown>,
   path: string,
 ) {
-  if (path.startsWith(VOICE_GATEWAY_PREFIX)) {
-    return voiceGatewayResponse(request, {
-      closed: state.closed,
-      hasUser: (userId) => connectedAccounts(state).hasUser(userId),
-      forward: (userId) => forward(pool, request, bunServer, userId),
-    });
-  }
-
   if (path.startsWith(RESCUE_PREFIX)) {
     return rescueResponse(request, {
       closed: state.closed,
@@ -527,7 +506,6 @@ const requestHandler =
   ) =>
   async (request: Request, bunServer: Bun.Server<BunWebSocketData>) => {
     await state.ready;
-    request.headers.delete(VOICE_GATEWAY_TOKEN_HEADER);
     request.headers.delete(RESCUE_TOKEN_HEADER);
     const path = new URL(request.url).pathname;
     const hosted = hostedResponse(path, oauthClient);

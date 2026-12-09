@@ -4,7 +4,6 @@ import {
   delegationRequest,
   eventRequest,
   gatewayRequest,
-  jobDeliveryRequest,
   jobQuestionRequest,
   jobReportRequest,
   noticeRequest,
@@ -13,8 +12,6 @@ import {
   reviewRequest,
   scheduleRequest,
   scriptRequest,
-  voiceCallRequest,
-  voiceRequest,
 } from "./request-ids";
 
 const due = "2026-11-05T07:00:00.000Z";
@@ -30,11 +27,7 @@ describe("request IDs", () => {
     [noticeRequest("login", "github", "n1"), "login:github:n1"],
     [botRequestRequest("b1"), "bot-request:b1"],
     [gatewayRequest("discord", "u1"), "gateway:discord:u1"],
-    [voiceRequest("c1", "u1"), "voice:c1:u1"],
-    [voiceCallRequest("c1", "started"), "voice-call:c1:started"],
-    [voiceCallRequest("c1", "ended"), "voice-call:c1:ended"],
     [reviewRequest("x1"), "review:x1"],
-    [jobDeliveryRequest("coding", 42), "coding:42"],
     [jobReportRequest("desktop", 42), "desktop-report:42"],
   ])("%s keeps its format", (built, stored) => {
     expect(built).toBe(stored);
@@ -71,10 +64,7 @@ describe("request IDs", () => {
       gatewayRequest("discord", "u1"),
       { kind: "gateway", adapterId: "discord", id: "u1" },
     ],
-    [voiceRequest("c1", "u1"), { kind: "voice", callId: "c1", id: "u1" }],
-    [voiceCallRequest("c1", "ended"), { kind: "voice-call", callId: "c1" }],
     [reviewRequest("x1"), { kind: "review", executionId: "x1" }],
-    [jobDeliveryRequest("coding", 42), { kind: "other" }],
     [jobReportRequest("desktop", 42), { kind: "other" }],
     ["0b0e1f2a-5b1c-4a9e-8f00-000000000000", { kind: "other" }],
     ["delegate:", { kind: "other" }],

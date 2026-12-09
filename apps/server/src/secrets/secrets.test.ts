@@ -9,8 +9,8 @@ import {
 import { SecretRepository } from "./secret-repository";
 import { InvalidInput } from "../shared/errors";
 import type { SecretReference } from "../contract/secrets";
-import { PasswordManagers } from "../password-managers/password-manager";
-import { PasswordManagerRepository } from "../password-managers/password-manager-repository";
+import { PasswordManagers } from "./password-manager";
+import { PasswordManagerRepository } from "./password-manager-repository";
 import { SecretValues, type SecretSource } from "./secret-values";
 import { Secrets } from "./secrets";
 import { botSecretsPrefix } from "./secret-key";

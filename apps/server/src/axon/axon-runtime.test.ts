@@ -1,10 +1,7 @@
-import { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -20,8 +17,6 @@ import {
   expect,
   test,
 } from "bun:test";
-import type { ConversationId, EntryId } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { AbortTracker } from "./abort-tracker";
 import {
   filterTrustedMcpServers,
@@ -38,10 +33,12 @@ import {
   formatGuestShellEnv,
   writeGuestShellEnv,
 } from "./shell-env";
-import { listConversations, readEntries } from "./sqlite-archive";
 import { prepareConversationStorage } from "./storage";
 
-import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+import {
+  canRunRealAxonTests,
+  resolveRealAxonBin,
+} from "../../test/support/axon-bin";
 
 const canRunAxon = canRunRealAxonTests();
 
@@ -56,10 +53,6 @@ function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
-}
-
-function sha256File(filePath: string): string {
-  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
 function isPidAlive(pid: number): boolean {
@@ -1678,217 +1671,6 @@ exec "${axonBin}" guest
     expect(userEntries[0]?.id).toBe(committedEntryId);
 
     await client2.close();
-  }, 30_000);
-
-  test("Acceptance Test 16: read-only SQLite archive reads Pi durable fixtures without changing source SHA-256 or creating WAL/SHM", async () => {
-    const dir = makeTempDir("axon-t16-sqlite-");
-    const dbPath = path.join(dir, "legacy-agent.sqlite");
-
-    const storage = await openNodeSqliteStorage(dbPath);
-    const rootConvId = await storage.mintId<ConversationId>();
-    const entry1 = await storage.mintId<EntryId>();
-    const entry2 = await storage.mintId<EntryId>();
-    const forkConvId = await storage.mintId<ConversationId>();
-    const forkEntry = await storage.mintId<EntryId>();
-
-    await storage.commit(
-      [
-        {
-          type: "conversation",
-          value: { id: rootConvId },
-        },
-        {
-          type: "entry",
-          value: {
-            id: entry1,
-            conversationId: rootConvId,
-            kind: "crumble.message",
-            model: [{ role: "user", content: "Hello legacy Pi", timestamp: 1 }],
-            data: { text: "Hello legacy Pi" },
-          },
-        },
-        {
-          type: "entry",
-          value: {
-            id: entry2,
-            conversationId: rootConvId,
-            kind: "pi.assistant",
-            model: [
-              {
-                role: "assistant",
-                content: [{ type: "text", text: "Legacy Pi answer" }],
-                api: "soma",
-                provider: "soma",
-                model: "test-model",
-                usage: {
-                  input: 1,
-                  output: 1,
-                  cacheRead: 0,
-                  cacheWrite: 0,
-                  totalTokens: 2,
-                  cost: {
-                    input: 0,
-                    output: 0,
-                    cacheRead: 0,
-                    cacheWrite: 0,
-                    total: 0,
-                  },
-                },
-                stopReason: "stop",
-                timestamp: 2,
-              },
-            ],
-          },
-        },
-        {
-          type: "conversation",
-          value: {
-            id: forkConvId,
-            parent: { conversationId: rootConvId, at: entry1 },
-          },
-        },
-        {
-          type: "entry",
-          value: {
-            id: forkEntry,
-            conversationId: forkConvId,
-            kind: "crumble.message",
-            model: [{ role: "user", content: "Forked branch", timestamp: 3 }],
-          },
-        },
-      ],
-      {} as never,
-    );
-    await storage.close({} as never);
-
-    const initialFiles = readdirSync(dir).toSorted();
-    expect(initialFiles).toEqual(["legacy-agent.sqlite"]);
-    const initialHash = sha256File(dbPath);
-
-    chmodSync(dir, 0o555);
-    try {
-      const conversations = listConversations(dbPath);
-      expect(conversations.length).toBe(2);
-      expect(conversations[0]?.id).toBe(Number(rootConvId));
-      expect(conversations[0]?.entryCount).toBe(2);
-      expect(conversations[1]?.id).toBe(Number(forkConvId));
-      expect(conversations[1]?.parentConversationId).toBe(Number(rootConvId));
-
-      const page1 = readEntries(dbPath, Number(rootConvId), {
-        order: "ascending",
-        limit: 1,
-      });
-      expect(page1.entries.length).toBe(1);
-      expect(page1.hasMore).toBe(true);
-      expect(page1.entries[0]?.kind).toBe("crumble.message");
-
-      const page2 = readEntries(dbPath, Number(rootConvId), {
-        order: "ascending",
-        limit: 10,
-        afterEntryId: page1.entries[0]!.id,
-      });
-      expect(page2.entries.length).toBe(1);
-      expect(page2.hasMore).toBe(false);
-      expect(page2.entries[0]?.kind).toBe("pi.assistant");
-
-      const descPage = readEntries(dbPath, Number(rootConvId), {
-        order: "descending",
-        limit: 10,
-      });
-      expect(descPage.entries.map((entry) => entry.id)).toEqual([
-        Number(entry2),
-        Number(entry1),
-      ]);
-
-      const forkPage = readEntries(dbPath, Number(forkConvId), {
-        order: "ascending",
-        includeForkAncestors: true,
-      });
-      expect(forkPage.entries.map((entry) => entry.id)).toEqual([
-        Number(entry1),
-        Number(forkEntry),
-      ]);
-    } finally {
-      chmodSync(dir, 0o700);
-    }
-
-    expect(readdirSync(dir).toSorted()).toEqual(["legacy-agent.sqlite"]);
-    expect(sha256File(dbPath)).toBe(initialHash);
-
-    const deleteModeDir = makeTempDir("axon-t16-delete-");
-    const deleteDbPath = path.join(deleteModeDir, "synthetic.sqlite");
-    const db = new Database(deleteDbPath);
-    db.exec(`
-        CREATE TABLE conversations (
-          id INTEGER PRIMARY KEY,
-          owner_conversation_id INTEGER,
-          owner_task_id INTEGER,
-          record TEXT NOT NULL
-        );
-        CREATE TABLE entries (
-          id INTEGER PRIMARY KEY,
-          conversation_id INTEGER NOT NULL,
-          head INTEGER,
-          commit_seq INTEGER NOT NULL,
-          record TEXT NOT NULL
-        );
-      `);
-    db.run(
-      "INSERT INTO conversations (id, owner_conversation_id, owner_task_id, record) VALUES (1, NULL, NULL, ?)",
-      [JSON.stringify({ id: 1 })],
-    );
-    db.run(
-      "INSERT INTO entries (id, conversation_id, head, commit_seq, record) VALUES (10, 1, NULL, 1, ?)",
-      [
-        JSON.stringify({
-          id: 10,
-          conversationId: 1,
-          kind: "crumble.message",
-          data: { text: "synthetic" },
-        }),
-      ],
-    );
-    db.close(false);
-
-    const deleteHash = sha256File(deleteDbPath);
-    const delConvs = listConversations(deleteDbPath);
-    expect(delConvs.length).toBe(1);
-    const delEntries = readEntries(deleteDbPath, 1);
-    expect(delEntries.entries.length).toBe(1);
-    expect(delEntries.entries[0]?.data).toEqual({ text: "synthetic" });
-    expect(readdirSync(deleteModeDir).toSorted()).toEqual(["synthetic.sqlite"]);
-    expect(sha256File(deleteDbPath)).toBe(deleteHash);
-
-    const uncheckpointedDir = makeTempDir("axon-t16-wal-");
-    const uncheckpointedPath = path.join(uncheckpointedDir, "active.sqlite");
-    const activeStorage = await openNodeSqliteStorage(uncheckpointedPath);
-    const activeConvId = await activeStorage.mintId<ConversationId>();
-    const activeEntryId = await activeStorage.mintId<EntryId>();
-    await activeStorage.commit(
-      [
-        { type: "conversation", value: { id: activeConvId } },
-        {
-          type: "entry",
-          value: {
-            id: activeEntryId,
-            conversationId: activeConvId,
-            kind: "crumble.message",
-            data: { text: "uncheckpointed wal entry" },
-          },
-        },
-      ],
-      {} as never,
-    );
-    const walHash = sha256File(uncheckpointedPath);
-    const walBytesHash = sha256File(`${uncheckpointedPath}-wal`);
-    const walEntries = readEntries(uncheckpointedPath, Number(activeConvId));
-    expect(walEntries.entries.length).toBe(1);
-    expect(walEntries.entries[0]?.data).toEqual({
-      text: "uncheckpointed wal entry",
-    });
-    expect(sha256File(uncheckpointedPath)).toBe(walHash);
-    expect(sha256File(`${uncheckpointedPath}-wal`)).toBe(walBytesHash);
-    await activeStorage.close({} as never);
   }, 30_000);
 
   test("RPC client full method coverage: state, models, setSections, client_tool_call, steer, followUp, appendEntry, historyPage, settings, and shutdown", async () => {

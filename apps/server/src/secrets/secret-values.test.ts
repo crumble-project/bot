@@ -7,8 +7,8 @@ import {
   fakeVendor,
   type FakePasswordManager,
 } from "../../test/support/fake-password-manager";
-import { PasswordManagers } from "../password-managers/password-manager";
-import { PasswordManagerRepository } from "../password-managers/password-manager-repository";
+import { PasswordManagers } from "./password-manager";
+import { PasswordManagerRepository } from "./password-manager-repository";
 import { SecretValues } from "./secret-values";
 
 const REFERENCE = "op://v/i/password";

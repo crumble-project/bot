@@ -1,7 +1,4 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
-import { parseEntryId } from "../shared/entry-ids";
 import { AbortTracker } from "./abort-tracker";
 import { buildGuestConfig, createWorkspaceToolHooks } from "./guest-bridge";
 import type {
@@ -45,12 +42,6 @@ import type {
   RpcToolDeclaration,
   SetMcpServersResult,
 } from "./rpc-client";
-import { listConversations, readEntries } from "./sqlite-archive";
-import type {
-  ArchivedConversation,
-  ArchivedEntriesPage,
-  ReadArchivedEntriesOptions,
-} from "./sqlite-archive";
 import { prepareConversationStorage } from "./storage";
 
 export const HOST_CORE_BUILTINS = ["codemode", "context_recall"] as const;
@@ -95,10 +86,6 @@ export type AxonClientTool = RpcToolDeclaration & {
 
 export type AxonGuestInput = RpcGuestConfig | GuestBridgeCommandOptions;
 
-export type LegacyHistoryReadOptions = ReadArchivedEntriesOptions & {
-  legacyConversationId?: number | undefined;
-};
-
 export type AxonConversationSessionOptions = {
   conversationId: string;
   agentId: string;
@@ -131,8 +118,6 @@ export type AxonConversationSessionOptions = {
   abortTracker?: AbortTracker | undefined;
   abortTrackerDir?: string | undefined;
   autoContinue?: boolean | undefined;
-  agentsDir?: string | undefined;
-  legacySqlitePath?: string | undefined;
   onEvent?: ((notification: RpcNotification) => void) | undefined;
   onOutgoingFrame?: ((frame: RpcOutgoingFrame) => void) | undefined;
   shutdownTimeoutMs?: number | undefined;
@@ -192,34 +177,6 @@ function resolveGuestConfig(
   return undefined;
 }
 
-function resolveLegacyArchivePath(
-  agentId: string,
-  agentsDir?: string,
-  legacySqlitePath?: string,
-): string | undefined {
-  if (legacySqlitePath !== undefined) {
-    return path.resolve(legacySqlitePath);
-  }
-  if (agentsDir === undefined) {
-    return undefined;
-  }
-  if (
-    !agentId ||
-    agentId.includes("/") ||
-    agentId.includes("\\") ||
-    agentId.includes("..") ||
-    agentId.includes("\0")
-  ) {
-    throw new Error(`Invalid agentId for legacy archive path: ${agentId}`);
-  }
-  const baseDir = path.resolve(agentsDir);
-  const resolved = path.resolve(baseDir, `${agentId}.sqlite`);
-  if (path.dirname(resolved) !== baseDir) {
-    throw new Error(`Legacy archive path escapes agentsDir: ${resolved}`);
-  }
-  return resolved;
-}
-
 function buildStartupConfig(
   options: AxonConversationSessionOptions,
   guestConfig: RpcGuestConfig | undefined,
@@ -258,13 +215,12 @@ export class AxonConversationSession {
   readonly agentId: string;
   readonly storageDir: string;
   readonly hasGuest: boolean;
-  readonly legacyArchivePath: string | undefined;
 
   private readonly client: AxonRpcClient;
   private readonly abortTracker: AbortTracker;
   private readonly toolHooks: WorkspaceToolHooks | undefined;
   private readonly trustedMcpUrls: ReadonlyArray<string>;
-  private readonly toolHandlers = new Map<string, AxonClientToolHandler>();
+  private readonly toolHandlers: Map<string, AxonClientToolHandler>;
   private readonly helloResultValue: RpcHelloResult;
   private readonly unsubscribeNotification: () => void;
 
@@ -274,38 +230,34 @@ export class AxonConversationSession {
   private resumedOperationValue: RpcOperationResult | null = null;
   private shutdownPromise: Promise<RpcExitInfo> | undefined;
 
-  private constructor(params: {
-    conversationId: string;
-    agentId: string;
-    storageDir: string;
-    hasGuest: boolean;
-    legacyArchivePath: string | undefined;
-    client: AxonRpcClient;
-    abortTracker: AbortTracker;
-    toolHooks: WorkspaceToolHooks | undefined;
-    trustedMcpUrls: ReadonlyArray<string>;
-    toolHandlers: Map<string, AxonClientToolHandler>;
-    helloResult: RpcHelloResult;
-    unsubscribeNotification: () => void;
-    builtins: Array<string>;
-    declarations: Array<RpcToolDeclaration>;
-  }) {
-    this.conversationId = params.conversationId;
-    this.agentId = params.agentId;
-    this.storageDir = params.storageDir;
-    this.hasGuest = params.hasGuest;
-    this.legacyArchivePath = params.legacyArchivePath;
-    this.client = params.client;
-    this.abortTracker = params.abortTracker;
-    this.toolHooks = params.toolHooks;
-    this.trustedMcpUrls = params.trustedMcpUrls;
-    for (const [name, handler] of params.toolHandlers) {
-      this.toolHandlers.set(name, handler);
-    }
-    this.helloResultValue = params.helloResult;
-    this.unsubscribeNotification = params.unsubscribeNotification;
-    this.currentBuiltins = params.builtins;
-    this.currentDeclarations = params.declarations;
+  private constructor(
+    conversationId: string,
+    agentId: string,
+    storageDir: string,
+    hasGuest: boolean,
+    client: AxonRpcClient,
+    abortTracker: AbortTracker,
+    toolHooks: WorkspaceToolHooks | undefined,
+    trustedMcpUrls: ReadonlyArray<string>,
+    toolHandlers: Map<string, AxonClientToolHandler>,
+    helloResultValue: RpcHelloResult,
+    unsubscribeNotification: () => void,
+    currentBuiltins: Array<string>,
+    currentDeclarations: Array<RpcToolDeclaration>,
+  ) {
+    this.conversationId = conversationId;
+    this.agentId = agentId;
+    this.storageDir = storageDir;
+    this.hasGuest = hasGuest;
+    this.client = client;
+    this.abortTracker = abortTracker;
+    this.toolHooks = toolHooks;
+    this.trustedMcpUrls = trustedMcpUrls;
+    this.toolHandlers = new Map(toolHandlers);
+    this.helloResultValue = helloResultValue;
+    this.unsubscribeNotification = unsubscribeNotification;
+    this.currentBuiltins = currentBuiltins;
+    this.currentDeclarations = currentDeclarations;
   }
 
   static async open(
@@ -318,11 +270,6 @@ export class AxonConversationSession {
       throw new Error("agentId must not be empty");
     }
 
-    const legacyArchivePath = resolveLegacyArchivePath(
-      options.agentId,
-      options.agentsDir,
-      options.legacySqlitePath,
-    );
     const guestConfig = resolveGuestConfig(options);
     const hasGuest = guestConfig !== undefined;
 
@@ -413,12 +360,11 @@ export class AxonConversationSession {
         ? [...options.builtins]
         : defaultBuiltinsForGuest(hasGuest);
 
-      const session = new AxonConversationSession({
-        conversationId: options.conversationId,
-        agentId: options.agentId,
-        storageDir: options.storageDir,
+      const session = new AxonConversationSession(
+        options.conversationId,
+        options.agentId,
+        options.storageDir,
         hasGuest,
-        legacyArchivePath,
         client,
         abortTracker,
         toolHooks,
@@ -426,9 +372,9 @@ export class AxonConversationSession {
         toolHandlers,
         helloResult,
         unsubscribeNotification,
-        builtins: initialBuiltins,
-        declarations: initialDeclarations,
-      });
+        initialBuiltins,
+        initialDeclarations,
+      );
 
       await session.setTools({
         builtins: initialBuiltins,
@@ -661,80 +607,26 @@ export class AxonConversationSession {
     return this.client.setReadOnly(readOnly);
   }
 
-  hasLegacyArchive(): boolean {
-    return (
-      this.legacyArchivePath !== undefined && existsSync(this.legacyArchivePath)
-    );
-  }
-
-  listLegacyConversations(): Array<ArchivedConversation> {
-    if (!this.hasLegacyArchive() || this.legacyArchivePath === undefined) {
-      return [];
-    }
-    return listConversations(this.legacyArchivePath);
-  }
-
-  readLegacyHistory(
-    options: LegacyHistoryReadOptions = {},
-  ): ArchivedEntriesPage {
-    if (!this.hasLegacyArchive() || this.legacyArchivePath === undefined) {
-      return { entries: [], hasMore: false };
-    }
-
-    const { legacyConversationId, ...entryOpts } = options;
-    let targetId = legacyConversationId;
-
-    if (targetId === undefined) {
-      const conversations = listConversations(this.legacyArchivePath);
-      const parsed = parseEntryId(this.conversationId, this.agentId);
-      if (
-        typeof parsed === "number" &&
-        conversations.some((conv) => conv.id === parsed)
-      ) {
-        targetId = parsed;
-      } else {
-        const root =
-          conversations.find(
-            (conv) =>
-              conv.ownerConversationId === null &&
-              conv.ownerTaskId === null &&
-              conv.parentConversationId === null,
-          ) ?? conversations[0];
-        targetId = root?.id;
-      }
-    }
-
-    if (targetId === undefined) {
-      return { entries: [], hasMore: false };
-    }
-
-    return readEntries(this.legacyArchivePath, targetId, entryOpts);
-  }
-
   shutdown(opts?: { timeoutMs?: number | undefined }): Promise<RpcExitInfo> {
     if (this.shutdownPromise) {
       return this.shutdownPromise;
     }
-
-    this.shutdownPromise = (async () => {
-      try {
-        if (!this.client.isClosed) {
-          await this.client.shutdown();
-        }
-        const exitInfo = await this.client.close(opts);
-        await this.waitForPendingSyncs();
-        return exitInfo;
-      } finally {
-        this.toolHooks?.onOperationFinished();
-        this.unsubscribeNotification();
-      }
-    })();
-
+    this.shutdownPromise = this.finishClose(true, opts);
     return this.shutdownPromise;
   }
 
-  async close(opts?: { timeoutMs?: number | undefined }): Promise<RpcExitInfo> {
+  close(opts?: { timeoutMs?: number | undefined }): Promise<RpcExitInfo> {
+    return this.finishClose(false, opts);
+  }
+
+  private async finishClose(
+    sendShutdown: boolean,
+    opts?: { timeoutMs?: number | undefined },
+  ): Promise<RpcExitInfo> {
     try {
+      if (sendShutdown && !this.client.isClosed) {
+        await this.client.shutdown();
+      }
       const exitInfo = await this.client.close(opts);
       await this.waitForPendingSyncs();
       return exitInfo;

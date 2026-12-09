@@ -1,9 +1,10 @@
 import type { ReplyEvent } from "../contract/reply-event";
 import { PUSH_TTL_SECONDS } from "../shared/push-devices";
 import { existsSync, readFileSync } from "node:fs";
-import { createHash, createPrivateKey, createSign } from "node:crypto";
-import { connect } from "node:http2";
-import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { createHash, createPrivateKey } from "node:crypto";
+import { ApnsClient, Host, Notification, Priority, PushType } from "apns2";
+import { JWT } from "google-auth-library";
+import { Clock, Context, Effect, Layer, Schema } from "effect";
 import { notificationPreview, notificationTitle } from "./push-model";
 import type {
   PushDevice,
@@ -53,8 +54,6 @@ export class PushTransports extends Context.Service<
     Effect.suspend(() => loadPushTransports(process.env)),
   );
 }
-
-const b64 = (v: Uint8Array | string) => Buffer.from(v).toString("base64url");
 
 const ServiceAccount = Schema.Struct({
   project_id: Schema.NonEmptyString,
@@ -165,106 +164,8 @@ export const loadPushTransports = Effect.fnUntraced(function* (
   };
 });
 
-const ApnsResponse = Schema.fromJsonString(
-  Schema.Struct({ reason: Schema.optionalKey(Schema.String) }),
-);
-
-function apnsRequest(
-  host: string,
-  headers: Record<string, string>,
-  body: string,
-) {
-  const client = connect(host);
-
-  return new Promise<{ status: number; reason: string | undefined }>(
-    (resolve, reject) => {
-      const req = client.request(headers);
-      let responseBody = "";
-      let settled = false;
-
-      const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          req.destroy(new Error("APNs request timed out"));
-          reject(new Error("APNs request timed out"));
-        }
-      }, 15_000);
-
-      const fail = (error: Error) => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        clearTimeout(timer);
-        reject(error);
-      };
-
-      client.once("error", fail);
-      req.on("response", (h) => {
-        const status = Number(h[":status"]);
-        req.setEncoding("utf8");
-        req.on("data", (chunk) => (responseBody += chunk));
-        req.on("end", () => {
-          if (settled) {
-            return;
-          }
-          settled = true;
-          clearTimeout(timer);
-
-          const reason = Schema.decodeUnknownOption(ApnsResponse)(
-            responseBody,
-          ).pipe(
-            Option.flatMap((parsed) => Option.fromNullishOr(parsed.reason)),
-            Option.getOrUndefined,
-          );
-
-          resolve({ status, reason });
-        });
-      });
-      req.on("error", fail);
-      req.end(body);
-    },
-  ).finally(() => client.close());
-}
-
 export const apnsHost = (environment: PushDevice["environment"]) =>
-  environment === "development"
-    ? "https://api.sandbox.push.apple.com"
-    : "https://api.push.apple.com";
-
-export function apnsJwt(settings: ApnsSettings, seconds: number) {
-  const key = createPrivateKey(readFileSync(settings.keyPath));
-  const head = b64(JSON.stringify({ alg: "ES256", kid: settings.keyId }));
-  const claims = b64(JSON.stringify({ iss: settings.teamId, iat: seconds }));
-  const signer = createSign("SHA256");
-  signer.update(`${head}.${claims}`);
-  signer.end();
-
-  return `${head}.${claims}.${b64(signer.sign({ key, dsaEncoding: "ieee-p1363" }))}`;
-}
-
-export function apnsHeaders(
-  topic: string,
-  device: PushDevice,
-  event: ReplyEvent,
-  jwt: string,
-  seconds: number,
-) {
-  return {
-    ":method": "POST",
-    ":path": `/3/device/${device.token}`,
-    authorization: `bearer ${jwt}`,
-    "apns-topic": topic,
-    "apns-push-type": "alert",
-    "apns-priority": "10",
-    "apns-expiration": String(seconds + PUSH_TTL_SECONDS),
-    "apns-collapse-id": createHash("sha256")
-      .update(`${event.serverId}:${event.agentId}`)
-      .digest("hex")
-      .slice(0, 64),
-    "content-type": "application/json",
-  };
-}
+  environment === "development" ? Host.development : Host.production;
 
 const replyFields = (event: ReplyEvent) => ({
   type: event.type,
@@ -291,6 +192,28 @@ export function apnsPayload(event: ReplyEvent) {
     },
     ...replyFields(event),
   };
+}
+
+export function apnsNotification(
+  topic: string,
+  device: PushDevice,
+  event: ReplyEvent,
+  seconds: number,
+) {
+  const payload = apnsPayload(event);
+
+  return new Notification(device.token, {
+    type: PushType.alert,
+    priority: Priority.immediate,
+    expiration: seconds + PUSH_TTL_SECONDS,
+    collapseId: createHash("sha256")
+      .update(`${event.serverId}:${event.agentId}`)
+      .digest("hex")
+      .slice(0, 64),
+    topic,
+    aps: payload.aps,
+    data: replyFields(event),
+  });
 }
 
 const apnsRejectedTokens = new Set([
@@ -327,6 +250,26 @@ export function classifyApnsResponse(
 
 function apnsTransport(settings: ApnsSettings): PushTransport {
   const { topics } = settings;
+  const signingKey = readFileSync(settings.keyPath);
+  const clients = new Map<PushDevice["environment"], ApnsClient>();
+
+  const clientFor = (environment: PushDevice["environment"]) => {
+    let client = clients.get(environment);
+
+    if (!client) {
+      client = new ApnsClient({
+        team: settings.teamId,
+        keyId: settings.keyId,
+        signingKey,
+        host: apnsHost(environment),
+        requestTimeout: 15_000,
+        keepAlive: true,
+      });
+      clients.set(environment, client);
+    }
+
+    return client;
+  };
 
   return {
     canSend: (device) => !!device.bundleId && topics.has(device.bundleId),
@@ -340,30 +283,48 @@ function apnsTransport(settings: ApnsSettings): PushTransport {
       }
 
       const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-      const jwt = apnsJwt(settings, seconds);
+      const notification = apnsNotification(bundleId, device, event, seconds);
 
-      const { status, reason } = yield* Effect.tryPromise({
-        try: () =>
-          apnsRequest(
-            apnsHost(device.environment),
-            apnsHeaders(bundleId, device, event, jwt, seconds),
-            JSON.stringify(apnsPayload(event)),
-          ),
-        catch: temporaryFailure,
-      });
+      const outcome = yield* Effect.tryPromise({
+        try: async () => {
+          await clientFor(device.environment).send(notification);
 
-      const failure = classifyApnsResponse(status, reason);
+          return { status: 200, reason: undefined as string | undefined };
+        },
+        catch: (error: unknown) => {
+          if (
+            error &&
+            typeof error === "object" &&
+            "statusCode" in error &&
+            typeof error.statusCode === "number"
+          ) {
+            const reason =
+              "reason" in error && typeof error.reason === "string"
+                ? error.reason
+                : undefined;
 
-      if (failure) {
-        return yield* failure;
-      }
+            return (
+              classifyApnsResponse(error.statusCode, reason) ??
+              (error.statusCode === 401 || error.statusCode === 403
+                ? ("expired" as const)
+                : temporaryFailure(error))
+            );
+          }
 
-      return deliveryOutcome(status);
+          return temporaryFailure(error);
+        },
+      }).pipe(
+        Effect.catch((error) =>
+          error === "expired"
+            ? Effect.succeed({ status: 401, reason: undefined })
+            : Effect.fail(error),
+        ),
+      );
+
+      return deliveryOutcome(outcome.status);
     }),
   };
 }
-
-const FcmToken = Schema.Struct({ access_token: Schema.String });
 
 const FcmError = Schema.Struct({
   error: Schema.optionalKey(
@@ -431,65 +392,26 @@ export const fcmErrorCode = (
         Effect.orElseSucceed(() => undefined),
       );
 
-function fcmAssertion(account: ServiceAccount, seconds: number) {
-  const head = b64(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-
-  const claims = b64(
-    JSON.stringify({
-      iss: account.client_email,
-      scope: "https://www.googleapis.com/auth/firebase.messaging",
-      aud: "https://oauth2.googleapis.com/token",
-      iat: seconds,
-      exp: seconds + 3600,
-    }),
-  );
-
-  const signer = createSign("RSA-SHA256");
-  signer.update(`${head}.${claims}`);
-  signer.end();
-
-  return `${head}.${claims}.${b64(signer.sign(account.private_key))}`;
-}
-
-const fcmAccessToken = Effect.fnUntraced(function* (account: ServiceAccount) {
-  const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
-  const assertion = fcmAssertion(account, seconds);
-
-  const response = yield* Effect.tryPromise({
-    try: () =>
-      fetch("https://oauth2.googleapis.com/token", {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-          assertion,
-        }),
-        signal: AbortSignal.timeout(15_000),
-      }),
-    catch: temporaryFailure,
-  });
-
-  if (!response.ok) {
-    return yield* new TemporaryFailure({
-      message: `FCM OAuth failure ${response.status}`,
-    });
-  }
-
-  const body = yield* Effect.tryPromise({
-    try: () => response.text(),
-    catch: temporaryFailure,
-  });
-
-  return (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(FcmToken))(
-    body,
-  ).pipe(Effect.mapError(temporaryFailure))).access_token;
-});
-
 function fcmTransport(account: ServiceAccount): PushTransport {
+  const auth = new JWT({
+    email: account.client_email,
+    key: account.private_key,
+    scopes: ["https://www.googleapis.com/auth/firebase.messaging"],
+  });
+
   return {
     canSend: () => true,
     send: Effect.fn("FCM.send")(function* (device, event) {
-      const token = yield* fcmAccessToken(account);
+      const { token } = yield* Effect.tryPromise({
+        try: () => auth.getAccessToken(),
+        catch: temporaryFailure,
+      });
+
+      if (!token) {
+        return yield* new TemporaryFailure({
+          message: "FCM OAuth returned no access token",
+        });
+      }
 
       const response = yield* Effect.tryPromise({
         try: () =>

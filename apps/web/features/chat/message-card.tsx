@@ -10,8 +10,6 @@ export type CardChat = {
   attachmentPath: (entryId: string, index: number) => string;
   jobStatus: (job: JobRef) => string | undefined;
   onOpenJob: (job: JobRef) => void;
-
-  onOpenCall: (requestId: string) => void;
 };
 
 export type MessageCard = (

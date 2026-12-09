@@ -1,5 +1,6 @@
 import { Context, Effect, Layer, Ref } from "effect";
 import type { Scope } from "effect";
+import { makeScopedList } from "./scoped-registry";
 
 export type BotNeed = "blocked" | "question" | "working";
 
@@ -41,20 +42,13 @@ export class BotNeeds extends Context.Service<
   static readonly layer = Layer.effect(
     BotNeeds,
     Effect.gen(function* () {
-      const sources = yield* Ref.make<ReadonlyArray<NeedSource>>([]);
+      const sources = yield* makeScopedList<NeedSource>();
       const listeners = new Set<(agentId: string) => void>();
 
       return BotNeeds.of({
-        provide: (source) =>
-          Effect.acquireRelease(
-            Ref.update(sources, (current) => [...current, source]),
-            () =>
-              Ref.update(sources, (current) =>
-                current.filter((each) => each !== source),
-              ),
-          ),
+        provide: sources.register,
         current: (agentId) =>
-          Effect.flatMap(Ref.get(sources), (current) =>
+          Effect.flatMap(Ref.get(sources.ref), (current) =>
             Effect.map(
               Effect.forEach(current, (source) => source(agentId), {
                 concurrency: "unbounded",

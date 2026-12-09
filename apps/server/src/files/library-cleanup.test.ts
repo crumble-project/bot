@@ -1,11 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect } from "effect";
 import { Store } from "../../test/support/store";
-import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
-import { AgentRuntime } from "../bots/runtime";
+import { axonRuntime, axonTest as test } from "../../test/support/axon-runtime";
 import { standaloneBots } from "../bots/bots-test-support";
 import { Library } from "./library";
 import { FileStore } from "./file-store";
@@ -19,7 +18,7 @@ afterEach(async () => {
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "library-cleanup-"));
   const store = new Store(dir);
-  const runtime = new AgentRuntime(join(dir, "agents"), runtimeCallbacks());
+  const runtime = axonRuntime();
   const bots = standaloneBots(store, runtime);
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   cleanups.push(() => bots.close());

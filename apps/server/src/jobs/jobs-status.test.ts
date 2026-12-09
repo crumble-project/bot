@@ -1,8 +1,9 @@
-import { expect, test } from "bun:test";
-import { exclusiveKind, open, until } from "../../test/support/jobs";
+import { expect } from "bun:test";
+import { axonTest as test } from "../../test/support/axon-runtime";
+import { open, until } from "../../test/support/jobs";
 
 test("a job waiting for the screen reports as working", async () => {
-  const { gates, say, lastToolResult } = await open(exclusiveKind);
+  const { gates, say, lastToolResult } = await open("desktop");
 
   await say("start a");
   await until(() => gates.started.includes("a"));

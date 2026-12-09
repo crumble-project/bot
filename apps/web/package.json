@@ -11,6 +11,7 @@
     "@base-ui/react": "1.9.0",
     "@better-auth/passkey": "1.7.14",
     "@crumble/server": "workspace:*",
+    "@microsoft/fetch-event-source": "^2.0.1",
     "@shadcn/react": "0.3.1",
     "@simplewebauthn/browser": "13.3.0",
     "@tabler/icons-react": "3.49.0",
@@ -24,6 +25,7 @@
     "cmdk": "1.1.1",
     "cn": "0.5.0",
     "cuelume": "0.2.8",
+    "diff": "^9.0.0",
     "open-bot-avatar": "file:../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz",
     "pele": "1.9.0",
     "react": "19.3.1",
@@ -35,6 +37,7 @@
   },
   "devDependencies": {
     "@hono/zod-openapi": "1.6.3",
+    "@types/diff": "^7.0.2",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "happy-dom": "21.0.4"

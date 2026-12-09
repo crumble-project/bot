@@ -4,12 +4,11 @@ import { Effect, Predicate, Result } from "effect";
 import type { Agent } from "../contract/agents";
 import type { Execution } from "../shared/domain";
 import type { BotsAnnouncements } from "./bots-announcements";
-import { isChatTurn } from "./bots-context";
 import type { BotsContext } from "./bots-context";
 import type { BotsNotifications } from "./bots-notifications";
-import type { AgentRuntime } from "./runtime";
+import type { AgentRuntimeService } from "./runtime";
 
-type SubmissionOutcome = Awaited<ReturnType<AgentRuntime["wait"]>>;
+type SubmissionOutcome = Awaited<ReturnType<AgentRuntimeService["wait"]>>;
 
 type MonitorDeps = {
   notifications: BotsNotifications;
@@ -45,7 +44,7 @@ export const botsMonitor = (context: BotsContext, deps: MonitorDeps) => {
       error: outcomeError(result),
     });
 
-    if (recorded && result.status === "done" && isChatTurn(execution)) {
+    if (recorded && result.status === "done") {
       yield* announceReply(execution).pipe(
         logged("Reply announcement failed", execution.id),
         Effect.forkIn(scope),

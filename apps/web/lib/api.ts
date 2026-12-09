@@ -1,3 +1,4 @@
+import { fetchEventSource } from "@microsoft/fetch-event-source";
 import { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { routes } from "@crumble/server/contract/api-contract";
@@ -177,121 +178,82 @@ type StreamHandlers = {
   onGone?: () => void;
 };
 
-function dispatchStreamFrame(frame: string, handlers: StreamHandlers) {
-  const lines = frame.split("\n");
-
-  const event =
-    lines
-      .find((line) => line.startsWith("event:"))
-      ?.slice(6)
-      .trim() ?? "message";
-
-  if (event === "heartbeat") {
-    return;
-  }
-
-  const data = lines
-    .flatMap((line) =>
-      line.startsWith("data:") ? [line.slice(5).replace(/^ /, "")] : [],
-    )
-    .join("\n");
-
-  handlers.onEvent(event, data);
-}
-
-async function nextChunk(reader: ReadableStreamDefaultReader<string>) {
-  try {
-    const { value, done } = await reader.read();
-
-    return done ? null : value;
-  } catch {
-    return null;
-  }
-}
-
-async function readEventStream(response: Response, handlers: StreamHandlers) {
-  const body = response.body;
-
-  if (!body) {
-    throw new Error("Event stream response has no body");
-  }
-
-  const reader = body.pipeThrough(new TextDecoderStream()).getReader();
-
-  let buffer = "";
-
-  for (;;) {
-    const chunk = await nextChunk(reader);
-
-    if (chunk === null) {
-      break;
-    }
-    buffer += chunk;
-    const frames = buffer.split("\n\n");
-    buffer = frames.pop() ?? "";
-
-    for (const frame of frames) {
-      dispatchStreamFrame(frame, handlers);
-    }
-  }
-}
-
-function endsStream(error: HttpError, handlers: StreamHandlers) {
-  if (error.status === 404) {
-    handlers.onGone?.();
-  }
-
-  return error.status === 401 || error.status === 404;
-}
-
-async function connect(
-  path: string,
-  handlers: StreamHandlers,
-  signal: AbortSignal,
-) {
-  try {
-    return await request(path, { signal });
-  } catch (error) {
-    if (signal.aborted) {
-      return "ended";
-    }
-
-    return error instanceof HttpError && endsStream(error, handlers)
-      ? "ended"
-      : null;
-  }
-}
+const END_STREAM = new Error("end");
 
 export async function follow(
   path: string,
   handlers: StreamHandlers,
   signal: AbortSignal,
 ) {
+  if (signal.aborted) {
+    return;
+  }
+
   let delay = 500;
+  let fatal: unknown;
 
-  while (!signal.aborted) {
-    const response = await connect(path, handlers, signal);
+  try {
+    await fetchEventSource(path, {
+      credentials: "include",
+      openWhenHidden: true,
+      signal,
+      fetch: globalThis.fetch,
+      async onopen(response) {
+        if (response.status === 401) {
+          signedOut();
+          throw END_STREAM;
+        }
 
-    if (response === "ended") {
-      return;
-    }
+        if (response.status === 404) {
+          handlers.onGone?.();
+          throw END_STREAM;
+        }
 
-    if (response) {
-      handlers.onStatus?.("connected");
-      handlers.onOpen?.();
-      delay = 500;
+        if (!response.ok) {
+          throw new HttpError(response.status, await errorMessage(response));
+        }
 
-      await readEventStream(response, handlers);
+        handlers.onStatus?.("connected");
+        handlers.onOpen?.();
+        delay = 500;
+      },
+      onmessage(message) {
+        const event = message.event || "message";
 
-      if (signal.aborted) {
-        return;
-      }
-    }
+        if (event === "heartbeat") {
+          return;
+        }
 
-    handlers.onStatus?.("reconnecting");
-    await new Promise((resolve) => {
-      setTimeout(resolve, delay);
+        try {
+          handlers.onEvent(event, message.data);
+        } catch (error) {
+          fatal = error;
+          throw error;
+        }
+      },
+      onclose() {
+        throw new Error("closed");
+      },
+      onerror(error) {
+        if (error === END_STREAM || error === fatal) {
+          throw error;
+        }
+
+        handlers.onStatus?.("reconnecting");
+
+        if (signal.aborted) {
+          throw END_STREAM;
+        }
+
+        const next = delay;
+        delay = Math.min(delay * 2, 8000);
+
+        return next;
+      },
     });
-    delay = Math.min(delay * 2, 8000);
+  } catch (error) {
+    if (error !== END_STREAM) {
+      throw error;
+    }
   }
 }

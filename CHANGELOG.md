@@ -2,8 +2,8 @@
 
 ## Unreleased
 
+- Breaking: bots run on the Axon runtime only. The server starts the `axon` binary, which the server image includes; elsewhere, put `axon` on `PATH` or set `CRUMBLE_AXON_BIN` to its path. The `CRUMBLE_RUNTIME` variable is removed. Chats and jobs from earlier versions stay in `agents/<bot ID>.sqlite` files in the data directory, but nothing reads them, so every bot starts with an empty chat; deleting a bot doesn't remove its file. Profiles, memory, skills, files, and schedules are unchanged. Back up the data directory before upgrading.
 - The bot editor no longer shows an **Enabled** switch on the **Setup** tab. Editing a paused bot leaves it paused.
-
 - Bot avatars support **Glass** alongside **Flat** and **Fluffy**. The API and web editor use the pinned avatar library's material catalog. Non-flat finishes show on animated web avatars at least 32 pixels wide; smaller avatars and static previews stay flat. The bot profile shows the avatar without an editor popover. Ask a bot in chat to update its own `avatar.json`.
 - Bot profiles are portable folders. Download a bot’s `SOUL.md` (identity and instructions), `MEMORY.md`, `avatar.json`, and bot-specific skills, edit them offline, then import the folder as a new bot or update the original. Existing bots keep their IDs. Back up the entire data directory before upgrading.
 - **New bot** first asks whether to **Start from scratch** or **Import from folder**. An existing bot's **Bot actions** menu now lists only **Download profile**, **Update from folder**, **Duplicate**, and **Delete**.

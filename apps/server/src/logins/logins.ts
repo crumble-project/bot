@@ -15,7 +15,7 @@ import {
 import type { LoginFill, LoginRead } from "./login-fill";
 import { accessOf } from "../shared/runner";
 import type { Access, Runner } from "../shared/runner";
-import { PasswordManagers } from "../password-managers/password-manager";
+import { PasswordManagers } from "../secrets/password-manager";
 import type { SecretUnavailable } from "../secrets/secret-values";
 import { Secrets } from "../secrets/secrets";
 import type { loginSaveInput } from "../contract/secrets";
@@ -383,7 +383,7 @@ export function jobLoginSection(logins: ReadonlyArray<Login>) {
   return [
     "Logins the owner gave this bot, with the hosts each works for:",
     ...hostLines(logins),
-    "To sign in, read the sign-in page, then call computer_use with action='fill_login', login, field (username, password, or one_time_code), and the field's ref. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
+    "To sign in, read the sign-in page, then call computer_use with tool='fill_login' and args { login, field (username, password, or one_time_code), ref }. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
   ].join("\n");
 }
 

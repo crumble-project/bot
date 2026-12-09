@@ -4,8 +4,6 @@ import type { Bot } from "@/features/bots/api";
 import { botRequestsQuery } from "@/features/bot-requests/api";
 import { BotRequestCard } from "@/features/bot-requests/bot-request-card";
 import { SecretRequestPending } from "@/features/bot-secrets/secret-request";
-import { callRequestsQuery } from "@/features/call-requests/api";
-import { CallRequestPending } from "@/features/call-requests/call-request-card";
 import {
   credentialPath,
   credentialsQuery,
@@ -23,7 +21,6 @@ function BlockedDecisions({ botId }: { botId: string }) {
   const botRequests = useQuery(botRequestsQuery(botId));
   const credentials = useQuery(credentialsQuery(botId));
   const logins = useQuery(loginsQuery(botId));
-  const callRequests = useQuery(callRequestsQuery(botId));
 
   const pendingBots =
     botRequests.data?.filter((item) => item.status === "pending") ?? [];
@@ -31,14 +28,8 @@ function BlockedDecisions({ botId }: { botId: string }) {
   const pendingCredentials = credentials.data?.requests ?? [];
   const pendingLogins = logins.data?.requests ?? [];
 
-  const pendingCalls =
-    callRequests.data?.filter((item) => item.status === "pending") ?? [];
-
   const count =
-    pendingBots.length +
-    pendingCredentials.length +
-    pendingLogins.length +
-    pendingCalls.length;
+    pendingBots.length + pendingCredentials.length + pendingLogins.length;
 
   if (count === 0) {
     return null;
@@ -101,13 +92,6 @@ function BlockedDecisions({ botId }: { botId: string }) {
               />
             )}
           </SecretRequestPending>
-        ))}
-        {pendingCalls.map((request) => (
-          <CallRequestPending
-            key={`call:${request.id}`}
-            request={request}
-            botId={botId}
-          />
         ))}
       </div>
     </section>

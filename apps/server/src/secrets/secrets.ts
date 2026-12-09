@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Redacted } from "effect";
-import { PendingStates, ServerSecrets } from "./server-secrets";
+import { PendingStates } from "./server-secrets";
 import { SecretRepository } from "./secret-repository";
 import type {
   PasswordManagerId,
@@ -8,8 +8,8 @@ import type {
   SecretStatus,
 } from "../contract/secrets";
 import { InvalidInput } from "../shared/errors";
-import { PasswordManagers } from "../password-managers/password-manager";
-import type { PasswordManagerVendor } from "../password-managers/password-manager";
+import { PasswordManagers } from "./password-manager";
+import type { PasswordManagerVendor } from "./password-manager";
 import { SecretValues } from "./secret-values";
 import type { SecretSource, SecretUnavailable } from "./secret-values";
 
@@ -103,26 +103,6 @@ export class Secrets extends Context.Service<
         }
       });
 
-      const saveVerified = Effect.fnUntraced(function* <A, E, R>(
-        key: string,
-        input: SecretInput,
-        verify: (value: Redacted.Redacted) => Effect.Effect<A, E, R>,
-      ) {
-        const value = yield* valueOf(input);
-        const verified = yield* verify(value);
-
-        yield* store(key, input, value);
-
-        return verified;
-      });
-
-      const saveUnverified = Effect.fnUntraced(function* (
-        key: string,
-        input: SecretInput,
-      ) {
-        yield* store(key, input, yield* valueOf(input));
-      });
-
       function save(
         key: string,
         input: SecretInput,
@@ -137,9 +117,12 @@ export class Secrets extends Context.Service<
         input: SecretInput,
         verify?: (value: Redacted.Redacted) => Effect.Effect<A, E, R>,
       ) {
-        return verify === undefined
-          ? saveUnverified(key, input)
-          : saveVerified(key, input, verify);
+        return Effect.gen(function* () {
+          const value = yield* valueOf(input);
+          const verified = verify ? yield* verify(value) : undefined;
+          yield* store(key, input, value);
+          return verified;
+        });
       }
 
       const saveAll = Effect.fnUntraced(function* <E, R>(
@@ -226,7 +209,7 @@ export const secretText = (secrets: Secrets["Service"]) => (key: string) =>
   secrets.read(key).pipe(Effect.map((value) => value && Redacted.value(value)));
 
 export const secretsLayer = (vendors: ReadonlyArray<PasswordManagerVendor>) =>
-  Layer.mergeAll(Secrets.layer, ServerSecrets.layer, PendingStates.layer).pipe(
+  Layer.mergeAll(Secrets.layer, PendingStates.layer).pipe(
     Layer.provideMerge(SecretValues.layer),
     Layer.provideMerge(PasswordManagers.layer(vendors)),
   );

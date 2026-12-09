@@ -2,6 +2,7 @@ import type { Extension } from "@earendil-works/pi-durable";
 import { Context, Effect, Layer, Ref } from "effect";
 import type { Scope } from "effect";
 import type { Agent } from "../contract/agents";
+import { makeScopedList } from "./scoped-registry";
 
 export type ExtensionSource = (
   agent: Agent,
@@ -20,32 +21,23 @@ export class BotExtensions extends Context.Service<
   static readonly layer = Layer.effect(
     BotExtensions,
     Effect.gen(function* () {
-      const sources = yield* Ref.make<
-        ReadonlyArray<{ position: number; source: ExtensionSource }>
-      >([]);
-
-      const register = (position: number, source: ExtensionSource) =>
-        Effect.acquireRelease(
-          Ref.update(sources, (current) =>
-            [...current, { position, source }].sort(
-              (a, b) => a.position - b.position,
-            ),
-          ),
-          () =>
-            Ref.update(sources, (current) =>
-              current.filter((entry) => entry.source !== source),
-            ),
-        );
+      const sources = yield* makeScopedList<{
+        position: number;
+        source: ExtensionSource;
+      }>((a, b) => a.position - b.position);
 
       const forAgent = async (agent: Agent) => {
-        const current = Effect.runSync(Ref.get(sources));
+        const current = Effect.runSync(Ref.get(sources.ref));
 
         return (
           await Promise.all(current.map(async (entry) => entry.source(agent)))
         ).flat();
       };
 
-      return BotExtensions.of({ register, forAgent });
+      return BotExtensions.of({
+        register: (position, source) => sources.register({ position, source }),
+        forAgent,
+      });
     }),
   );
 }
@@ -61,9 +53,6 @@ export const ExtensionPosition = {
   webSearch: 65,
   reaction: 70,
   markQuestion: 72,
-  voice: 75,
-  callRequests: 76,
   jobs: 80,
   botRequests: 85,
-  codemode: 90,
 } as const;

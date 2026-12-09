@@ -21,7 +21,7 @@ import { InvalidInput } from "../shared/errors";
 import { credentialName } from "../contract/secrets";
 import type { CoreServices } from "../app/core-layer";
 import { runnerOf } from "../shared/runner";
-import { type PasswordManagerVendor } from "../password-managers/password-manager";
+import { type PasswordManagerVendor } from "../secrets/password-manager";
 import {
   BOT_SECRET_USE_RETENTION_MS,
   botSecretUseRetention,

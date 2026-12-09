@@ -1,16 +1,39 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { HttpError } from "@/lib/api";
+import { call, HttpError } from "@/lib/api";
 import {
-  delegateRescueTask,
-  getRescueConnection,
-  getRescueTaskLive,
-  issueRescueConnectionToken,
+  rescueConnectionPath,
+  rescueConnectionQuery,
   rescueConnectRequest,
   rescueConnectTarget,
-  revokeOneRescueConnection,
-  revokeRescueConnection,
-  takeControlRescueTask,
+  rescueTaskPath,
+  rescueTasksQuery,
 } from "./api";
+
+const SAMPLE_TASK = {
+  id: "task-1",
+  connectionId: "conn-1",
+  gliaTaskId: "glia-task-1",
+  title: "Fix build pipeline",
+  repo: "github.com/acme/repo",
+  branch: "main",
+  baseRev: "abcdef1234567890",
+  cwd: "/workspace",
+  sessionId: "sess-1",
+  worktree: null,
+  sandboxId: "sbx-1",
+  taskState: "active" as const,
+  saveState: "saved" as const,
+  execution: "glia" as const,
+  driver: "user" as const,
+  botId: null,
+  botConversationId: null,
+  controlEpoch: 2,
+  savedAt: "2026-12-07T20:00:00.000Z",
+  restoredAt: null,
+  createdAt: "2026-12-07T19:00:00.000Z",
+  updatedAt: "2026-12-07T20:00:00.000Z",
+  artifacts: [{ name: "bundle.tar", sha256: "a".repeat(64), size: 1024 }],
+};
 
 describe("rescue api helpers", () => {
   let fetchSpy:
@@ -22,7 +45,7 @@ describe("rescue api helpers", () => {
     fetchSpy = undefined;
   });
 
-  test("getRescueConnection fetches GET /v1/rescue-connection", async () => {
+  test("rescueConnectionQuery fetches GET /v1/rescue-connection", async () => {
     const payload = {
       connected: true,
       connectionId: "conn-1",
@@ -40,7 +63,12 @@ describe("rescue api helpers", () => {
       Response.json(payload),
     );
 
-    const result = await getRescueConnection();
+    const result = await rescueConnectionQuery.queryFn?.({
+      queryKey: rescueConnectionQuery.queryKey,
+      signal: new AbortController().signal,
+      meta: undefined,
+      client: undefined as never,
+    });
 
     expect(result).toEqual(payload);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -49,52 +77,28 @@ describe("rescue api helpers", () => {
     expect(init?.credentials).toBe("include");
   });
 
-  test("issueRescueConnectionToken posts to /v1/rescue-connection/token", async () => {
-    const payload = {
-      token: "crumble_rescue_tok_123",
-      connectionId: "conn-2",
-      issuedAt: "2026-12-07T20:00:00.000Z",
-    };
-
+  test("rescueTasksQuery fetches GET /v1/rescue-tasks", async () => {
     fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json(payload),
+      Response.json({ tasks: [SAMPLE_TASK] }),
     );
 
-    const result = await issueRescueConnectionToken();
+    const result = await rescueTasksQuery.queryFn?.({
+      queryKey: rescueTasksQuery.queryKey,
+      signal: new AbortController().signal,
+      meta: undefined,
+      client: undefined as never,
+    });
 
-    expect(result).toEqual(payload);
-    const [path, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-connection/token");
-    expect(init?.method).toBe("POST");
-    expect(init?.body).toBeUndefined();
+    expect(result?.tasks).toEqual([SAMPLE_TASK]);
+    const [path] = fetchSpy.mock.calls[0] ?? [];
+    expect(path).toBe("/v1/rescue-tasks");
   });
 
-  test("issueRescueConnectionToken sends the label in the body, not the URL", async () => {
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({
-        token: "crumble_rescue_tok_456",
-        connectionId: "conn-3",
-        issuedAt: "2026-12-07T20:00:00.000Z",
-      }),
+  test("path builders URI-encode IDs", () => {
+    expect(rescueConnectionPath("conn/1")).toBe(
+      "/v1/rescue-connection/conn%2F1",
     );
-
-    await issueRescueConnectionToken("laptop");
-
-    const [path, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-connection/token");
-    expect(init?.body).toBe(JSON.stringify({ label: "laptop" }));
-  });
-
-  test("revokeOneRescueConnection sends DELETE /v1/rescue-connection/:id", async () => {
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(null, { status: 204 }),
-    );
-
-    await revokeOneRescueConnection("conn/1");
-
-    const [path, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-connection/conn%2F1");
-    expect(init?.method).toBe("DELETE");
+    expect(rescueTaskPath("task/1")).toBe("/v1/rescue-tasks/task%2F1");
   });
 
   test("rescueConnectRequest accepts an integer port from 1024 to 65535 with a state", () => {
@@ -145,80 +149,6 @@ describe("rescue api helpers", () => {
     expect(rescueConnectTarget(4321)).toBe("http://127.0.0.1:4321/");
   });
 
-  test("revokeRescueConnection sends DELETE /v1/rescue-connection", async () => {
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(null, { status: 204 }),
-    );
-
-    await revokeRescueConnection();
-
-    const [path, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-connection");
-    expect(init?.method).toBe("DELETE");
-  });
-
-  test("getRescueTaskLive fetches GET /v1/rescue-tasks/:id/live", async () => {
-    const payload = {
-      connected: true,
-      driver: "user" as const,
-      controlEpoch: 2,
-      state: { running: true },
-    };
-
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json(payload),
-    );
-
-    const result = await getRescueTaskLive("task/1");
-
-    expect(result).toEqual(payload);
-    const [path] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-tasks/task%2F1/live");
-  });
-
-  test("delegateRescueTask posts botId and expectedEpoch", async () => {
-    const payload = {
-      id: "task-1",
-      driver: "bot" as const,
-      botId: "bot-42",
-      controlEpoch: 3,
-    };
-
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json(payload),
-    );
-
-    const result = await delegateRescueTask("task-1", "bot-42", 2);
-
-    expect(result).toEqual(payload);
-    const [path, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-tasks/task-1/delegate");
-    expect(init?.method).toBe("POST");
-    expect(init?.body).toBe(
-      JSON.stringify({ botId: "bot-42", expectedEpoch: 2 }),
-    );
-  });
-
-  test("takeControlRescueTask posts expectedEpoch", async () => {
-    const payload = {
-      id: "task-1",
-      driver: "user" as const,
-      controlEpoch: 4,
-    };
-
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json(payload),
-    );
-
-    const result = await takeControlRescueTask("task-1", 3);
-
-    expect(result).toEqual(payload);
-    const [path, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-tasks/task-1/take-control");
-    expect(init?.method).toBe("POST");
-    expect(init?.body).toBe(JSON.stringify({ expectedEpoch: 3 }));
-  });
-
   test("propagates HttpError on epoch conflict", async () => {
     const conflictResponse = () =>
       Response.json(
@@ -230,12 +160,18 @@ describe("rescue api helpers", () => {
       .mockResolvedValueOnce(conflictResponse())
       .mockResolvedValueOnce(conflictResponse());
 
-    await expect(takeControlRescueTask("task-1", 2)).rejects.toMatchObject({
+    const takeControl = () =>
+      call(
+        "takeControlRescueTask",
+        `${rescueTaskPath("task-1")}/take-control`,
+        "POST",
+        { expectedEpoch: 2 },
+      );
+
+    await expect(takeControl()).rejects.toMatchObject({
       status: 409,
       message: "epoch_conflict",
     });
-    await expect(takeControlRescueTask("task-1", 2)).rejects.toBeInstanceOf(
-      HttpError,
-    );
+    await expect(takeControl()).rejects.toBeInstanceOf(HttpError);
   });
 });

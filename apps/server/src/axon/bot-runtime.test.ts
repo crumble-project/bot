@@ -1,9 +1,7 @@
-import { createHash } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -19,8 +17,6 @@ import {
   expect,
   test,
 } from "bun:test";
-import type { ConversationId, EntryId } from "@earendil-works/pi-durable";
-import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Effect } from "effect";
 import { startScriptedSomaServer } from "../../test/support/scripted-soma";
 import { AbortTracker } from "./abort-tracker";
@@ -37,7 +33,10 @@ import {
 import { AxonRpcProtocolError } from "./rpc-client";
 import type { RpcCoreEventNotification } from "./rpc-client";
 
-import { canRunRealAxonTests, resolveRealAxonBin } from "./test-axon-bin";
+import {
+  canRunRealAxonTests,
+  resolveRealAxonBin,
+} from "../../test/support/axon-bin";
 
 const canRunAxon = canRunRealAxonTests();
 
@@ -50,10 +49,6 @@ function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
-}
-
-function sha256File(filePath: string): string {
-  return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
 function toolResultText(
@@ -869,144 +864,9 @@ describe.skipIf(!canRunAxon)(
       await sessionCrash2.shutdown();
     }, 30_000);
 
-    test("legacy .sqlite read-only archive access leaves source .sqlite SHA-256 unchanged and guest-bridge hooks clean up on disconnect", async () => {
-      const workDir = makeTempDir("stageb-archive-work-");
-      const agentsDir = makeTempDir("stageb-archive-agents-");
-      const storageDir = path.join(
-        makeTempDir("stageb-archive-store-"),
-        "conv",
-      );
-      const agentId = "legacy-bot-42";
-      const legacyDbPath = path.join(agentsDir, `${agentId}.sqlite`);
-
-      const storage = await openNodeSqliteStorage(legacyDbPath);
-      const rootConvId = await storage.mintId<ConversationId>();
-      const e1 = await storage.mintId<EntryId>();
-      const e2 = await storage.mintId<EntryId>();
-      const forkConvId = await storage.mintId<ConversationId>();
-      const e3 = await storage.mintId<EntryId>();
-
-      await storage.commit(
-        [
-          { type: "conversation", value: { id: rootConvId } },
-          {
-            type: "entry",
-            value: {
-              id: e1,
-              conversationId: rootConvId,
-              kind: "crumble.message",
-              data: { text: "Pre-cutover user message" },
-            },
-          },
-          {
-            type: "entry",
-            value: {
-              id: e2,
-              conversationId: rootConvId,
-              kind: "pi.assistant",
-              model: [
-                {
-                  role: "assistant",
-                  content: [
-                    { type: "text", text: "Pre-cutover assistant reply" },
-                  ],
-                  api: "soma",
-                  provider: "soma",
-                  model: "m",
-                  usage: {
-                    input: 1,
-                    output: 1,
-                    cacheRead: 0,
-                    cacheWrite: 0,
-                    totalTokens: 2,
-                    cost: {
-                      input: 0,
-                      output: 0,
-                      cacheRead: 0,
-                      cacheWrite: 0,
-                      total: 0,
-                    },
-                  },
-                  stopReason: "stop",
-                  timestamp: 2,
-                },
-              ],
-            },
-          },
-          {
-            type: "conversation",
-            value: {
-              id: forkConvId,
-              parent: { conversationId: rootConvId, at: e1 },
-            },
-          },
-          {
-            type: "entry",
-            value: {
-              id: e3,
-              conversationId: forkConvId,
-              kind: "crumble.message",
-              data: { text: "Pre-cutover fork entry" },
-            },
-          },
-        ],
-        {} as never,
-      );
-      await storage.close({} as never);
-
-      expect(readdirSync(agentsDir).toSorted()).toEqual([`${agentId}.sqlite`]);
-      const initialSha = sha256File(legacyDbPath);
-
-      const session = await openTrackedSession({
-        axonBin,
-        conversationId: "axon-conv-1",
-        agentId,
-        storageDir,
-        agentsDir,
-        cwd: workDir,
-        backend: {
-          kind: "scripted",
-          replies: [{ blocks: [{ type: "text", text: "new axon turn" }] }],
-        },
-        host: { system: "Archive check." },
-      });
-
-      expect(session.hasLegacyArchive()).toBe(true);
-      expect(session.legacyArchivePath).toBe(path.resolve(legacyDbPath));
-
-      chmodSync(agentsDir, 0o555);
-      try {
-        const conversations = session.listLegacyConversations();
-        expect(conversations.length).toBe(2);
-
-        const rootHistory = session.readLegacyHistory({ order: "ascending" });
-        expect(rootHistory.entries.map((entry) => entry.id)).toEqual([
-          Number(e1),
-          Number(e2),
-        ]);
-        expect(rootHistory.entries[0]?.data).toEqual({
-          text: "Pre-cutover user message",
-        });
-
-        const forkHistory = session.readLegacyHistory({
-          legacyConversationId: Number(forkConvId),
-          order: "ascending",
-          includeForkAncestors: true,
-        });
-        expect(forkHistory.entries.map((entry) => entry.id)).toEqual([
-          Number(e1),
-          Number(e3),
-        ]);
-      } finally {
-        chmodSync(agentsDir, 0o700);
-      }
-
-      expect(readdirSync(agentsDir).toSorted()).toEqual([`${agentId}.sqlite`]);
-      expect(sha256File(legacyDbPath)).toBe(initialSha);
-
-      const axonHistory = await session.historyPage();
-      expect(axonHistory.entries).toEqual([]);
-      await session.shutdown();
+    test("guest-bridge hooks clean up on disconnect", async () => {
+      const workDir = makeTempDir("stageb-hooks-work-");
+      const agentId = "guest-hooks-bot";
 
       let holds = 0;
       let syncs = 0;

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import tls from "node:tls";
 import { Redacted } from "effect";
 import { Store } from "../../test/support/store";
-import { PasswordManagerRepository } from "../password-managers/password-manager-repository";
+import { PasswordManagerRepository } from "../secrets/password-manager-repository";
 import { credentialAuthoritiesAccess } from "./credential-authority";
 import { credentialProxy } from "./credential-proxy";
 import { credentialsAccess } from "./credentials";

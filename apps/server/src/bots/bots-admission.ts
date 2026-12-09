@@ -1,5 +1,5 @@
 import { pi } from "../shared/app-errors";
-import { Cause, Effect, FiberMap, Option } from "effect";
+import { Cause, Effect, FiberMap } from "effect";
 import type { Agent } from "../contract/agents";
 import type { Execution } from "../shared/domain";
 import { errorText } from "../shared/errors";
@@ -22,8 +22,7 @@ type AdmissionDeps = {
 };
 
 export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
-  const { callNotes, events, executions, monitors, runtime, scriptRuns } =
-    context;
+  const { events, executions, monitors, runtime, scriptRuns } = context;
 
   const { agent } = deps.lookup;
   const { settle } = deps.notifications;
@@ -48,14 +47,6 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
     return (yield* scriptRuns.status(request.runId)) === "succeeded";
   });
 
-  const callNote = (execution: Execution) => {
-    const request = parseRequestId(execution.requestId);
-
-    return request.kind === "voice-call"
-      ? callNotes.note(execution.agentId, request.callId)
-      : Effect.succeed(Option.none());
-  };
-
   const submit = Effect.fnUntraced(function* (
     execution: Execution,
     owner: Agent,
@@ -72,7 +63,6 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
       : [];
 
     const event = yield* eventInput(execution);
-    const call = yield* callNote(execution);
 
     const prepared = yield* pi(() =>
       runtime.prepareInput(
@@ -88,7 +78,6 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
       execution.requestId,
       {
         event,
-        call: Option.getOrUndefined(call),
         scriptSucceeded: yield* scriptSucceeded(execution),
       },
     );

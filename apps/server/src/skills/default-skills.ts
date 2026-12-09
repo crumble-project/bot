@@ -5,7 +5,6 @@ import { join, relative, resolve } from "node:path";
 import { Context, Effect, Layer } from "effect";
 import { skillDocumentInput } from "../contract/skills";
 import type { SkillDocument } from "./skill-repository";
-import { parseSkillMarkdown } from "./skill-markdown";
 import { MAX_SKILL_DOCUMENTS, MAX_SKILL_FILE_BYTES } from "../shared/limits";
 
 export type DefaultSkill = {
@@ -50,6 +49,46 @@ function loadDocuments(skillDir: string): Array<SkillDocument> {
 
     return document.data;
   });
+}
+
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+function parseSkillMarkdown(source: string) {
+  const trimmed = source.trim();
+
+  if (!trimmed.startsWith("---\n") && !trimmed.startsWith("---\r\n")) {
+    return { fields: new Map<string, string>(), body: trimmed };
+  }
+
+  const match = trimmed.match(FRONTMATTER);
+
+  if (!match) {
+    return null;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = Bun.YAML.parse(match[1] ?? "");
+  } catch {
+    return null;
+  }
+
+  const fields = new Map<string, string>();
+  if (parsed && typeof parsed === "object") {
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === "string") {
+        const text = value.trim();
+        if (text) {
+          fields.set(key, text);
+        }
+      }
+    }
+  }
+
+  return {
+    fields,
+    body: trimmed.slice(match[0].length).trim(),
+  };
 }
 
 function parseSkill(

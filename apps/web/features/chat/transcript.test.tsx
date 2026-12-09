@@ -31,7 +31,6 @@ const chat: CardChat = {
   attachmentPath: () => "/screen",
   jobStatus: () => {},
   onOpenJob: () => {},
-  onOpenCall: () => {},
 };
 
 test("deleted files remain visible in the transcript", () => {

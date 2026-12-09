@@ -2,8 +2,8 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { ExecutionError, FileError } from "@earendil-works/pi-durable/env";
 import { Predicate } from "effect";
 import { z } from "zod";
+import { DRIVER_ARGS } from "../../src/bot-desktop/computer-use";
 import type { DesktopShell } from "../../src/bot-desktop/computer-use";
-import { DRIVER_ARGS } from "../../src/bot-desktop/computer-use-driver";
 
 const jsonObject = z.record(z.string(), z.json());
 
@@ -25,6 +25,8 @@ type GuestState = {
   failCapture: boolean;
   processStart: string;
   terminalText: string;
+  toolsList: string;
+  descriptions: Record<string, string>;
 };
 
 type Guest = {
@@ -110,6 +112,18 @@ const driverCall: GuestCommand = (
   return 0;
 };
 
+const listTools: GuestCommand = ({ state }, _match, io) => {
+  io.out(state.toolsList);
+
+  return 0;
+};
+
+const describeTool: GuestCommand = ({ state }, [, name = ""], io) => {
+  io.out(state.descriptions[name] ?? `{"tool":"${name}"}`);
+
+  return 0;
+};
+
 const GUEST_COMMANDS: Array<[RegExp, GuestCommand]> = [
   [/^convert (\S+) -quality 75 (\S+)$/, convert],
   [/import -window root -quality 75 (\S+) 2>&1 && echo ok$/, captureScreen],
@@ -118,6 +132,8 @@ const GUEST_COMMANDS: Array<[RegExp, GuestCommand]> = [
   [/ps -o lstart= -p \d+$/, processStart],
   [/xclip -o -selection clipboard/, readClipboard],
   [/setsid .* >\/dev\/null 2>&1 <\/dev\/null &$/, () => 0],
+  [/cua-driver list-tools$/, listTools],
+  [/cua-driver describe (\w+)$/, describeTool],
   [CALL, driverCall],
 ];
 
@@ -132,6 +148,8 @@ export function scriptedGuest(replies: Record<string, Array<GuestReply>>) {
     failCapture: false,
     processStart: "Thu Oct 30 10:00:00 2026",
     terminalText: "",
+    toolsList: "list_windows - List open windows\nclick - Click an element\n",
+    descriptions: {},
   };
 
   const guest: Guest = { files, calls, replies, state };

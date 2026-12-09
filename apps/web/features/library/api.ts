@@ -1,5 +1,6 @@
 import type { ResponseBody } from "@/lib/api";
 import { apiRaw, bodyOf, HttpError, queryClient } from "@/lib/api";
+import { triggerDownload } from "@/lib/utils";
 import { useMutation } from "@tanstack/react-query";
 
 export type LibraryFile = ResponseBody<"listFiles">[number];
@@ -60,11 +61,5 @@ export function useFileDownload() {
 
 async function downloadFile(path: string, name: string, mimeType: string) {
   const response = await apiRaw(path);
-  const blob = safeBlob(await response.blob(), mimeType);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
+  triggerDownload(safeBlob(await response.blob(), mimeType), name);
 }

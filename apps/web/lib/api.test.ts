@@ -1,5 +1,34 @@
-import { expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { apiBlob, bodyOf, follow } from "./api";
+
+const hadWindow = "window" in globalThis;
+const hadDocument = "document" in globalThis;
+
+beforeAll(() => {
+  if (!hadWindow) {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: globalThis,
+    });
+  }
+
+  if (!hadDocument) {
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: { addEventListener() {}, removeEventListener() {} },
+    });
+  }
+});
+
+afterAll(() => {
+  if (!hadWindow) {
+    Reflect.deleteProperty(globalThis, "window");
+  }
+
+  if (!hadDocument) {
+    Reflect.deleteProperty(globalThis, "document");
+  }
+});
 
 test("JSON responses are validated against their route's success schema", async () => {
   await expect(

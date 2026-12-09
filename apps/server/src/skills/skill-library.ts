@@ -1,7 +1,5 @@
 import { Type } from "@earendil-works/pi-ai";
-import { defineTool, LiveDoc } from "@earendil-works/pi-durable";
-import type { ToolExecutionApi } from "@earendil-works/pi-durable";
-import type { Context } from "@earendil-works/chord/context";
+import { defineTool } from "@earendil-works/pi-durable";
 import { Schema } from "effect";
 import { skillNameKey } from "./skill-repository";
 import type { SkillDocument } from "./skill-repository";
@@ -9,7 +7,7 @@ import {
   MAX_SKILL_DOCUMENT_PATH_CHARS,
   MAX_SKILL_NAME_CHARS,
 } from "../shared/limits";
-import type { ChangeContext } from "../learned-changes/change-source";
+import type { ChangeContext } from "./skill-changes";
 import { SKILL_TOOL_NAME } from "../contract/tools";
 
 export type AvailableSkill = {
@@ -22,20 +20,6 @@ export type AvailableSkill = {
 };
 
 export type SkillToolContext = ChangeContext & { runKey: string | null };
-
-export async function skillToolContext(
-  api: ToolExecutionApi,
-  callContext: Context,
-): Promise<SkillToolContext> {
-  const live = await api.snapshot(LiveDoc, api.conversationId, callContext);
-
-  return {
-    submissionIds: (live?.run?.inputs ?? []).map(String),
-    runKey: live?.run
-      ? `${String(api.conversationId)}:${live.run.inputs.map(String).join(",")}`
-      : null,
-  };
-}
 
 export class SkillToolError extends Schema.TaggedError<SkillToolError>()(
   "SkillToolError",
@@ -140,6 +124,7 @@ export function skillIndex(skills: Array<AvailableSkill>) {
 export type SkillToolCallbacks = {
   skills: () => Array<AvailableSkill> | Promise<Array<AvailableSkill>>;
   used?: (skill: AvailableSkill, runKey: string | null) => void | Promise<void>;
+  context: () => SkillToolContext | Promise<SkillToolContext>;
 };
 
 const skillToolParameters = Type.Object({
@@ -175,9 +160,9 @@ export function skillTool(callbacks: SkillToolCallbacks) {
     parameters: skillToolParameters,
     callers: ["model"],
     replay: "safe",
-    execute: async (args, api, callContext) => {
+    execute: async (args) => {
       const skills = await callbacks.skills();
-      const { runKey } = await skillToolContext(api, callContext);
+      const { runKey } = await callbacks.context();
 
       if (args.action === "list") {
         return text(

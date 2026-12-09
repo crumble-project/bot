@@ -9,7 +9,7 @@ import { Store } from "../../test/support/store";
 import { until } from "../../test/support/until";
 import { standaloneBots } from "./bots-test-support";
 import { Bots } from "./bots";
-import { AgentRuntime, BotRuntime } from "./runtime";
+import { BotRuntime, type AgentRuntimeService } from "./runtime";
 
 const dirs: string[] = [];
 
@@ -36,11 +36,10 @@ type RuntimeFixture = {
 };
 
 const fakeRuntime = (fixture: RuntimeFixture) =>
-  Object.assign(
-    Object.create(AgentRuntime.prototype),
-    { close: async () => undefined },
-    fixture,
-  ) as AgentRuntime;
+  ({
+    close: async () => undefined,
+    ...fixture,
+  }) as unknown as AgentRuntimeService;
 
 test("closing the bots leaves the runtime to the layer that opened it", async () => {
   const store = new Store(make());

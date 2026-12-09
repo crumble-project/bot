@@ -90,7 +90,7 @@ function pageOf(
   const page = eligible.slice(0, pageSize);
 
   return {
-    messages: page,
+    messages: page.toReversed(),
     hasMore: page.length < eligible.length,
     oldestEntryId: page.at(-1)?.entryId ?? null,
   };

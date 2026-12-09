@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -7,12 +7,15 @@ import {
   fauxAssistantMessage,
   fauxProvider,
 } from "@earendil-works/pi-ai/providers/faux";
-import { AgentRuntime } from "../bots/runtime";
+import type { AgentRuntimeService } from "../bots/runtime";
+import {
+  axonRuntime,
+  describeAxon as describe,
+} from "../../test/support/axon-runtime";
 import { Store } from "../../test/support/store";
 import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { testAPI } from "../../test/support/api";
-import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 import { until } from "../../test/support/until";
 
 const token = "e".repeat(40);
@@ -31,7 +34,7 @@ describe("HTTP/runtime persistence", () => {
     const models = createModels();
     models.setProvider(faux.provider);
 
-    const makeApp = (store: Store, runtime: AgentRuntime) => {
+    const makeApp = (store: Store, runtime: AgentRuntimeService) => {
       const service = standaloneBots(store, runtime);
 
       const scheduler = standaloneScheduler(store.runtime, (a, p, r, s) =>
@@ -57,7 +60,7 @@ describe("HTTP/runtime persistence", () => {
         delegates: [],
       });
 
-      const runtime = new AgentRuntime(dir, runtimeCallbacks({ models }));
+      const runtime = axonRuntime({ models }, { dataDir: dir });
       const app = makeApp(store, runtime);
 
       const headers = {
@@ -90,10 +93,7 @@ describe("HTTP/runtime persistence", () => {
 
       const reopenedStore = new Store(dir);
 
-      const reopenedRuntime = new AgentRuntime(
-        dir,
-        runtimeCallbacks({ models }),
-      );
+      const reopenedRuntime = axonRuntime({ models }, { dataDir: dir });
 
       const reopenedApp = makeApp(reopenedStore, reopenedRuntime);
 

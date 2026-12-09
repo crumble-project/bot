@@ -1,4 +1,5 @@
 import { Context, Data, Effect, Layer, Predicate } from "effect";
+import { z } from "zod";
 import { RESCUE_DRIVERS } from "../contract/rescue";
 import type { RescueDriver } from "../contract/rescue";
 
@@ -51,6 +52,15 @@ export type BrokerReq = {
   params?: BrokerJson;
 };
 
+const driverSchema = z.enum(RESCUE_DRIVERS);
+
+const brokerJsonSchema: z.ZodType<BrokerJson> = z.custom<BrokerJson>(
+  (value) => value !== undefined,
+);
+
+const opt = <T extends z.ZodType>(schema: T) =>
+  schema.optional().catch(undefined);
+
 export type BrokerErrorPayload = {
   code: string;
   message: string;
@@ -58,15 +68,47 @@ export type BrokerErrorPayload = {
   epoch?: number;
 };
 
-export type BrokerResp = {
-  id?: string;
-  type?: string;
-  result?: BrokerJson;
-  error?: BrokerErrorPayload;
-  driver?: RescueDriver;
-  epoch?: number;
-  frame?: BrokerJson;
-};
+const createBrokerErrorSchema = () =>
+  z
+    .object({
+      code: z.string(),
+      message: opt(z.string()),
+      driver: opt(driverSchema),
+      epoch: opt(z.number()),
+    })
+    .transform((err): BrokerErrorPayload => {
+      const payload: BrokerErrorPayload = {
+        code: err.code,
+        message: err.message ?? err.code,
+      };
+
+      if (err.driver !== undefined) {
+        payload.driver = err.driver;
+      }
+
+      if (err.epoch !== undefined) {
+        payload.epoch = err.epoch;
+      }
+
+      return payload;
+    });
+
+const brokerErrorSchema = createBrokerErrorSchema();
+
+const createBrokerRespSchema = () =>
+  z.object({
+    id: opt(z.union([z.string(), z.number().int().transform(String)])),
+    type: opt(z.string()),
+    result: brokerJsonSchema.optional(),
+    error: opt(brokerErrorSchema),
+    driver: opt(driverSchema),
+    epoch: opt(z.number()),
+    frame: brokerJsonSchema.optional(),
+  });
+
+const brokerRespSchema = createBrokerRespSchema();
+
+export type BrokerResp = z.infer<typeof brokerRespSchema>;
 
 export type RescueControlEvent =
   | {
@@ -155,94 +197,25 @@ const isJsonObject = (
 ): value is { readonly [key: string]: BrokerJson } =>
   Predicate.isObject(value) && !Array.isArray(value);
 
-const isDriver = (value: unknown): value is RescueDriver =>
-  typeof value === "string" &&
-  (RESCUE_DRIVERS as ReadonlyArray<string>).includes(value);
-
 const asDriver = (
   value: unknown,
   fallback: RescueDriver = "user",
-): RescueDriver => (isDriver(value) ? value : fallback);
+): RescueDriver => {
+  const parsed = driverSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : fallback;
+};
 
 const asEpoch = (value: unknown, fallback = 0): number =>
   typeof value === "number" && Number.isInteger(value) && value >= 0
     ? value
     : fallback;
 
-const parseBrokerError = (value: unknown): BrokerErrorPayload | undefined => {
-  if (!isJsonObject(value)) {
-    return undefined;
-  }
-
-  const code = value["code"];
-
-  if (typeof code !== "string") {
-    return undefined;
-  }
-
-  const rawMessage = value["message"];
-  const payload: BrokerErrorPayload = {
-    code,
-    message: typeof rawMessage === "string" ? rawMessage : code,
-  };
-
-  if (isDriver(value["driver"])) {
-    payload.driver = value["driver"];
-  }
-
-  if (typeof value["epoch"] === "number") {
-    payload.epoch = value["epoch"];
-  }
-
-  return payload;
-};
-
 const parseBrokerResp = (raw: string): BrokerResp | null => {
   try {
-    const parsed: unknown = JSON.parse(raw);
+    const parsed = brokerRespSchema.safeParse(JSON.parse(raw));
 
-    if (!isJsonObject(parsed)) {
-      return null;
-    }
-
-    const resp: BrokerResp = {};
-
-    if (typeof parsed["id"] === "string") {
-      resp.id = parsed["id"];
-    } else if (
-      typeof parsed["id"] === "number" &&
-      Number.isInteger(parsed["id"])
-    ) {
-      resp.id = String(parsed["id"]);
-    }
-
-    if (typeof parsed["type"] === "string") {
-      resp.type = parsed["type"];
-    }
-
-    if ("result" in parsed && parsed["result"] !== undefined) {
-      resp.result = parsed["result"];
-    }
-
-    const error = parseBrokerError(parsed["error"]);
-
-    if (error !== undefined) {
-      resp.error = error;
-    }
-
-    if (isDriver(parsed["driver"])) {
-      resp.driver = parsed["driver"];
-    }
-
-    if (typeof parsed["epoch"] === "number") {
-      resp.epoch = parsed["epoch"];
-    }
-
-    if ("frame" in parsed && parsed["frame"] !== undefined) {
-      resp.frame = parsed["frame"];
-    }
-
-    return resp;
+    return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
@@ -337,11 +310,31 @@ export function createRescueControlHub(): RescueControlHubService {
     });
   };
 
+  const closeSession = (
+    session: ControlTunnelSession,
+    code: number,
+    reason: string,
+  ) => {
+    failSession(session);
+
+    try {
+      session.socket.close(code, reason);
+    } catch {
+      void 0;
+    }
+  };
+
   const requireSession = (gliaTaskId: string): ControlTunnelSession | null => {
     const session = tunnels.get(gliaTaskId);
 
-    if (!session || session.closed) {
-      return null;
+    return session && !session.closed ? session : null;
+  };
+
+  const openSession = (gliaTaskId: string): ControlTunnelSession => {
+    const session = requireSession(gliaTaskId);
+
+    if (!session) {
+      throw new RescueSandboxLost({ message: "sandbox_lost" });
     }
 
     return session;
@@ -354,13 +347,7 @@ export function createRescueControlHub(): RescueControlHubService {
       const existing = tunnels.get(gliaTaskId);
 
       if (existing) {
-        failSession(existing);
-
-        try {
-          existing.socket.close(1000, "Replaced by new control tunnel");
-        } catch {
-          void 0;
-        }
+        closeSession(existing, 1000, "Replaced by new control tunnel");
       }
 
       const session: ControlTunnelSession = {
@@ -440,35 +427,19 @@ export function createRescueControlHub(): RescueControlHubService {
     closeForConnection: (connectionId) => {
       for (const session of Array.from(tunnels.values())) {
         if (session.connectionId === connectionId) {
-          failSession(session);
-
-          try {
-            session.socket.close(1008, "Connection revoked");
-          } catch {
-            void 0;
-          }
+          closeSession(session, 1008, "Connection revoked");
         }
       }
     },
 
     closeAll: () => {
       for (const session of Array.from(tunnels.values())) {
-        failSession(session);
-
-        try {
-          session.socket.close(1001, "Server closing");
-        } catch {
-          void 0;
-        }
+        closeSession(session, 1001, "Server closing");
       }
     },
 
     attachWatch: async (gliaTaskId, onEvent) => {
-      const session = requireSession(gliaTaskId);
-
-      if (!session) {
-        throw new RescueSandboxLost({ message: "sandbox_lost" });
-      }
+      const session = openSession(gliaTaskId);
 
       session.watchers.add(onEvent);
 
@@ -500,11 +471,7 @@ export function createRescueControlHub(): RescueControlHubService {
     },
 
     takeControl: async (gliaTaskId, driver, expectedEpoch) => {
-      const session = requireSession(gliaTaskId);
-
-      if (!session) {
-        throw new RescueSandboxLost({ message: "sandbox_lost" });
-      }
+      const session = openSession(gliaTaskId);
 
       const resp = await sendRequest(session, {
         method: "take_control",
@@ -521,13 +488,7 @@ export function createRescueControlHub(): RescueControlHubService {
     },
 
     claim: async (gliaTaskId, driver, expectedEpoch) => {
-      const session = requireSession(gliaTaskId);
-
-      if (!session) {
-        throw new RescueSandboxLost({ message: "sandbox_lost" });
-      }
-
-      await sendRequest(session, {
+      await sendRequest(openSession(gliaTaskId), {
         method: "attach",
         role: "driver",
         driver,
@@ -536,19 +497,13 @@ export function createRescueControlHub(): RescueControlHubService {
     },
 
     sendRpc: async (gliaTaskId, epoch, method, params) => {
-      const session = requireSession(gliaTaskId);
-
-      if (!session) {
-        throw new RescueSandboxLost({ message: "sandbox_lost" });
-      }
-
       const req: Omit<BrokerReq, "id"> = { method, epoch };
 
       if (params !== undefined) {
         req.params = params;
       }
 
-      const resp = await sendRequest(session, req);
+      const resp = await sendRequest(openSession(gliaTaskId), req);
 
       return resp.result;
     },

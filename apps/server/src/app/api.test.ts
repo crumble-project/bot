@@ -198,7 +198,7 @@ describe("HTTP API for bots, chats, and activity", () => {
       scheduler,
       workspaces: workspacesWith({ desktop: true }),
       plugins: [
-        codingPlugin(workspacesWith({}), () => 0, inertCredentials),
+        codingPlugin(workspacesWith({}), inertCredentials),
         desktopPlugin(
           workspacesWith({ desktop: true }),
           inertControl,
@@ -1751,7 +1751,7 @@ describe("job answer notifications", () => {
       agentId: agent.id,
       kind: "desktop",
       name: "github-login",
-      entryId: "7",
+      entryId: `${agent.id}:7`,
       preview: "The job needs you to log in to GitHub.",
       eventId: "desktop-report:42",
     });
@@ -1931,7 +1931,6 @@ describe("MCP server tokens from a password manager", () => {
       oauthClient: undefined,
       failure: () => null,
       extensionsForAgent: async () => [],
-      codemodeNamespaces: () => [],
       disconnect: (serverId) =>
         Effect.sync(() => {
           disconnected.push(serverId);

@@ -11,8 +11,6 @@ import type {
 
 export const FILE_CHANGING_GUEST_TOOLS = new Set(["write", "edit", "bash"]);
 
-const jsonObjectSchema = z.record(z.string(), z.json());
-
 const usageSchema = z.object({
   input: z.number(),
   output: z.number(),
@@ -24,15 +22,19 @@ const usageSchema = z.object({
 
 export type RpcUsage = z.infer<typeof usageSchema>;
 
+const toolCallBlockSchema = z.object({
+  type: z.literal("tool_call"),
+  call_id: z.string(),
+  name: z.string(),
+  args: z.json().optional().default(null),
+});
+
+export type RpcToolCallBlock = z.infer<typeof toolCallBlockSchema>;
+
 const blockSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("text"), text: z.string() }),
   z.object({ type: z.literal("thinking"), text: z.string() }),
-  z.object({
-    type: z.literal("tool_call"),
-    call_id: z.string(),
-    name: z.string(),
-    args: z.json().optional().default(null),
-  }),
+  toolCallBlockSchema,
   z.object({
     type: z.literal("image"),
     mime: z.string(),
@@ -65,15 +67,6 @@ const errorPayloadSchema = z.object({
 });
 
 export type RpcErrorPayload = z.infer<typeof errorPayloadSchema>;
-
-const toolCallBlockSchema = z.object({
-  type: z.literal("tool_call"),
-  call_id: z.string(),
-  name: z.string(),
-  args: z.json().optional().default(null),
-});
-
-export type RpcToolCallBlock = z.infer<typeof toolCallBlockSchema>;
 
 const toolStartDataSchema = z.object({
   call: toolCallBlockSchema.nullable(),
@@ -701,40 +694,44 @@ function buildCliArgs(options: AxonRpcClientOptions): Array<string> {
   return args;
 }
 
-function toJsonRecord(value: unknown): Record<string, JsonValue> {
-  return jsonObjectSchema.parse(value);
+function omitUndefined(
+  value: Record<string, JsonValue | undefined>,
+): RpcOutgoingFrame["params"] {
+  const entries: Array<[string, JsonValue]> = [];
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry !== undefined) {
+      entries.push([key, entry]);
+    }
+  }
+  return Object.fromEntries(entries);
 }
 
 function cleanStartupConfig(
   config: RpcStartupConfig,
 ): Record<string, JsonValue> {
-  return toJsonRecord({
+  return omitUndefined({
     storage_dir: config.storage_dir,
-    ...(config.scripted_model !== undefined && {
-      scripted_model: {
-        replies: config.scripted_model.replies.map((reply) => ({
-          blocks: reply.blocks,
-          ...(reply.usage !== undefined && { usage: reply.usage }),
-        })),
-      },
-    }),
-    ...(config.soma !== undefined && { soma: config.soma }),
-    ...(config.models !== undefined && { models: config.models }),
-    ...(config.default_model !== undefined && {
-      default_model: config.default_model,
-    }),
-    ...(config.default_thinking !== undefined && {
-      default_thinking: config.default_thinking,
-    }),
-    ...(config.host !== undefined && {
-      host: {
-        system: config.host.system,
-        ...(config.host.sections !== undefined && {
+    scripted_model: config.scripted_model
+      ? {
+          replies: config.scripted_model.replies.map((reply) =>
+            omitUndefined({
+              blocks: reply.blocks,
+              usage: reply.usage,
+            }),
+          ),
+        }
+      : undefined,
+    soma: config.soma,
+    models: config.models,
+    default_model: config.default_model,
+    default_thinking: config.default_thinking,
+    host: config.host
+      ? omitUndefined({
+          system: config.host.system,
           sections: config.host.sections,
-        }),
-      },
-    }),
-    ...(config.guest !== undefined && { guest: config.guest }),
+        })
+      : undefined,
+    guest: config.guest,
   });
 }
 
@@ -851,45 +848,15 @@ export class AxonRpcClient {
     ) => boolean,
     timeoutMs = 15_000,
   ): Promise<Extract<RpcNotification, { type: T }>> {
-    if (this.exitInfo !== undefined) {
-      return Promise.reject(
-        new AxonRpcTransportError(
-          this.describeExit(`axon rpc exited before ${type}`, this.exitInfo),
-        ),
-      );
-    }
-
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.waiters.delete(waiter);
-        reject(
-          new AxonRpcTransportError(
-            `Timed out waiting for ${type}${this.stderrSuffix()}`,
-          ),
-        );
-      }, timeoutMs);
-      timer.unref();
-
-      const waiter: NotificationWaiter = {
-        match: (notification) =>
-          isNotificationType(notification, type) &&
-          (predicate ? predicate(notification) : true),
-        resolve: (notification) => {
-          clearTimeout(timer);
-          this.waiters.delete(waiter);
-          if (isNotificationType(notification, type)) {
-            resolve(notification);
-          }
-        },
-        reject: (error) => {
-          clearTimeout(timer);
-          this.waiters.delete(waiter);
-          reject(error);
-        },
-      };
-
-      this.waiters.add(waiter);
-    });
+    return this.waitForMatch(
+      type,
+      (notification) =>
+        isNotificationType(notification, type) &&
+        (!predicate || predicate(notification))
+          ? notification
+          : undefined,
+      timeoutMs,
+    );
   }
 
   waitForOperationFinished(
@@ -918,13 +885,26 @@ export class AxonRpcClient {
     ) => boolean,
     timeoutMs = 15_000,
   ): Promise<Extract<RpcCoreEventNotification, { kind: K }>> {
+    return this.waitForMatch(
+      `event ${kind}`,
+      (notification) =>
+        isCoreEventKind(notification, kind) &&
+        (!predicate || predicate(notification))
+          ? notification
+          : undefined,
+      timeoutMs,
+    );
+  }
+
+  private waitForMatch<R>(
+    label: string,
+    match: (notification: RpcNotification) => R | undefined,
+    timeoutMs = 15_000,
+  ): Promise<R> {
     if (this.exitInfo !== undefined) {
       return Promise.reject(
         new AxonRpcTransportError(
-          this.describeExit(
-            `axon rpc exited before event ${kind}`,
-            this.exitInfo,
-          ),
+          this.describeExit(`axon rpc exited before ${label}`, this.exitInfo),
         ),
       );
     }
@@ -934,22 +914,22 @@ export class AxonRpcClient {
         this.waiters.delete(waiter);
         reject(
           new AxonRpcTransportError(
-            `Timed out waiting for event ${kind}${this.stderrSuffix()}`,
+            `Timed out waiting for ${label}${this.stderrSuffix()}`,
           ),
         );
       }, timeoutMs);
       timer.unref();
 
       const waiter: NotificationWaiter = {
-        match: (notification) =>
-          isCoreEventKind(notification, kind) &&
-          (predicate ? predicate(notification) : true),
+        match: (notification) => match(notification) !== undefined,
         resolve: (notification) => {
+          const matched = match(notification);
+          if (matched === undefined) {
+            return;
+          }
           clearTimeout(timer);
           this.waiters.delete(waiter);
-          if (isCoreEventKind(notification, kind)) {
-            resolve(notification);
-          }
+          resolve(matched);
         },
         reject: (error) => {
           clearTimeout(timer);
@@ -972,14 +952,6 @@ export class AxonRpcClient {
     params: RpcHelloParams = {},
     opts?: { signal?: AbortSignal | undefined; timeoutMs?: number | undefined },
   ): Promise<RpcHelloResult> {
-    const version = params.version ?? 1;
-    const wireParams = toJsonRecord({
-      version,
-      ...(params.config !== undefined && {
-        config: cleanStartupConfig(params.config),
-      }),
-    });
-
     const timeoutMs = opts?.timeoutMs;
     const signal = opts?.signal;
     if (signal?.aborted) {
@@ -987,7 +959,14 @@ export class AxonRpcClient {
       throw new AxonRpcTransportError("hello aborted before send");
     }
 
-    const requestPromise = this.request("hello", wireParams, helloResultSchema);
+    const requestPromise = this.request(
+      "hello",
+      {
+        version: params.version ?? 1,
+        config: params.config ? cleanStartupConfig(params.config) : undefined,
+      },
+      helloResultSchema,
+    );
 
     const abortGuards: Array<Promise<never>> = [];
     let cleanupAbort = noop;
@@ -1043,56 +1022,19 @@ export class AxonRpcClient {
   }
 
   prompt(params: RpcPromptParams): Promise<RpcPromptResult> {
-    return this.request(
-      "prompt",
-      toJsonRecord({
-        ...(params.text !== undefined && { text: params.text }),
-        ...(params.images !== undefined && { images: params.images }),
-        ...(params.key !== undefined && { key: params.key }),
-        ...(params.metadata !== undefined && { metadata: params.metadata }),
-      }),
-      promptResultSchema,
-    );
+    return this.request("prompt", params, promptResultSchema);
   }
 
   steer(params: RpcSteerParams): Promise<RpcQueueResult> {
-    return this.request(
-      "steer",
-      toJsonRecord({
-        operation_id: params.operation_id,
-        text: params.text,
-        ...(params.key !== undefined && { key: params.key }),
-        ...(params.metadata !== undefined && { metadata: params.metadata }),
-      }),
-      queueResultSchema,
-    );
+    return this.request("steer", params, queueResultSchema);
   }
 
   followUp(params: RpcFollowUpParams): Promise<RpcQueueResult> {
-    return this.request(
-      "follow_up",
-      toJsonRecord({
-        operation_id: params.operation_id,
-        text: params.text,
-        ...(params.key !== undefined && { key: params.key }),
-        ...(params.metadata !== undefined && { metadata: params.metadata }),
-      }),
-      queueResultSchema,
-    );
+    return this.request("follow_up", params, queueResultSchema);
   }
 
   appendEntry(params: RpcAppendEntryParams): Promise<RpcAppendEntryResult> {
-    return this.request(
-      "append_entry",
-      toJsonRecord({
-        kind: params.kind,
-        ...(params.data !== undefined && { data: params.data }),
-        ...(params.text !== undefined && { text: params.text }),
-        ...(params.images !== undefined && { images: params.images }),
-        ...(params.key !== undefined && { key: params.key }),
-      }),
-      appendEntryResultSchema,
-    );
+    return this.request("append_entry", params, appendEntryResultSchema);
   }
 
   continue(): Promise<RpcOperationResult> {
@@ -1138,13 +1080,7 @@ export class AxonRpcClient {
   }
 
   compact(instructions?: string): Promise<RpcOperationResult> {
-    return this.request(
-      "compact",
-      toJsonRecord({
-        ...(instructions !== undefined && { instructions }),
-      }),
-      operationResultSchema,
-    );
+    return this.request("compact", { instructions }, operationResultSchema);
   }
 
   answer(params: {
@@ -1152,15 +1088,7 @@ export class AxonRpcClient {
     selected?: Array<number> | undefined;
     text?: string | undefined;
   }): Promise<Record<string, never>> {
-    return this.request(
-      "answer",
-      toJsonRecord({
-        question_id: params.question_id,
-        ...(params.selected !== undefined && { selected: params.selected }),
-        ...(params.text !== undefined && { text: params.text }),
-      }),
-      emptyResultSchema,
-    );
+    return this.request("answer", params, emptyResultSchema);
   }
 
   dismiss(questionId: string): Promise<Record<string, never>> {
@@ -1180,12 +1108,12 @@ export class AxonRpcClient {
   ): Promise<Record<string, never>> {
     return this.request(
       "set_sections",
-      toJsonRecord({
+      {
         sections: sections.map((section) => ({
           name: section.name,
           text: section.text,
         })),
-      }),
+      },
       emptyResultSchema,
     );
   }
@@ -1193,7 +1121,7 @@ export class AxonRpcClient {
   setTools(params: RpcSetToolsParams): Promise<Record<string, never>> {
     return this.request(
       "set_tools",
-      toJsonRecord({
+      {
         builtins: [...params.builtins],
         tools: params.tools.map((tool) => ({
           name: tool.name,
@@ -1201,7 +1129,7 @@ export class AxonRpcClient {
           parameters: tool.parameters,
           read_only: tool.read_only,
         })),
-      }),
+      },
       emptyResultSchema,
     );
   }
@@ -1214,13 +1142,9 @@ export class AxonRpcClient {
     const { trusted, rejected } = filterTrustedMcpServers(servers, allowlist);
     await this.request(
       "set_mcp_servers",
-      toJsonRecord({
-        servers: trusted.map((server) => ({
-          name: server.name,
-          url: server.url,
-          ...(server.token !== undefined && { token: server.token }),
-        })),
-      }),
+      {
+        servers: trusted.map((server) => omitUndefined(server)),
+      },
       emptyResultSchema,
     );
     return { applied: trusted, rejected };
@@ -1229,31 +1153,13 @@ export class AxonRpcClient {
   clientToolResult(
     params: RpcClientToolResultParams,
   ): Promise<Record<string, never>> {
-    return this.request(
-      "client_tool_result",
-      toJsonRecord({
-        operation_id: params.operation_id,
-        id: params.id,
-        content: params.content,
-        ...(params.is_error !== undefined && { is_error: params.is_error }),
-      }),
-      emptyResultSchema,
-    );
+    return this.request("client_tool_result", params, emptyResultSchema);
   }
 
   historyPage(
     params: RpcHistoryPageParams = {},
   ): Promise<RpcHistoryPageResult> {
-    return this.request(
-      "history_page",
-      toJsonRecord({
-        ...(params.before !== undefined && { before: params.before }),
-        ...(params.before_id !== undefined && { before_id: params.before_id }),
-        ...(params.after_id !== undefined && { after_id: params.after_id }),
-        ...(params.max_bytes !== undefined && { max_bytes: params.max_bytes }),
-      }),
-      historyPageResultSchema,
-    );
+    return this.request("history_page", params, historyPageResultSchema);
   }
 
   async shutdown(): Promise<void> {
@@ -1346,7 +1252,7 @@ export class AxonRpcClient {
 
   private request<T>(
     method: string,
-    params: Record<string, JsonValue>,
+    params: Record<string, JsonValue | undefined>,
     schema: z.ZodType<T>,
   ): Promise<T> {
     if (this.exitInfo !== undefined) {
@@ -1372,7 +1278,11 @@ export class AxonRpcClient {
       );
     }
 
-    const frame: RpcOutgoingFrame = { id, method, params };
+    const frame: RpcOutgoingFrame = {
+      id,
+      method,
+      params: omitUndefined(params),
+    };
     this.options.onOutgoingFrame?.(frame);
 
     const line = `${JSON.stringify(frame)}\n`;
@@ -1685,8 +1595,9 @@ export class AxonRpcClient {
             return;
           }
           this.activeClientCalls.delete(call.id);
-          const message =
-            error instanceof Error ? error.message : String(error);
+          const message = Predicate.isError(error)
+            ? error.message
+            : String(error);
           return this.sendClientToolResultSafe({
             operation_id: call.operation_id,
             id: call.id,
@@ -1707,7 +1618,8 @@ export class AxonRpcClient {
       await this.clientToolResult(params);
     } catch (error: unknown) {
       if (
-        error instanceof AxonRpcProtocolError &&
+        Predicate.isObject(error) &&
+        Predicate.hasProperty(error, "code") &&
         error.code === "stale_tool_call"
       ) {
         return;

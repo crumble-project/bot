@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentRuntime } from "./runtime";
+import type { AgentRuntimeService } from "./runtime";
 import { standaloneBots } from "./bots-test-support";
 import { Store } from "../../test/support/store";
 import { until } from "../../test/support/until";
@@ -74,10 +74,7 @@ describe("scheduled admission recovery", () => {
       close: async () => undefined,
     };
 
-    const fakeRuntime = Object.assign(
-      Object.create(AgentRuntime.prototype),
-      runtimeFixture,
-    ) as AgentRuntime;
+    const fakeRuntime = runtimeFixture as unknown as AgentRuntimeService;
 
     const first = standaloneBots(store, fakeRuntime);
     await expect(

@@ -14,19 +14,12 @@ export type PdfLimits = { ms: number; memoryMib: number };
 
 export type PdfRuntime = {
   workerCommand: ReadonlyArray<string>;
-  spawnWorker?: (
-    command: Array<string>,
-    options: Bun.Spawn.SpawnOptions<"pipe", "pipe", "ignore">,
-  ) => Bun.Subprocess<"pipe", "pipe", "ignore">;
   sampleRss: (pid: number, signal?: AbortSignal) => Promise<number | null>;
   beforeInput?: (signal: AbortSignal) => Promise<void>;
   onResultFrame?: () => void;
 };
 
-const noop = () => {};
-
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024;
-const receiptSchema = z.object({ kind: z.literal("ack-received") });
 
 function validLimits(limits: PdfLimits): boolean {
   return (
@@ -37,29 +30,17 @@ function validLimits(limits: PdfLimits): boolean {
   );
 }
 
-function appendPdfFrame(
-  chunks: Array<Uint8Array>,
-  value: Uint8Array,
-): PdfResult | undefined {
-  const delimiter = value.indexOf(10);
+function parseFrame(buffer: Buffer): PdfResult {
+  const delimiter = buffer.indexOf(10);
 
-  if (delimiter === -1) {
-    chunks.push(value);
-
-    return;
-  }
-
-  if (delimiter !== value.length - 1) {
+  if (delimiter === -1 || delimiter !== buffer.length - 1) {
     return { kind: "failed", reason: "Invalid PDF extraction output" };
   }
 
-  chunks.push(value.subarray(0, delimiter));
-
   try {
     const json: unknown = JSON.parse(
-      new TextDecoder().decode(Buffer.concat(chunks)),
+      new TextDecoder().decode(buffer.subarray(0, delimiter)),
     );
-
     const parsed = resultSchema.safeParse(json);
 
     return parsed.success
@@ -80,118 +61,63 @@ export async function runPdfExtraction(
   }
 
   let reason: string | undefined;
-  let child: ReturnType<typeof Bun.spawn> | undefined;
-  let frame: z.infer<typeof resultSchema> | undefined;
-  let received = false;
-  let acknowledged = false;
-  let closed = false;
-  let measured = false;
+  let child: Bun.Subprocess<"pipe", "pipe", "ignore"> | undefined;
   const monitor = new AbortController();
-  let resolveFrame = noop;
-
-  const frameReady = new Promise<void>((resolve) => {
-    resolveFrame = resolve;
-  });
-
-  let resolveClosed = noop;
-
-  const ipcClosed = new Promise<void>((resolve) => {
-    resolveClosed = resolve;
-  });
-
-  let resolveSample = noop;
-
-  const firstSample = new Promise<void>((resolve) => {
-    resolveSample = resolve;
-  });
+  const { promise: firstSample, resolve: resolveSample } =
+    Promise.withResolvers<void>();
 
   const fail = (message: string) => {
     reason ??= message;
     monitor.abort();
-    resolveFrame();
     resolveSample();
-
-    try {
-      child?.disconnect();
-    } catch {}
-
     child?.kill();
   };
 
   const timer = setTimeout(() => fail("PDF extraction timed out"), limits.ms);
 
   try {
-    const running = (runtime.spawnWorker ?? Bun.spawn)(
-      [...runtime.workerCommand],
-      {
-        stdin: "pipe",
-        stdout: "pipe",
-        stderr: "ignore",
-        ipc(message) {
-          if (
-            acknowledged &&
-            receiptSchema.safeParse(message).success &&
-            !received
-          ) {
-            received = true;
-          } else {
-            fail("Invalid PDF extraction output");
-          }
-        },
-        onDisconnect() {
-          closed = true;
-          resolveClosed();
-
-          if (!received) {
-            if (frame) {
-              fail("PDF extraction failed");
-            } else {
-              monitor.abort();
-              resolveFrame();
-              resolveSample();
-              child?.kill();
-            }
-          }
-        },
-      },
-    );
+    const running = Bun.spawn([...runtime.workerCommand], {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "ignore",
+    });
 
     child = running;
 
     const watch = (async () => {
-      while (!frame && !reason && !closed && running.exitCode === null) {
+      while (!reason && running.exitCode === null) {
         const rss = await runtime.sampleRss(running.pid, monitor.signal);
         resolveSample();
 
-        if (reason || closed || running.exitCode !== null) {
+        if (reason) {
           break;
         }
 
         if (rss === null) {
-          fail("PDF memory measurement unavailable");
+          if (running.exitCode === null) {
+            fail("PDF memory measurement unavailable");
+          }
           break;
         }
-
-        measured = true;
 
         if (rss > limits.memoryMib * 1024 * 1024) {
           fail("PDF memory limit exceeded");
           break;
         }
 
-        if (!frame) {
+        if (running.exitCode === null) {
           await Bun.sleep(25);
         }
       }
     })().catch(() => {
       resolveSample();
 
-      if (!closed) {
+      if (running.exitCode === null) {
         fail("PDF memory measurement unavailable");
       }
     });
 
-    const read = (async () => {
+    const read = (async (): Promise<PdfResult | undefined> => {
       const reader = running.stdout.getReader();
       const chunks: Array<Uint8Array> = [];
       let size = 0;
@@ -206,90 +132,52 @@ export async function runPdfExtraction(
 
         if (size > MAX_STDOUT_BYTES) {
           fail("PDF output limit exceeded");
-          break;
+          return;
         }
-
-        if (frame) {
-          fail("Invalid PDF extraction output");
-          break;
-        }
-
-        const parsed = appendPdfFrame(chunks, value);
-
-        if (!parsed) {
-          continue;
-        }
-
-        if (parsed.kind === "failed") {
-          fail(parsed.reason);
-          break;
-        }
-
-        frame = parsed;
-        runtime.onResultFrame?.();
-        resolveFrame();
+        chunks.push(value);
       }
 
-      if (!frame && !reason) {
-        fail(
-          size > 0 ? "Invalid PDF extraction output" : "PDF extraction failed",
-        );
-      }
-    })().catch(() => fail("PDF extraction failed"));
-
-    const writeInput = async () => {
-      if (reason || closed) {
+      if (size === 0) {
         return;
       }
 
-      if (runtime.beforeInput) {
-        await runtime.beforeInput(monitor.signal);
-      }
+      const parsed = parseFrame(Buffer.concat(chunks));
 
-      if (reason || closed) {
+      if (parsed.kind === "failed") {
+        fail(parsed.reason);
         return;
       }
 
-      await running.stdin.write(bytes);
-      await running.stdin.end();
-    };
+      runtime.onResultFrame?.();
+
+      return parsed;
+    })().catch(() => {
+      fail("PDF extraction failed");
+      return undefined;
+    });
 
     await firstSample;
-    await writeInput();
 
-    await frameReady;
-    await watch;
-
-    if (closed && !received) {
-      await read;
-      fail("PDF extraction failed");
+    if (!reason && runtime.beforeInput) {
+      await runtime.beforeInput(monitor.signal);
     }
 
-    const acknowledge = () => {
-      if (!reason && frame && measured) {
-        if (closed) {
-          fail("PDF extraction failed");
-        } else {
-          acknowledged = true;
-
-          try {
-            running.send({ kind: "ack" });
-          } catch {
-            fail("PDF extraction failed");
-          }
-        }
+    if (!reason) {
+      try {
+        await running.stdin.write(bytes);
+        await running.stdin.end();
+      } catch {
+        fail("PDF extraction failed");
       }
-    };
+    }
 
-    acknowledge();
-
-    const [code] = await Promise.all([running.exited, read, ipcClosed]);
+    const [code, frame] = await Promise.all([running.exited, read, watch]);
 
     if (reason) {
       return { kind: "failed", reason };
     }
 
-    if (!received || code !== 0 || !frame) {
+    if (code !== 0 || !frame) {
       return { kind: "failed", reason: "PDF extraction failed" };
     }
 
@@ -299,11 +187,6 @@ export async function runPdfExtraction(
   } finally {
     clearTimeout(timer);
     monitor.abort();
-
-    try {
-      child?.disconnect();
-    } catch {}
-
     child?.kill();
   }
 }

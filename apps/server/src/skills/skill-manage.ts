@@ -6,11 +6,7 @@ import type { Skill, SkillInput } from "../contract/skills";
 import type { Agent } from "../contract/agents";
 import { skillNameKey } from "./skill-repository";
 import { Effect } from "effect";
-import {
-  resolveSkill,
-  skillToolContext,
-  SkillToolError,
-} from "./skill-library";
+import { resolveSkill, SkillToolError } from "./skill-library";
 import type {
   AvailableSkill,
   SkillReads,
@@ -158,6 +154,7 @@ export type SkillManageCallbacks = {
   library: BotSkills["Service"];
   reads: SkillReads;
   agent: () => Agent;
+  context: () => SkillToolContext | Promise<SkillToolContext>;
 };
 
 type Applied = { action: Operation["action"]; name: string; path?: string };
@@ -453,9 +450,9 @@ export function skillManageTool(callbacks: SkillManageCallbacks) {
     }),
     callers: ["model"],
     replay: "unsafe",
-    execute: async (args, api, callContext) => {
+    execute: async (args) => {
       const agent = callbacks.agent();
-      const context = await skillToolContext(api, callContext);
+      const context = await callbacks.context();
       const { library, reads } = callbacks;
 
       return Effect.runPromise(

@@ -1,10 +1,14 @@
-import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout } from "bun:test";
 import { inertControl, inertLogins } from "../../test/support/job-wiring";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Effect } from "effect";
-import { createModels, type Message } from "@earendil-works/pi-ai";
+import {
+  createModels,
+  type Context,
+  type Message,
+} from "@earendil-works/pi-ai";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -15,24 +19,16 @@ import {
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { desktopPlugin, type DesktopLogins } from "./desktop-jobs";
 import type { JsonObject } from "@earendil-works/pi-durable";
-import type { JobAnswer } from "../jobs/jobs";
-import {
-  WORKSPACE_NOTES_FILE,
-  WORKSPACE_NOTES_SECTION,
-} from "../jobs/workspace-notes";
-import type { InputOrigin } from "../transcript/origins";
+import type { JobAnswer } from "../jobs/job-types";
+import { WORKSPACE_NOTES_FILE } from "../jobs/workspace-notes";
 import type { Agent } from "../contract/agents";
 import type { Login } from "../logins/login-repository";
 import type { LoginsAccess } from "../logins/logins";
-import { AgentRuntime } from "../bots/runtime";
+import { AxonAgentRuntime } from "../axon/axon-agent-runtime";
+import type { AgentRuntimeService } from "../bots/runtime";
 import { Store } from "../../test/support/store";
 import { latestMessagePreview } from "../transcript/transcript";
-import { frameInput } from "../bots/input-framing";
-import {
-  conversationEnv,
-  jobExtensions,
-  type JobKindContribution,
-} from "../plugins/plugins";
+import { jobExtensions } from "../plugins/plugins";
 import type { Workspaces } from "../workspaces/workspace";
 import { DesktopNotConfigured } from "../workspaces/workspace-errors";
 import {
@@ -40,8 +36,16 @@ import {
   type GuestCall,
 } from "../../test/fixtures/scripted-guest";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import {
+  axonTest as test,
+  canRunAxon,
+  contentText,
+} from "../../test/support/axon-runtime";
+import { resolveRealAxonBin } from "../../test/support/axon-bin";
 
 setDefaultTimeout(30_000);
+
+const axonBin = canRunAxon ? resolveRealAxonBin().axonBin : "";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 
@@ -124,41 +128,37 @@ class GuestWorkspaces implements Workspaces {
 }
 
 const textOf = (message: Message) =>
-  (Array.isArray(message.content)
-    ? message.content
-    : [{ type: "text" as const, text: message.content }]
-  )
-    .flatMap((block) => (block.type === "text" ? [block.text] : []))
-    .join("");
+  contentText(message.content).replace(/^\[message [^\]]*\]\n/, "");
+
+const toolsOf = (context: Context) =>
+  context.messages.flatMap((message) =>
+    message.role === "system"
+      ? (message.toolsAdded ?? []).map((tool) => tool.name)
+      : [],
+  );
+
+const systemOf = (context: Context) =>
+  context.messages
+    .filter((message) => message.role === "system")
+    .map((message) => contentText(message.content))
+    .join("\n");
 
 type Role = "bot" | "job";
 
 function script(
   offered: Map<Role, string[]>,
   models: Map<Role, string>,
-  sections: Map<Role, Record<string, string | null>>,
+  systems: Map<Role, string>,
   start: JsonObject,
 ): FauxResponseFactory {
   return async (context, _options, _state, model) => {
-    const tools = context.messages.flatMap((message) =>
-      message.role === "system"
-        ? (message.toolsAdded ?? []).map((tool) => tool.name)
-        : [],
-    );
+    const tools = toolsOf(context);
 
     const role: Role = tools.includes("computer_use") ? "job" : "bot";
 
     offered.set(role, tools);
     models.set(role, model.id);
-    sections.set(
-      role,
-      Object.assign(
-        {},
-        ...context.messages.flatMap((message) =>
-          message.role === "system" ? [message.sections ?? {}] : [],
-        ),
-      ),
-    );
+    systems.set(role, systemOf(context));
 
     const last = context.messages.findLast(
       (message) => message.role !== "system",
@@ -171,13 +171,15 @@ function script(
 
     if (role === "job") {
       if (last.role === "user")
-        return call("computer_use", { action: "capture" });
-
-      if (last.role === "toolResult" && textOf(last).includes("window 101"))
         return call("computer_use", {
-          action: "set_value",
-          element: 2,
-          value: "Ada",
+          tool: "get_window_state",
+          args: { window_id: 101 },
+        });
+
+      if (last.role === "toolResult" && textOf(last).includes("s1"))
+        return call("computer_use", {
+          tool: "set_value",
+          args: { element_token: "s1:2", value: "Ada" },
         });
 
       return fauxAssistantMessage([fauxText("Filled in Ada.")]);
@@ -200,10 +202,9 @@ function script(
 
 type OpenOptions = {
   start?: JsonObject;
-  origin?: InputOrigin;
   notes?: string;
   done?: string;
-  kinds?: (kinds: JobKindContribution[]) => void;
+  onAnswer?: (runtime: AxonAgentRuntime) => void;
 };
 
 async function open(
@@ -231,7 +232,7 @@ async function open(
 
   const offered = new Map<Role, string[]>();
   const used = new Map<Role, string>();
-  const sections = new Map<Role, Record<string, string | null>>();
+  const systems = new Map<Role, string>();
 
   const faux = fauxProvider({
     provider: "faux",
@@ -240,7 +241,7 @@ async function open(
 
   faux.setResponses(
     Array.from({ length: 40 }, () =>
-      script(offered, used, sections, options.start ?? {}),
+      script(offered, used, systems, options.start ?? {}),
     ),
   );
   const models = createModels();
@@ -255,36 +256,22 @@ async function open(
     desktopPlugin(workspaces, inertControl, logins ?? inertLogins).jobKinds ??
     [];
 
-  options.kinds?.(kinds);
-
-  const runtime = new AgentRuntime(
+  const runtime = new AxonAgentRuntime(
     dir,
     runtimeCallbacks({
       models,
       extensions: (current) => jobExtensions(kinds, current).chat,
       jobExtensions: (current) => jobExtensions(kinds, current).job,
-      env: (current, target, context) =>
-        conversationEnv(kinds, current, target, context),
     }),
+    { axonBin, cwd: dir, workspaces },
   );
 
+  options.onAnswer?.(runtime);
   cleanups.push(() => runtime.close());
 
   const chat = await runtime.openChat(agent);
 
-  await runtime.submit(
-    agent,
-    chat,
-    "Fill in the form",
-    "req-1",
-    options.origin && {
-      origin: options.origin,
-      input: {
-        modelContent: frameInput("Fill in the form", options.origin, "req-1"),
-        data: { text: "Fill in the form" },
-      },
-    },
-  );
+  await runtime.submit(agent, chat, "Fill in the form", "req-1");
 
   await until(async () =>
     (await runtime.snapshot(agent, chat)).messages.some(
@@ -298,7 +285,7 @@ async function open(
     chat,
     offered,
     used,
-    sections,
+    systems,
     calls: workspaces.calls,
   };
 }
@@ -314,30 +301,38 @@ test("a desktop job operates the bot desktop and reports to the bot's chat", asy
   const { runtime, agent, chat, offered, calls } = await open();
   const messages = (await runtime.snapshot(agent, chat)).messages;
 
-  expect(offered.get("job")).toEqual(["computer_use", "skill", "library"]);
-  expect(offered.get("bot")).toEqual([
-    "read_file",
-    "write_file",
-    "edit_file",
-    "skill_manage",
-    "library",
-    "desktop",
-    "request_login",
-  ]);
+  expect(offered.get("job")).toContain("computer_use");
+  expect(offered.get("bot")).toEqual(
+    expect.arrayContaining(["desktop", "request_login"]),
+  );
 
   const report = messages.find((message) => message.origin?.kind === "desktop");
 
   expect(report?.content).toBe("Filled in Ada.");
   expect(report?.origin?.name).toBe("form");
 
-  const card = messages.find((message) => message.toolName === "desktop")!;
-
-  expect(latestMessagePreview([card])).toBe("Desktop job form");
-
   expect(calls.find((each) => each.tool === "set_value")?.args).toMatchObject({
     element_token: "s1:2",
     value: "Ada",
   });
+});
+
+test("a desktop job is offered the skill and library tools, and the bot's chat the library tool", async () => {
+  const { offered } = await open();
+
+  expect(offered.get("job")).toEqual(
+    expect.arrayContaining(["computer_use", "skill", "library"]),
+  );
+  expect(offered.get("bot")).toContain("library");
+});
+
+test("a started desktop job shows as a card in the chat's preview", async () => {
+  const { runtime, agent, chat } = await open();
+  const card = (await runtime.snapshot(agent, chat)).messages.find(
+    (message) => message.toolName === "desktop",
+  )!;
+
+  expect(latestMessagePreview([card])).toBe("Desktop job form");
 });
 
 test("desktop jobs run on the bot's desktop model", async () => {
@@ -355,30 +350,19 @@ test("without a desktop model, desktop jobs use the bot's model", async () => {
 
 test("the desktop job list reports each job's token usage", async () => {
   const { runtime, agent } = await open({ provider: "faux", model: "desk" });
-  const [job] = await runtime.jobs(agent, "desktop");
+  const service: AgentRuntimeService = runtime;
+  const [job] = await service.jobs(agent, "desktop");
 
   expect(Object.keys(job?.usage?.models ?? {})).toEqual(["faux/desk"]);
   expect(job?.usage?.models["faux/desk"]?.totalTokens).toBeGreaterThan(0);
-});
-
-test("rebuilding a bot's extensions keeps the same computer_use tool", () => {
-  const agent = { id: "00000000-0000-4000-8000-000000000501" } as Agent;
-
-  const [kind] =
-    desktopPlugin(new GuestWorkspaces("/tmp"), inertControl, inertLogins)
-      .jobKinds ?? [];
-
-  const toolOf = () => kind?.extensions(agent).job[0]?.tools?.[0];
-
-  expect(toolOf()).toBe(toolOf());
 });
 
 test("the bot's answer to a desktop job's report is announced once, for notifications", async () => {
   const heard: JobAnswer[] = [];
 
   const { runtime, agent, chat } = await open(undefined, undefined, {
-    kinds: (kinds) =>
-      cleanups.push(kinds[0]!.onAnswer((answer) => heard.push(answer))),
+    onAnswer: (runtime) =>
+      cleanups.push(runtime.onJobAnswer((answer) => heard.push(answer))),
   });
 
   await until(async () => heard.length > 0);
@@ -400,7 +384,7 @@ test("the bot's answer to a desktop job's report is announced once, for notifica
   ]);
 });
 
-test("a desktop job's prompt lists the bot's logins; the bot's chat gets request_login and its own list", async () => {
+test("a desktop job's prompt lists the bot's logins; the bot's chat gets request_login", async () => {
   const login: Login = {
     name: "github",
     hosts: ["github.com", "*.github.com"],
@@ -437,24 +421,57 @@ test("a desktop job's prompt lists the bot's logins; the bot's chat gets request
     recordUse: () => undefined,
   };
 
-  const { sections, offered } = await open(undefined, {
+  const { systems, offered } = await open(undefined, {
     access: logins,
     fills: () => ({ list: async () => [], add: async () => undefined }),
   });
 
-  expect(sections.get("job")?.["desktop_logins"]).toBe(
+  expect(systems.get("job")).toContain(
     [
       "<desktop_logins>",
       "Logins the owner gave this bot, with the hosts each works for:",
       "- github: github.com, *.github.com",
-      "To sign in, read the sign-in page, then call computer_use with action='fill_login', login, field (username, password, or one_time_code), and the field's ref. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
+      "To sign in, read the sign-in page, then call computer_use with tool='fill_login' and args { login, field (username, password, or one_time_code), ref }. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
       "</desktop_logins>",
     ].join("\n"),
   );
-  expect(sections.get("bot")?.["desktop_logins"] ?? null).toBeNull();
+  expect(systems.get("bot")).not.toContain("<desktop_logins>");
   expect(offered.get("bot")).toContain("request_login");
   expect(offered.get("job")).not.toContain("request_login");
-  expect(sections.get("bot")?.["logins"]).toContain(
+});
+
+test("the bot's chat prompt lists the logins its desktop jobs have and the ones it asked for", async () => {
+  const login: Login = {
+    name: "github",
+    hosts: ["github.com", "*.github.com"],
+    fields: {
+      username: { configured: true, passwordManager: null, reference: null },
+      password: { configured: true, passwordManager: null, reference: null },
+    },
+    createdAt: "t",
+    updatedAt: "t",
+    lastUsedAt: null,
+    lastError: null,
+  };
+
+  const { systems } = await open(undefined, {
+    access: {
+      ...inertLogins.access,
+      list: () => [login],
+      requests: () => [
+        {
+          name: "linear",
+          hosts: ["linear.app"],
+          reason: "Triage",
+          oneTimeCode: false,
+          requestedAt: "t",
+        },
+      ],
+    },
+    fills: inertLogins.fills,
+  });
+
+  expect(systems.get("bot")).toContain(
     [
       "Logins your desktop jobs have:",
       "- github: github.com, *.github.com",
@@ -465,17 +482,17 @@ test("a desktop job's prompt lists the bot's logins; the bot's chat gets request
 });
 
 test("without logins, a desktop job's prompt has no logins section", async () => {
-  const { sections } = await open();
+  const { systems } = await open();
 
-  expect(sections.get("job")?.["desktop_logins"]).toBeUndefined();
+  expect(systems.get("job")).not.toContain("<desktop_logins>");
 });
 
 test("a desktop job's prompt has the workspace notes to read; the bot's chat has none", async () => {
-  const { sections } = await open(undefined, undefined, {
+  const { systems } = await open(undefined, undefined, {
     notes: "The shop's dev server runs on http://localhost:3000.\n",
   });
 
-  expect(sections.get("job")?.[WORKSPACE_NOTES_SECTION]).toBe(
+  expect(systems.get("job")).toContain(
     [
       "<workspace_notes>",
       "Facts earlier jobs of this bot learned about this workspace:",
@@ -483,28 +500,11 @@ test("a desktop job's prompt has the workspace notes to read; the bot's chat has
       "</workspace_notes>",
     ].join("\n"),
   );
-  expect(sections.get("bot")?.[WORKSPACE_NOTES_SECTION] ?? null).toBeNull();
+  expect(systems.get("bot")).not.toContain("<workspace_notes>");
 });
 
 test("without workspace notes, a desktop job's prompt has no notes section", async () => {
-  const { sections } = await open();
+  const { systems } = await open();
 
-  expect(sections.get("job")?.[WORKSPACE_NOTES_SECTION]).toBeUndefined();
-});
-
-test("a start citing a message that isn't the owner's is rejected and starts no job", async () => {
-  const { runtime, agent, chat } = await open(undefined, undefined, {
-    origin: { kind: "owner" },
-    start: { owner_messages: ["req-1", "made-up"] },
-    done: "The job did not start.",
-  });
-
-  const result = (await runtime.snapshot(agent, chat)).messages.find(
-    (message) => message.toolName === "desktop",
-  );
-
-  expect(result?.content).toBe(
-    "Not owner messages of this chat: made-up. Cite the request IDs shown as [message ID].",
-  );
-  expect(await runtime.jobs(agent, "desktop")).toEqual([]);
+  expect(systems.get("job")).not.toContain("<workspace_notes>");
 });

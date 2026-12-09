@@ -12,7 +12,7 @@ import { AgentRepository } from "../bot-store/agent-repository";
 import { Bots } from "../bots/bots";
 import { ConversationRepository } from "../bot-store/conversation-repository";
 import { ExecutionRepository } from "../bot-store/execution-repository";
-import { BotRuntime, type AgentRuntime } from "../bots/runtime";
+import { BotRuntime, type AgentRuntimeService } from "../bots/runtime";
 import { SettingsRepository } from "../shared/settings-repository";
 import { SecretRepository } from "../secrets/secret-repository";
 import { secretsLayer } from "../secrets/secrets";
@@ -144,7 +144,7 @@ async function fixture(
 
         return [responseText];
       },
-    } as AgentRuntime),
+    } as AgentRuntimeService),
     Layer.effect(
       Bots,
       Effect.gen(function* () {
@@ -197,7 +197,6 @@ async function fixture(
           snapshot: unexpected,
           chat: unexpected,
           recordBotMessage: unexpected,
-          recordCallEvent: unexpected,
           chatSnapshot: unexpected,
           history: unexpected,
           jobs: unexpected,
@@ -356,12 +355,6 @@ async function fixture(
     },
   };
 }
-
-test("an adapter cannot take the voice gateway's via", async () => {
-  await expect(fixture(undefined, undefined, false, "voice")).rejects.toThrow(
-    "Message gateway adapter ID voice is reserved for the voice gateway",
-  );
-});
 
 test("a connection resolving after its timeout is closed and cannot submit messages", async () => {
   const f = await fixture();

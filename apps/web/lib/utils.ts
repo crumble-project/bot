@@ -20,3 +20,18 @@ export function plainMarkdown(markdown: string) {
     .replaceAll(/\s+/g, " ")
     .trim();
 }
+
+export function triggerDownload(blob: Blob, name: string, revokeDelayMs = 0) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = name;
+  link.click();
+
+  if (revokeDelayMs > 0) {
+    setTimeout(() => URL.revokeObjectURL(url), revokeDelayMs);
+  } else {
+    URL.revokeObjectURL(url);
+  }
+}

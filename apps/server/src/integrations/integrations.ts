@@ -25,7 +25,7 @@ import type { MCPServer } from "./mcp-server-repository";
 import { Context, Duration, Effect, Layer } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { Secrets, secretText } from "../secrets/secrets";
-import type { ServerSecrets } from "../secrets/server-secrets";
+import type { SecretRepository } from "../secrets/secret-repository";
 import { mcpToolPrefix } from "../contract/tools";
 import { runnerOf } from "../shared/runner";
 import { McpServerRepository } from "./mcp-server-repository";
@@ -37,7 +37,6 @@ import {
   secretStorage,
 } from "./mcp-oauth";
 import type { ClientDocument } from "./mcp-oauth";
-import type { CodemodeNamespace } from "@earendil-works/pi-durable/codemode";
 
 export type MCPClient = {
   connect(transport: McpTransport): Promise<InitializeResult | void>;
@@ -170,7 +169,6 @@ export class McpIntegrations extends Context.Service<
     readonly oauthClient: ClientDocument | undefined;
     readonly failure: (serverId: string) => string | null;
     readonly extensionsForAgent: (agent: Agent) => Promise<Array<Extension>>;
-    readonly codemodeNamespaces: (agent: Agent) => Array<CodemodeNamespace>;
     readonly disconnect: (serverId: string) => Effect.Effect<void>;
   }
 >()("crumble/integrations/McpIntegrations") {
@@ -185,7 +183,7 @@ export class McpIntegrations extends Context.Service<
         const storage = secretStorage(
           runnerOf(
             yield* Effect.context<
-              ServerSecrets | Secrets | McpServerRepository
+              SecretRepository | Secrets | McpServerRepository
             >(),
           ),
         );
@@ -469,20 +467,6 @@ export class McpIntegrations extends Context.Service<
           oauthClient: options.oauthClient,
           failure,
           extensionsForAgent: (agent) => Effect.runPromise(extensions(agent)),
-          codemodeNamespaces: (agent) =>
-            agent.mcpServers.flatMap((serverId) => {
-              const server = Effect.runSync(servers.usable(agent.id, serverId));
-
-              return server
-                ? [
-                    {
-                      name: server.name,
-                      description: `Tools of the ${server.name} MCP server`,
-                      prefix: mcpToolPrefix(server.id),
-                    },
-                  ]
-                : [];
-            }),
           disconnect,
         });
       }),

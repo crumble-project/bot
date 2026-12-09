@@ -6,6 +6,14 @@ COPY apps/server/package.json apps/server/package.json
 COPY apps/web/package.json apps/web/package.json
 RUN bun install --frozen-lockfile --production
 
+FROM --platform=$BUILDPLATFORM golang:1.27 AS axon-build
+ARG TARGETOS
+ARG TARGETARCH
+WORKDIR /src
+COPY --from=axon . .
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -ldflags="-s -w" -o /out/axon ./cmd/axon
+
 FROM oven/bun:1.4
 WORKDIR /app
 
@@ -15,8 +23,10 @@ ENV NODE_ENV=production \
     CRUMBLE_DATA_DIR=/var/lib/crumble/data \
     CRUMBLE_SKILLS_DIR=/app/apps/server/skills \
     CRUMBLE_CLAUDE_COMMAND=/var/lib/crumble/claude-code/node_modules/.bin/claude \
+    CRUMBLE_AXON_BIN=/usr/local/bin/axon \
     MSB_HOME=/var/lib/crumble/microsandbox
 
+COPY --from=axon-build /out/axon /usr/local/bin/axon
 COPY --from=deps /app/node_modules node_modules
 COPY --from=deps /app/apps/server/node_modules apps/server/node_modules
 COPY --from=deps /app/apps/web/node_modules apps/web/node_modules

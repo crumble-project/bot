@@ -1,5 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, desc, eq, lt, or, sql } from "drizzle-orm";
 import { Context, Effect, Layer, Predicate, Semaphore } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotNotices } from "../bot-ports/bot-notices";
@@ -67,26 +67,8 @@ export type RescuePrincipal =
       connectionId: string | null;
     };
 
-type ActiveConnection = {
-  id: string;
-  hashHex: string;
-  hashBytes: Buffer;
-  issuedAt: string;
-};
-
-type CachedTaskToken = {
-  taskId: string;
-  gliaTaskId: string;
-  connectionId: string | null;
-  hashBytes: Buffer;
-};
-
-const ZERO_DIGEST = Buffer.alloc(32);
-
-const sha256Digest = (token: string) =>
-  createHash("sha256").update(token).digest();
-
-const sha256Hex = (token: string) => sha256Digest(token).toString("hex");
+const sha256Hex = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
 
 const mintToken = (accountId: string) =>
   `${accountId}.${randomBytes(32).toString("base64url")}`;
@@ -230,140 +212,106 @@ export class Rescue extends Context.Service<
         const lock = yield* Semaphore.make(1);
         const pendingExecutions = new Map<string, "bot_workspace">();
 
-        const storedConnections = yield* db
-          .select()
-          .from(rescueConnections)
-          .where(eq(rescueConnections.status, "active"))
-          .pipe(Effect.orDie);
-
-        const activeConnections = new Map<string, ActiveConnection>(
-          storedConnections.map((row) => [
-            row.id,
-            {
-              id: row.id,
-              hashHex: row.tokenHash,
-              hashBytes: Buffer.from(row.tokenHash, "hex"),
-              issuedAt: row.issuedAt,
-            },
-          ]),
-        );
-
         const isActiveConnection = (connectionId: string | null) =>
-          connectionId !== null && activeConnections.has(connectionId);
+          connectionId === null
+            ? Effect.succeed(false)
+            : db
+                .select({ id: rescueConnections.id })
+                .from(rescueConnections)
+                .where(
+                  and(
+                    eq(rescueConnections.id, connectionId),
+                    eq(rescueConnections.status, "active"),
+                  ),
+                )
+                .pipe(
+                  Effect.orDie,
+                  Effect.map((rows) => rows.length > 0),
+                );
 
-        const storedTaskTokens = yield* db
-          .select({
-            id: rescueTasks.id,
-            gliaTaskId: rescueTasks.gliaTaskId,
-            connectionId: rescueTasks.connectionId,
-            uploadTokenHash: rescueTasks.uploadTokenHash,
-            controlTokenHash: rescueTasks.controlTokenHash,
-          })
-          .from(rescueTasks)
-          .pipe(Effect.orDie);
+        const authenticate = (token: string): RescuePrincipal | null =>
+          Effect.runSync(
+            Effect.gen(function* () {
+              const tokenHash = sha256Hex(token);
 
-        const uploadTokens = new Map<string, CachedTaskToken>(
-          storedTaskTokens.map((row) => [
-            row.uploadTokenHash,
-            {
-              taskId: row.id,
-              gliaTaskId: row.gliaTaskId,
-              connectionId: row.connectionId,
-              hashBytes: Buffer.from(row.uploadTokenHash, "hex"),
-            },
-          ]),
-        );
+              const [connection] = yield* db
+                .select({
+                  id: rescueConnections.id,
+                  issuedAt: rescueConnections.issuedAt,
+                })
+                .from(rescueConnections)
+                .where(
+                  and(
+                    eq(rescueConnections.tokenHash, tokenHash),
+                    eq(rescueConnections.status, "active"),
+                  ),
+                )
+                .pipe(Effect.orDie);
 
-        const controlTokens = new Map<string, CachedTaskToken>(
-          storedTaskTokens.map((row) => [
-            row.controlTokenHash,
-            {
-              taskId: row.id,
-              gliaTaskId: row.gliaTaskId,
-              connectionId: row.connectionId,
-              hashBytes: Buffer.from(row.controlTokenHash, "hex"),
-            },
-          ]),
-        );
+              if (connection) {
+                return {
+                  kind: "connection" as const,
+                  connectionId: connection.id,
+                  issuedAt: connection.issuedAt,
+                };
+              }
 
-        const authenticate = (token: string): RescuePrincipal | null => {
-          const digest = sha256Digest(token);
-          const hex = digest.toString("hex");
+              const [task] = yield* db
+                .select({
+                  id: rescueTasks.id,
+                  gliaTaskId: rescueTasks.gliaTaskId,
+                  connectionId: rescueTasks.connectionId,
+                  uploadTokenHash: rescueTasks.uploadTokenHash,
+                })
+                .from(rescueTasks)
+                .innerJoin(
+                  rescueConnections,
+                  and(
+                    eq(rescueConnections.id, rescueTasks.connectionId),
+                    eq(rescueConnections.status, "active"),
+                  ),
+                )
+                .where(
+                  or(
+                    eq(rescueTasks.uploadTokenHash, tokenHash),
+                    eq(rescueTasks.controlTokenHash, tokenHash),
+                  ),
+                )
+                .pipe(Effect.orDie);
 
-          for (const connection of activeConnections.values()) {
-            if (timingSafeEqual(digest, connection.hashBytes)) {
+              if (!task) {
+                return null;
+              }
+
               return {
-                kind: "connection",
-                connectionId: connection.id,
-                issuedAt: connection.issuedAt,
+                kind:
+                  task.uploadTokenHash === tokenHash
+                    ? ("upload" as const)
+                    : ("control" as const),
+                taskId: task.id,
+                gliaTaskId: task.gliaTaskId,
+                connectionId: task.connectionId,
               };
-            }
-          }
-
-          const uploadCandidate = uploadTokens.get(hex);
-          const uploadTarget = uploadCandidate
-            ? uploadCandidate.hashBytes
-            : ZERO_DIGEST;
-          const uploadMatched =
-            timingSafeEqual(digest, uploadTarget) &&
-            uploadCandidate !== undefined;
-
-          if (
-            uploadMatched &&
-            isActiveConnection(uploadCandidate.connectionId)
-          ) {
-            return {
-              kind: "upload",
-              taskId: uploadCandidate.taskId,
-              gliaTaskId: uploadCandidate.gliaTaskId,
-              connectionId: uploadCandidate.connectionId,
-            };
-          }
-
-          const controlCandidate = controlTokens.get(hex);
-          const controlTarget = controlCandidate
-            ? controlCandidate.hashBytes
-            : ZERO_DIGEST;
-          const controlMatched =
-            timingSafeEqual(digest, controlTarget) &&
-            controlCandidate !== undefined;
-
-          if (
-            controlMatched &&
-            isActiveConnection(controlCandidate.connectionId)
-          ) {
-            return {
-              kind: "control",
-              taskId: controlCandidate.taskId,
-              gliaTaskId: controlCandidate.gliaTaskId,
-              connectionId: controlCandidate.connectionId,
-            };
-          }
-
-          return null;
-        };
+            }),
+          );
 
         const isPrincipalActive = (
           principal: RescuePrincipal,
           requiredScope: "connection" | { writeGliaTaskId: string },
-        ) => {
-          if (!isActiveConnection(principal.connectionId)) {
-            return false;
-          }
-
-          if (principal.kind === "connection") {
-            return true;
-          }
-
+        ): Effect.Effect<boolean> => {
           if (principal.kind === "control") {
-            return false;
+            return Effect.succeed(false);
           }
 
-          if (requiredScope === "connection") {
-            return false;
+          if (
+            principal.kind === "upload" &&
+            (requiredScope === "connection" ||
+              principal.gliaTaskId !== requiredScope.writeGliaTaskId)
+          ) {
+            return Effect.succeed(false);
           }
 
-          return principal.gliaTaskId === requiredScope.writeGliaTaskId;
+          return isActiveConnection(principal.connectionId);
         };
 
         const issueConnectionToken = Effect.fn("Rescue.issueConnectionToken")(
@@ -386,13 +334,6 @@ export class Rescue extends Context.Service<
                     revokedAt: null,
                   })
                   .pipe(Effect.orDie);
-
-                activeConnections.set(connectionId, {
-                  id: connectionId,
-                  hashHex: tokenHash,
-                  hashBytes: Buffer.from(tokenHash, "hex"),
-                  issuedAt: now,
-                });
 
                 return { token, connectionId, issuedAt: now };
               }),
@@ -446,7 +387,6 @@ export class Rescue extends Context.Service<
                   });
                 }
 
-                activeConnections.delete(connectionId);
                 controlHub.closeForConnection(connectionId);
               }),
             );
@@ -457,18 +397,15 @@ export class Rescue extends Context.Service<
           Effect.gen(function* () {
             const now = yield* nowIso;
 
-            yield* db
+            const revoked = yield* db
               .update(rescueConnections)
               .set({ status: "revoked", revokedAt: now })
               .where(eq(rescueConnections.status, "active"))
+              .returning({ id: rescueConnections.id })
               .pipe(Effect.orDie);
 
-            const previousIds = [...activeConnections.keys()];
-
-            activeConnections.clear();
-
-            for (const previousId of previousIds) {
-              controlHub.closeForConnection(previousId);
+            for (const { id } of revoked) {
+              controlHub.closeForConnection(id);
             }
           }),
         );
@@ -519,7 +456,7 @@ export class Rescue extends Context.Service<
             Effect.gen(function* () {
               if (
                 principal.kind !== "connection" ||
-                !isPrincipalActive(principal, "connection")
+                !(yield* isPrincipalActive(principal, "connection"))
               ) {
                 return null;
               }
@@ -574,20 +511,6 @@ export class Rescue extends Context.Service<
                 })
                 .pipe(Effect.orDie);
 
-              uploadTokens.set(uploadTokenHash, {
-                taskId: id,
-                gliaTaskId: input.gliaTaskId,
-                connectionId,
-                hashBytes: Buffer.from(uploadTokenHash, "hex"),
-              });
-
-              controlTokens.set(controlTokenHash, {
-                taskId: id,
-                gliaTaskId: input.gliaTaskId,
-                connectionId,
-                hashBytes: Buffer.from(controlTokenHash, "hex"),
-              });
-
               const created: RescueCreatedTask = {
                 id,
                 gliaTaskId: input.gliaTaskId,
@@ -608,7 +531,7 @@ export class Rescue extends Context.Service<
           principal: RescuePrincipal,
           gliaTaskId: string,
         ) {
-          if (!isPrincipalActive(principal, "connection")) {
+          if (!(yield* isPrincipalActive(principal, "connection"))) {
             return null;
           }
 
@@ -639,7 +562,11 @@ export class Rescue extends Context.Service<
           source: ReadableStream<Uint8Array>,
           expectedSha256?: string,
         ) {
-          if (!isPrincipalActive(principal, { writeGliaTaskId: gliaTaskId })) {
+          if (
+            !(yield* isPrincipalActive(principal, {
+              writeGliaTaskId: gliaTaskId,
+            }))
+          ) {
             return null;
           }
 
@@ -661,7 +588,9 @@ export class Rescue extends Context.Service<
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
               if (
-                !isPrincipalActive(principal, { writeGliaTaskId: gliaTaskId })
+                !(yield* isPrincipalActive(principal, {
+                  writeGliaTaskId: gliaTaskId,
+                }))
               ) {
                 return null;
               }
@@ -718,7 +647,7 @@ export class Rescue extends Context.Service<
             gliaTaskId: string,
             name: string,
           ) {
-            if (!isPrincipalActive(principal, "connection")) {
+            if (!(yield* isPrincipalActive(principal, "connection"))) {
               return null;
             }
 
@@ -767,7 +696,9 @@ export class Rescue extends Context.Service<
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
               if (
-                !isPrincipalActive(principal, { writeGliaTaskId: gliaTaskId })
+                !(yield* isPrincipalActive(principal, {
+                  writeGliaTaskId: gliaTaskId,
+                }))
               ) {
                 return null;
               }
@@ -842,7 +773,7 @@ export class Rescue extends Context.Service<
         ) {
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
-              if (!isPrincipalActive(principal, "connection")) {
+              if (!(yield* isPrincipalActive(principal, "connection"))) {
                 return null;
               }
 
@@ -974,23 +905,22 @@ export class Rescue extends Context.Service<
           }
         };
 
-        const delegateControl = Effect.fn("Rescue.delegateControl")(function* (
+        const transferControl = (
           taskId: string,
-          input: { botId: string; expectedEpoch: number },
-        ) {
-          if (!(yield* agents.get(input.botId))) {
-            return yield* new InvalidInput({
-              message: `Unknown bot ${input.botId}`,
-            });
-          }
-
-          return yield* lock.withPermits(1)(
+          target:
+            | { driver: "bot"; botId: string }
+            | { driver: "user"; botId: null },
+          expectedEpoch: number,
+        ) =>
+          lock.withPermits(1)(
             Effect.gen(function* () {
               const [existing] = yield* db
                 .select({
                   id: rescueTasks.id,
                   gliaTaskId: rescueTasks.gliaTaskId,
                   driver: rescueTasks.driver,
+                  botId: rescueTasks.botId,
+                  title: rescueTasks.title,
                   controlEpoch: rescueTasks.controlEpoch,
                 })
                 .from(rescueTasks)
@@ -1003,87 +933,60 @@ export class Rescue extends Context.Service<
                 });
               }
 
-              if (controlHub.isConnected(existing.gliaTaskId)) {
-                const live = yield* forwardTakeControl(
-                  existing.gliaTaskId,
-                  "bot",
-                  input.expectedEpoch,
-                );
-
-                const now = yield* nowIso;
-
-                const [synced] = yield* db
-                  .update(rescueTasks)
-                  .set({
-                    driver: "bot",
-                    botId: input.botId,
-                    controlEpoch: live.epoch,
-                    updatedAt: now,
-                  })
-                  .where(eq(rescueTasks.id, taskId))
-                  .returning({
-                    id: rescueTasks.id,
-                    botId: rescueTasks.botId,
-                    controlEpoch: rescueTasks.controlEpoch,
-                  })
-                  .pipe(Effect.orDie);
-
-                const syncedRow = required(
-                  synced,
-                  "Rescue task was not updated",
-                );
-
-                const delegated: RescueDelegated = {
-                  id: syncedRow.id,
-                  driver: "bot",
-                  botId: required(syncedRow.botId, "botId was not set"),
-                  controlEpoch: syncedRow.controlEpoch,
-                };
-
-                return delegated;
-              }
+              const live = controlHub.isConnected(existing.gliaTaskId)
+                ? yield* forwardTakeControl(
+                    existing.gliaTaskId,
+                    target.driver,
+                    expectedEpoch,
+                  )
+                : null;
 
               const now = yield* nowIso;
 
               const [updated] = yield* db
                 .update(rescueTasks)
                 .set({
-                  driver: "bot",
-                  botId: input.botId,
-                  controlEpoch: sql`${rescueTasks.controlEpoch} + 1`,
+                  driver: target.driver,
+                  botId: target.botId,
+                  controlEpoch: live
+                    ? live.epoch
+                    : sql`${rescueTasks.controlEpoch} + 1`,
                   updatedAt: now,
                 })
                 .where(
-                  and(
-                    eq(rescueTasks.id, taskId),
-                    eq(rescueTasks.controlEpoch, input.expectedEpoch),
-                  ),
+                  live
+                    ? eq(rescueTasks.id, taskId)
+                    : and(
+                        eq(rescueTasks.id, taskId),
+                        eq(rescueTasks.controlEpoch, expectedEpoch),
+                      ),
                 )
                 .returning({
                   id: rescueTasks.id,
-                  botId: rescueTasks.botId,
                   controlEpoch: rescueTasks.controlEpoch,
                 })
                 .pipe(Effect.orDie);
 
-              if (updated) {
-                const delegated: RescueDelegated = {
-                  id: updated.id,
-                  driver: "bot",
-                  botId: required(updated.botId, "botId was not set"),
-                  controlEpoch: updated.controlEpoch,
-                };
+              if (!updated) {
+                if (live) {
+                  return yield* Effect.die(
+                    new Error("Rescue task was not updated"),
+                  );
+                }
 
-                return delegated;
+                return yield* new RescueEpochConflict({
+                  driver: existing.driver,
+                  controlEpoch: existing.controlEpoch,
+                });
               }
 
-              return yield* new RescueEpochConflict({
-                driver: existing.driver,
-                controlEpoch: existing.controlEpoch,
-              });
+              if (target.driver === "user") {
+                handedBack(existing, updated.controlEpoch);
+              }
+
+              return updated;
             }),
           );
-        });
 
         const delegate = Effect.fn("Rescue.delegate")(function* (
           taskId: string,
@@ -1093,7 +996,24 @@ export class Rescue extends Context.Service<
             instruction?: string | undefined;
           },
         ) {
-          const delegated = yield* delegateControl(taskId, input);
+          if (!(yield* agents.get(input.botId))) {
+            return yield* new InvalidInput({
+              message: `Unknown bot ${input.botId}`,
+            });
+          }
+
+          const updated = yield* transferControl(
+            taskId,
+            { driver: "bot", botId: input.botId },
+            input.expectedEpoch,
+          );
+
+          const delegated: RescueDelegated = {
+            id: updated.id,
+            driver: "bot",
+            botId: input.botId,
+            controlEpoch: updated.controlEpoch,
+          };
 
           const [row] = yield* db
             .select({
@@ -1134,107 +1054,19 @@ export class Rescue extends Context.Service<
           taskId: string,
           input: { expectedEpoch: number },
         ) {
-          return yield* lock.withPermits(1)(
-            Effect.gen(function* () {
-              const [existing] = yield* db
-                .select({
-                  id: rescueTasks.id,
-                  gliaTaskId: rescueTasks.gliaTaskId,
-                  driver: rescueTasks.driver,
-                  botId: rescueTasks.botId,
-                  title: rescueTasks.title,
-                  controlEpoch: rescueTasks.controlEpoch,
-                })
-                .from(rescueTasks)
-                .where(eq(rescueTasks.id, taskId))
-                .pipe(Effect.orDie);
-
-              if (!existing) {
-                return yield* new NotFound({
-                  message: "Rescue task not found",
-                });
-              }
-
-              if (controlHub.isConnected(existing.gliaTaskId)) {
-                const live = yield* forwardTakeControl(
-                  existing.gliaTaskId,
-                  "user",
-                  input.expectedEpoch,
-                );
-
-                const now = yield* nowIso;
-
-                const [synced] = yield* db
-                  .update(rescueTasks)
-                  .set({
-                    driver: "user",
-                    botId: null,
-                    controlEpoch: live.epoch,
-                    updatedAt: now,
-                  })
-                  .where(eq(rescueTasks.id, taskId))
-                  .returning({
-                    id: rescueTasks.id,
-                    controlEpoch: rescueTasks.controlEpoch,
-                  })
-                  .pipe(Effect.orDie);
-
-                const syncedRow = required(
-                  synced,
-                  "Rescue task was not updated",
-                );
-
-                const taken: RescueControlTaken = {
-                  id: syncedRow.id,
-                  driver: "user",
-                  controlEpoch: syncedRow.controlEpoch,
-                };
-
-                handedBack(existing, taken.controlEpoch);
-
-                return taken;
-              }
-
-              const now = yield* nowIso;
-
-              const [updated] = yield* db
-                .update(rescueTasks)
-                .set({
-                  driver: "user",
-                  botId: null,
-                  controlEpoch: sql`${rescueTasks.controlEpoch} + 1`,
-                  updatedAt: now,
-                })
-                .where(
-                  and(
-                    eq(rescueTasks.id, taskId),
-                    eq(rescueTasks.controlEpoch, input.expectedEpoch),
-                  ),
-                )
-                .returning({
-                  id: rescueTasks.id,
-                  controlEpoch: rescueTasks.controlEpoch,
-                })
-                .pipe(Effect.orDie);
-
-              if (updated) {
-                const taken: RescueControlTaken = {
-                  id: updated.id,
-                  driver: "user",
-                  controlEpoch: updated.controlEpoch,
-                };
-
-                handedBack(existing, taken.controlEpoch);
-
-                return taken;
-              }
-
-              return yield* new RescueEpochConflict({
-                driver: existing.driver,
-                controlEpoch: existing.controlEpoch,
-              });
-            }),
+          const updated = yield* transferControl(
+            taskId,
+            { driver: "user", botId: null },
+            input.expectedEpoch,
           );
+
+          const taken: RescueControlTaken = {
+            id: updated.id,
+            driver: "user",
+            controlEpoch: updated.controlEpoch,
+          };
+
+          return taken;
         });
 
         const watchTunnel = Effect.fn("Rescue.watchTunnel")(function* (
@@ -1305,6 +1137,24 @@ export class Rescue extends Context.Service<
             : { kind: "refused" };
         });
 
+        const snapshotWatch = (gliaTaskId: string) =>
+          Effect.tryPromise({
+            try: async () => {
+              const handle = await controlHub.attachWatch(gliaTaskId, () => {});
+
+              try {
+                return {
+                  driver: handle.driver,
+                  epoch: handle.epoch,
+                  state: handle.state,
+                };
+              } finally {
+                handle.unsubscribe();
+              }
+            },
+            catch: () => null,
+          }).pipe(Effect.catch(() => Effect.succeed(null)));
+
         const getLiveTask = Effect.fn("Rescue.getLiveTask")(function* (
           taskId: string,
         ) {
@@ -1322,35 +1172,9 @@ export class Rescue extends Context.Service<
             return yield* new NotFound({ message: "Rescue task not found" });
           }
 
-          if (!controlHub.isConnected(task.gliaTaskId)) {
-            const offline: RescueLiveTask = {
-              connected: false,
-              driver: task.driver,
-              controlEpoch: task.controlEpoch,
-            };
-
-            return offline;
-          }
-
-          const snapshot = yield* Effect.tryPromise({
-            try: async () => {
-              const handle = await controlHub.attachWatch(
-                task.gliaTaskId,
-                () => {},
-              );
-
-              try {
-                return {
-                  driver: handle.driver,
-                  epoch: handle.epoch,
-                  state: handle.state,
-                };
-              } finally {
-                handle.unsubscribe();
-              }
-            },
-            catch: () => null,
-          }).pipe(Effect.catch(() => Effect.succeed(null)));
+          const snapshot = controlHub.isConnected(task.gliaTaskId)
+            ? yield* snapshotWatch(task.gliaTaskId)
+            : null;
 
           if (!snapshot) {
             const offline: RescueLiveTask = {
@@ -1403,23 +1227,9 @@ export class Rescue extends Context.Service<
                 }
 
                 if (controlHub.isConnected(existing.gliaTaskId)) {
-                  const state = yield* Effect.tryPromise({
-                    try: async () => {
-                      const handle = await controlHub.attachWatch(
-                        existing.gliaTaskId,
-                        () => {},
-                      );
+                  const snapshot = yield* snapshotWatch(existing.gliaTaskId);
 
-                      try {
-                        return handle.state;
-                      } finally {
-                        handle.unsubscribe();
-                      }
-                    },
-                    catch: () => undefined,
-                  }).pipe(Effect.catch(() => Effect.succeed(undefined)));
-
-                  if (isRunningState(state)) {
+                  if (isRunningState(snapshot?.state)) {
                     pendingExecutions.set(existing.id, "bot_workspace");
 
                     const deferred: RescueContinuedInWorkspace = {

@@ -5,7 +5,7 @@ import type { Agent } from "../contract/agents";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
 import { BotRuntime } from "../bots/runtime";
-import type { AgentRuntime } from "../bots/runtime";
+import type { AgentRuntimeService } from "../bots/runtime";
 import { HistorySearch } from "./history-search";
 import type {
   HistoryContext,
@@ -82,7 +82,7 @@ export function historyToolsExtension(
 }
 
 export function historySource(
-  runtime: AgentRuntime,
+  runtime: AgentRuntimeService,
   agents: AgentRepository["Service"],
 ): HistorySource {
   const agentOf = (agentId: string) => Effect.runSync(agents.get(agentId));

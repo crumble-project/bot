@@ -6,6 +6,7 @@ import { ConversationRepository } from "../bot-store/conversation-repository";
 import { Bots } from "../bots/bots";
 import { BotRuntime } from "../bots/runtime";
 import { BotMessaging } from "../bot-messaging/bot-messaging";
+import type { JobAnswer, JobAsked } from "../jobs/job-types";
 import { jobExtensions, pluginJobKinds, Plugins } from "../plugins/plugins";
 
 const whileOpen = (subscribe: () => ReadonlyArray<() => void>) =>
@@ -34,7 +35,6 @@ export const jobNeeds = Layer.effectDiscard(
     const agents = yield* AgentRepository;
     const conversations = yield* ConversationRepository;
     const runtime = yield* BotRuntime;
-    const jobKinds = pluginJobKinds(yield* Plugins);
 
     yield* needs.provide(
       Effect.fnUntraced(function* (agentId) {
@@ -48,59 +48,47 @@ export const jobNeeds = Layer.effectDiscard(
       }),
     );
 
-    yield* whileOpen(() =>
-      jobKinds.flatMap(
-        (kind) =>
-          kind.onChange?.(
-            (agentId) => void Effect.runPromise(needs.changed(agentId)),
-          ) ?? [],
-      ),
-    );
+    const changed = (agentId: string) =>
+      void Effect.runPromise(needs.changed(agentId));
+
+    yield* whileOpen(() => [runtime.onJobChange(changed)]);
   }),
 );
 
 export const jobAnswers = Layer.effectDiscard(
   Effect.gen(function* () {
     const bots = yield* Bots;
-    const jobKinds = pluginJobKinds(yield* Plugins);
+    const runtime = yield* BotRuntime;
 
-    yield* whileOpen(() =>
-      jobKinds.map((kind) =>
-        kind.onAnswer(
-          (answer) =>
-            void Effect.runPromise(
-              bots.announceJobAnswer(answer).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logError("Job answer announcement failed", cause),
-                ),
-                Effect.asVoid,
-              ),
-            ),
+    const announce = (answer: JobAnswer) =>
+      void Effect.runPromise(
+        bots.announceJobAnswer(answer).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError("Job answer announcement failed", cause),
+          ),
+          Effect.asVoid,
         ),
-      ),
-    );
+      );
+
+    yield* whileOpen(() => [runtime.onJobAnswer(announce)]);
   }),
 );
 
 export const jobQuestions = Layer.effectDiscard(
   Effect.gen(function* () {
     const messaging = yield* BotMessaging;
-    const jobKinds = pluginJobKinds(yield* Plugins);
+    const runtime = yield* BotRuntime;
 
-    yield* whileOpen(() =>
-      jobKinds.flatMap(
-        (kind) =>
-          kind.onQuestion?.((asked) =>
-            Effect.runPromise(
-              messaging.relayQuestion(asked).pipe(
-                Effect.catchCause((cause) =>
-                  Effect.logError("Job question relay failed", cause),
-                ),
-                Effect.asVoid,
-              ),
-            ),
-          ) ?? [],
-      ),
-    );
+    const relay = (asked: JobAsked) =>
+      Effect.runPromise(
+        messaging.relayQuestion(asked).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logError("Job question relay failed", cause),
+          ),
+          Effect.asVoid,
+        ),
+      );
+
+    yield* whileOpen(() => [runtime.onJobQuestion(relay)]);
   }),
 );

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import {
   IconDots,
@@ -192,6 +193,50 @@ export function NewButton({
   );
 }
 
+export function ConfirmAction({
+  title,
+  description,
+  action,
+  destructive = false,
+  disabled,
+  trigger,
+  onConfirm,
+}: {
+  title: string;
+  description: string;
+  action: string;
+  destructive?: boolean;
+  disabled?: boolean;
+  trigger?: ReactElement;
+  onConfirm: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialogTrigger
+        render={
+          trigger ?? (
+            <Button variant="outline" size="sm" disabled={disabled}>
+              {action}
+            </Button>
+          )
+        }
+      />
+      <ConfirmDeleteContent
+        title={title}
+        description={description}
+        action={action}
+        destructive={destructive}
+        onConfirm={() => {
+          setOpen(false);
+          onConfirm();
+        }}
+      />
+    </AlertDialog>
+  );
+}
+
 export function ConfirmDelete({
   title,
   description,
@@ -204,14 +249,14 @@ export function ConfirmDelete({
   trigger: ReactElement;
 }) {
   return (
-    <AlertDialog>
-      <AlertDialogTrigger render={trigger} />
-      <ConfirmDeleteContent
-        title={title}
-        description={description}
-        onConfirm={onConfirm}
-      />
-    </AlertDialog>
+    <ConfirmAction
+      title={title}
+      description={description}
+      action="Delete"
+      destructive
+      trigger={trigger}
+      onConfirm={onConfirm}
+    />
   );
 }
 
@@ -220,12 +265,16 @@ export function ConfirmDeleteContent({
   description,
   error,
   pending,
+  action = "Delete",
+  destructive = true,
   onConfirm,
 }: {
   title: string;
   description: string;
   error?: Error | null;
   pending?: boolean;
+  action?: string;
+  destructive?: boolean;
   onConfirm: () => void;
 }) {
   return (
@@ -238,11 +287,11 @@ export function ConfirmDeleteContent({
       <AlertDialogFooter>
         <AlertDialogCancel>Cancel</AlertDialogCancel>
         <AlertDialogAction
-          variant="destructive"
+          variant={destructive ? "destructive" : "default"}
           disabled={pending}
           onClick={onConfirm}
         >
-          Delete
+          {action}
         </AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>

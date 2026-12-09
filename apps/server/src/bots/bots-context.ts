@@ -1,6 +1,5 @@
 import { Effect, FiberMap } from "effect";
 import type { Scope } from "effect";
-import { parseRequestId } from "../shared/request-ids";
 import type { Execution } from "../shared/domain";
 import { keyedListeners, keyedLocks } from "../shared/keyed";
 import type { KeyedListeners } from "../shared/keyed";
@@ -14,17 +13,11 @@ import { BotDeletion } from "../bot-ports/bot-deletion";
 import { BotNeeds } from "../bot-ports/bot-needs";
 import { BotNotices } from "../bot-ports/bot-notices";
 import type { BotStatusChange } from "./bots-status";
-import { CallNotes } from "../bot-ports/call-notes";
 import { ConversationRepository } from "../bot-store/conversation-repository";
 import { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "./runtime";
 import { Library } from "../files/library";
 import { ChatAttention } from "../push/chat-attention";
-
-export const isCallTurn = (execution: Pick<Execution, "requestId">) =>
-  parseRequestId(execution.requestId).kind === "outside-call";
-
-export const isChatTurn = (execution: Execution) => !isCallTurn(execution);
 
 export type BotsContext = {
   readonly attention: ChatAttention["Service"];
@@ -39,7 +32,6 @@ export type BotsContext = {
   readonly library: Library["Service"];
   readonly needs: BotNeeds["Service"];
   readonly notices: BotNotices["Service"];
-  readonly callNotes: CallNotes["Service"];
   readonly deletion: BotDeletion["Service"];
   readonly scope: Scope.Scope;
   readonly listeners: KeyedListeners;
@@ -66,7 +58,6 @@ export const botsContext = Effect.gen(function* () {
     library: yield* Library,
     needs: yield* BotNeeds,
     notices: yield* BotNotices,
-    callNotes: yield* CallNotes,
     deletion: yield* BotDeletion,
     scope: yield* Effect.scope,
     listeners: keyedListeners(),

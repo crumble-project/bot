@@ -3,6 +3,7 @@ import { noticeRequest } from "../shared/request-ids";
 import type { NoticeKind } from "../shared/request-ids";
 import { Context, Effect, Layer, Option, Ref } from "effect";
 import type { Scope } from "effect";
+import { makeScopedSlot } from "./scoped-registry";
 
 export type NoticeHandler = (
   agentId: string,
@@ -22,12 +23,10 @@ export class BotNotices extends Context.Service<
   static readonly layer = Layer.effect(
     BotNotices,
     Effect.gen(function* () {
-      const current = yield* Ref.make<Option.Option<NoticeHandler>>(
-        Option.none(),
-      );
+      const slot = yield* makeScopedSlot<NoticeHandler>();
 
       const notice: NoticeHandler = (agentId, text, requestId) =>
-        Effect.flatMap(Ref.get(current), (handler) =>
+        Effect.flatMap(Ref.get(slot.ref), (handler) =>
           Option.match(handler, {
             onNone: () =>
               Effect.fail(new Error("No chat takes bot notices yet")),
@@ -35,12 +34,7 @@ export class BotNotices extends Context.Service<
           }),
         );
 
-      const handle = (handler: NoticeHandler) =>
-        Effect.acquireRelease(Ref.set(current, Option.some(handler)), () =>
-          Ref.set(current, Option.none()),
-        );
-
-      return BotNotices.of({ notice, handle });
+      return BotNotices.of({ notice, handle: slot.provide });
     }),
   );
 }

@@ -1,11 +1,9 @@
 import { botRequestResult } from "@/features/bot-requests/bot-request-card";
-import { callRequestResult } from "@/features/call-requests/call-request-card";
 import { desktopScreenshotResult } from "@/features/bot-desktop/desktop-screenshot";
 import { credentialRequestResult } from "@/features/credentials/credential-request";
 import { jobFailureEvent, jobResult } from "@/features/jobs/job-card";
 import { jobQuestionEvent } from "@/features/jobs/job-question";
 import { loginRequestResult } from "@/features/logins/login-request";
-import { callEvent } from "@/features/voice-gateway/call-event";
 import { isJobKind } from "@crumble/server/contract/tools";
 import type { Message } from "@/features/chat/api";
 import { displayResult } from "@/features/chat/display";
@@ -18,15 +16,10 @@ const TOOL_RESULTS: Array<MessageCard> = [
   credentialRequestResult,
   loginRequestResult,
   botRequestResult,
-  callRequestResult,
   jobResult,
 ];
 
-const EVENTS: Array<MessageCard> = [
-  jobQuestionEvent,
-  jobFailureEvent,
-  callEvent,
-];
+const EVENTS: Array<MessageCard> = [jobQuestionEvent, jobFailureEvent];
 
 function cardOf(message: Message, cards = TOOL_RESULTS) {
   for (const parse of cards) {
@@ -49,7 +42,7 @@ export function shownInChat(message: Message) {
     case "toolResult":
       return cardOf(message) !== null;
     case "event":
-      return message.content.trim() !== "" && !message.call?.callee;
+      return message.content.trim() !== "";
     default:
       return false;
   }

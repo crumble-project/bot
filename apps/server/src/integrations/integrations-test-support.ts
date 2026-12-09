@@ -2,7 +2,7 @@ import { Context, Effect, Layer, ManagedRuntime, Scope } from "effect";
 import type { AgentRepository } from "../bot-store/agent-repository";
 import type { BotDeletion } from "../bot-ports/bot-deletion";
 import type { Secrets } from "../secrets/secrets";
-import type { ServerSecrets } from "../secrets/server-secrets";
+import type { SecretRepository } from "../secrets/secret-repository";
 import type { Runner } from "../shared/runner";
 import { McpIntegrations } from "./integrations";
 import type { IntegrationsOptions } from "./integrations";
@@ -12,7 +12,7 @@ import { McpServers } from "./mcp-servers";
 type IntegrationServices =
   | McpServerRepository
   | AgentRepository
-  | ServerSecrets
+  | SecretRepository
   | Secrets;
 
 export function standaloneIntegrations(

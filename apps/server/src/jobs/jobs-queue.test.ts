@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
+import { axonTest as test } from "../../test/support/axon-runtime";
 import {
-  exclusiveKind,
   open,
   until,
   SETTLE_MS,
@@ -10,7 +10,7 @@ import {
 test(
   "waiting jobs start one at a time when the screen frees up",
   async () => {
-    const { gates, say } = await open(exclusiveKind);
+    const { gates, say } = await open("desktop");
 
     await say("start a");
     await until(() => gates.started.includes("a"));

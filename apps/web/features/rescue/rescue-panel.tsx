@@ -12,17 +12,6 @@ import {
   IconUser,
   IconX,
 } from "@tabler/icons-react";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,11 +20,11 @@ import {
   FieldError,
   FieldLabel,
 } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { QueryState } from "@/components/config-editor";
-import { CopyButton, EditorSheet } from "@/components/form-fields";
+import { CopyField, EditorSheet } from "@/components/form-fields";
 import {
+  ConfirmAction,
   Page,
   RowTile,
   Section,
@@ -46,22 +35,18 @@ import {
 import { botsQuery } from "@/features/bots/api";
 import type { Bot } from "@/features/bots/api";
 import { BotSelect } from "@/features/bots/bot-select";
+import { api, call, send } from "@/lib/api";
 import {
-  continueRescueTaskInWorkspace,
-  delegateRescueTask,
-  getRescueTaskLive,
   invalidateRescue,
   invalidateRescueConnection,
   invalidateRescueTasks,
-  issueRescueConnectionToken,
   MAX_RESCUE_INSTRUCTION_CHARS,
+  rescueConnectionPath,
   rescueConnectionQuery,
   rescueConnectRequest,
   rescueConnectTarget,
+  rescueTaskPath,
   rescueTasksQuery,
-  revokeOneRescueConnection,
-  revokeRescueConnection,
-  takeControlRescueTask,
 } from "./api";
 import type {
   RescueConnectRequest,
@@ -122,54 +107,6 @@ function defaultBotId(task: RescueTask, bots: Array<Bot>): string | null {
   return bots.find((bot) => bot.enabled)?.id ?? bots[0]?.id ?? null;
 }
 
-function ConfirmAction({
-  title,
-  description,
-  action,
-  destructive = false,
-  disabled,
-  onConfirm,
-}: {
-  title: string;
-  description: string;
-  action: string;
-  destructive?: boolean;
-  disabled: boolean;
-  onConfirm: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger
-        render={
-          <Button variant="outline" size="sm" disabled={disabled}>
-            {action}
-          </Button>
-        }
-      />
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction
-            variant={destructive ? "destructive" : "default"}
-            onClick={() => {
-              setOpen(false);
-              onConfirm();
-            }}
-          >
-            {action}
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
 function RescueTokenSheet({
   issued,
   onClose,
@@ -188,39 +125,21 @@ function RescueTokenSheet({
       onSubmit={onClose}
       onClose={onClose}
     >
-      <Field>
-        <FieldLabel htmlFor="rescue-connect-command">Glia command</FieldLabel>
-        <div className="flex items-center gap-1">
-          <Input
-            id="rescue-connect-command"
-            readOnly
-            aria-label="Glia rescue connect command"
-            value={command}
-            className="font-mono text-xs"
-            onFocus={(event) => event.target.select()}
-          />
-          <CopyButton text={command} />
-        </div>
-        <FieldDescription>
-          Run this command on your computer to link Glia to this Crumble
-          account. A Connection lets Rescue save work and authorizes nothing
-          more.
-        </FieldDescription>
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="rescue-connection-token">Token</FieldLabel>
-        <div className="flex items-center gap-1">
-          <Input
-            id="rescue-connection-token"
-            readOnly
-            aria-label="Rescue connection token"
-            value={issued.token}
-            className="font-mono text-xs"
-            onFocus={(event) => event.target.select()}
-          />
-          <CopyButton text={issued.token} />
-        </div>
-      </Field>
+      <CopyField
+        id="rescue-connect-command"
+        label="Glia command"
+        ariaLabel="Glia rescue connect command"
+        value={command}
+        inputClassName="font-mono text-xs"
+        description="Run this command on your computer to link Glia to this Crumble account. A Connection lets Rescue save work and authorizes nothing more."
+      />
+      <CopyField
+        id="rescue-connection-token"
+        label="Token"
+        ariaLabel="Rescue connection token"
+        value={issued.token}
+        inputClassName="font-mono text-xs"
+      />
     </EditorSheet>
   );
 }
@@ -234,7 +153,12 @@ function ConnectComputerSection({
 }) {
   const connect = useMutation({
     mutationFn: async () => {
-      const issued = await issueRescueConnectionToken(request.label);
+      const issued = await call(
+        "issueRescueConnectionToken",
+        "/v1/rescue-connection/token",
+        "POST",
+        { label: request.label },
+      );
 
       submitToLoopback(request.port, {
         token: issued.token,
@@ -297,17 +221,20 @@ function ConnectionSection({
   connection: RescueConnectionStatusView;
 }) {
   const issue = useMutation({
-    mutationFn: () => issueRescueConnectionToken(),
+    mutationFn: () =>
+      call("issueRescueConnectionToken", "/v1/rescue-connection/token", "POST"),
     onSuccess: invalidateRescueConnection,
   });
 
   const revoke = useMutation({
-    mutationFn: revokeOneRescueConnection,
+    mutationFn: (id: string) =>
+      send<"revokeOneRescueConnection">(rescueConnectionPath(id), "DELETE"),
     onSuccess: invalidateRescueConnection,
   });
 
   const revokeAll = useMutation({
-    mutationFn: revokeRescueConnection,
+    mutationFn: () =>
+      send<"revokeRescueConnection">("/v1/rescue-connection", "DELETE"),
     onSuccess: invalidateRescueConnection,
   });
 
@@ -416,13 +343,20 @@ function DelegateSheet({
   const [instruction, setInstruction] = useState("");
 
   const delegate = useMutation({
-    mutationFn: (selectedBotId: string) =>
-      delegateRescueTask(
-        task.id,
-        selectedBotId,
-        task.controlEpoch,
-        instruction,
-      ),
+    mutationFn: (selectedBotId: string) => {
+      const trimmed = instruction.trim();
+
+      return call(
+        "delegateRescueTask",
+        `${rescueTaskPath(task.id)}/delegate`,
+        "POST",
+        {
+          botId: selectedBotId,
+          expectedEpoch: task.controlEpoch,
+          ...(trimmed && { instruction: trimmed }),
+        },
+      );
+    },
     onSuccess: async () => {
       await invalidateRescueTasks();
       onClose();
@@ -492,7 +426,12 @@ function ContinueInWorkspaceSheet({
 
   const move = useMutation({
     mutationFn: (selectedBotId: string) =>
-      continueRescueTaskInWorkspace(task.id, selectedBotId),
+      call(
+        "continueRescueTaskInWorkspace",
+        `${rescueTaskPath(task.id)}/continue-in-workspace`,
+        "POST",
+        { botId: selectedBotId },
+      ),
     onSuccess: async () => {
       await invalidateRescueTasks();
       onClose();
@@ -548,26 +487,14 @@ function ContinueOnComputerSheet({
       onSubmit={onClose}
       onClose={onClose}
     >
-      <Field>
-        <FieldLabel htmlFor="rescue-restore-command">
-          Restore command
-        </FieldLabel>
-        <div className="flex items-center gap-1">
-          <Input
-            id="rescue-restore-command"
-            readOnly
-            aria-label="Glia restore command"
-            value={command}
-            className="font-mono text-xs"
-            onFocus={(event) => event.target.select()}
-          />
-          <CopyButton text={command} />
-        </div>
-        <FieldDescription>
-          Run this in your terminal to restore conversation history, base
-          revision ({task.baseRev.slice(0, 8)}), and saved workspace changes.
-        </FieldDescription>
-      </Field>
+      <CopyField
+        id="rescue-restore-command"
+        label="Restore command"
+        ariaLabel="Glia restore command"
+        value={command}
+        inputClassName="font-mono text-xs"
+        description={`Run this in your terminal to restore conversation history, base revision (${task.baseRev.slice(0, 8)}), and saved workspace changes.`}
+      />
     </EditorSheet>
   );
 }
@@ -651,11 +578,18 @@ function RescueTaskRow({ task, bots }: { task: RescueTask; bots: Array<Bot> }) {
   const [continuingLaptop, setContinuingLaptop] = useState(false);
 
   const watch = useMutation({
-    mutationFn: () => getRescueTaskLive(task.id),
+    mutationFn: () =>
+      api("getRescueTaskLive", `${rescueTaskPath(task.id)}/live`),
   });
 
   const takeControl = useMutation({
-    mutationFn: () => takeControlRescueTask(task.id, task.controlEpoch),
+    mutationFn: () =>
+      call(
+        "takeControlRescueTask",
+        `${rescueTaskPath(task.id)}/take-control`,
+        "POST",
+        { expectedEpoch: task.controlEpoch },
+      ),
     onSuccess: invalidateRescueTasks,
   });
 

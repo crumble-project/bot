@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { syncPath } from "../shared/atomic-fs";
 
 export type OperationOutcome = "completed" | "aborted" | "failed";
 
@@ -37,15 +38,6 @@ type AbortStore = z.infer<typeof storeSchema>;
 
 const STORE_FILENAME = "abort-tracker.json";
 
-function syncPathSync(targetPath: string): void {
-  const fd = openSync(targetPath, "r");
-  try {
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function writeAtomicJsonSync(filePath: string, value: unknown): void {
   const dir = path.dirname(filePath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -62,7 +54,7 @@ function writeAtomicJsonSync(filePath: string, value: unknown): void {
     closeSync(fd);
     fd = undefined;
     renameSync(tempPath, filePath);
-    syncPathSync(dir);
+    syncPath(dir, true);
   } finally {
     if (fd !== undefined) {
       closeSync(fd);

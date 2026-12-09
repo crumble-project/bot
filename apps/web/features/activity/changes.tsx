@@ -1,17 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { ConfirmAction } from "@/components/page";
 import type { Change } from "./api";
 import { queryClient, send } from "@/lib/api";
 import { activityKey } from "./api";
@@ -67,31 +57,21 @@ export function RevertChange({ change }: { change: Change }) {
 
   return (
     <>
-      <AlertDialog>
-        <AlertDialogTrigger
-          render={
-            <Button variant="ghost" size="sm" disabled={revert.isPending}>
-              Revert
-            </Button>
-          }
-        />
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Revert this change?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {change.before
-                ? `The ${target} goes back to how it was before this change. Anything changed since is replaced. The revert is recorded, so you can undo it too.`
-                : `The ${target} is deleted again. The revert is recorded, so you can undo it too.`}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => revert.mutate()}>
-              Revert
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        title="Revert this change?"
+        description={
+          change.before
+            ? `The ${target} goes back to how it was before this change. Anything changed since is replaced. The revert is recorded, so you can undo it too.`
+            : `The ${target} is deleted again. The revert is recorded, so you can undo it too.`
+        }
+        action="Revert"
+        onConfirm={() => revert.mutate()}
+        trigger={
+          <Button variant="ghost" size="sm" disabled={revert.isPending}>
+            Revert
+          </Button>
+        }
+      />
       {revert.isError && (
         <Alert variant="destructive" className="basis-full">
           <AlertDescription>{revert.error.message}</AlertDescription>

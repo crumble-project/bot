@@ -1,9 +1,9 @@
 import { Effect } from "effect";
-import type { JobAnswer } from "../jobs/jobs";
+import type { JobAnswer } from "../jobs/job-types";
 import { logged } from "../shared/app-errors";
 import { activeExecution } from "../shared/domain";
 import type { Execution } from "../shared/domain";
-import { formatEntryId, formatMessageId } from "../shared/entry-ids";
+import { formatMessageId } from "../shared/entry-ids";
 import { nowIso } from "../shared/time";
 import type { Activity } from "./bots";
 import type { BotsContext } from "./bots-context";
@@ -105,7 +105,7 @@ export const botsNotifications = (context: BotsContext, status: BotsStatus) => {
       return;
     }
 
-    const entryId = formatEntryId(owner.id, Number(answer.entryId));
+    const entryId = answer.entryId;
 
     yield* context.attention.register({
       eventId: answer.eventId,

@@ -10,7 +10,6 @@ import { BotActivity } from "../bots/bot-activity";
 import { BotExtensions } from "../bot-ports/bot-extensions";
 import { markQuestionTools } from "../bots/mark-question";
 import { reactionTools } from "../bots/reaction";
-import { codemodeTools } from "../integrations/codemode";
 import { configuredWebSearchTools } from "../web-search/web-search-tools";
 import { Scheduler, schedulerAccess } from "../automations/scheduler";
 import type { SchedulerAccess } from "../automations/scheduler";
@@ -52,7 +51,6 @@ import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
 import { jobAnswers, jobNeeds, jobQuestions, jobTools } from "./job-wiring";
 import {
-  conversationEnv,
   jobExtensions,
   pluginJobKinds,
   pluginProviders,
@@ -75,19 +73,9 @@ import { MessageGateway } from "../message-gateway/message-gateway";
 import { EventRelay } from "../event-sources/event-relay";
 import { EventSources } from "../event-sources/event-sources";
 import { EventDispatcher } from "../automations/event-dispatcher";
-import { VoiceGateway } from "../voice-gateway/voice-gateway";
 import { Rescue } from "../rescue/rescue";
 import { RescueControlHub } from "../rescue/control-hub";
 import { rescueTools } from "../rescue/rescue-tool";
-import { callMarkers } from "../voice-gateway/call-markers";
-import { callOwnerTools } from "../voice-gateway/call-owner";
-import { callConversations } from "../voice-gateway/call-conversation";
-import { CallRequests } from "../voice-gateway/call-requests";
-import {
-  outsideCalls,
-  recoverOutsideCalls,
-} from "../voice-gateway/outside-calls";
-import { requestCallTools } from "../voice-gateway/request-call";
 import { eventPayloadTools } from "../automations/event-tools";
 import type { ServerSettings } from "./server-settings";
 import type { EmulateProfile } from "../providers/emulate-profile";
@@ -179,8 +167,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
         secret: secretText(yield* Secrets),
         env: options.emulate ? {} : process.env,
         workspaces: yield* BotWorkspaces,
-        questionGraceMs: () =>
-          options.serverSettings().questionGraceMinutes * 60_000,
         desktopControl: desktopControlAccess(run),
         credentials: credentialsAccess(run),
         logins: {
@@ -223,9 +209,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
       return BotRuntime.layer(join(dataDir, "agents"), {
         jobExtensions: (agent) => jobExtensions(jobKinds, agent).job,
-        conversationKinds: () => [callConversations()],
-        env: (agent, target, context) =>
-          conversationEnv(jobKinds, agent, target, context),
       });
     }),
   );
@@ -290,15 +273,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     push,
     MessageGateway.layer,
     EventSources.layer.pipe(Layer.provideMerge(EventRelay.layer)),
-    Layer.mergeAll(
-      callOwnerTools,
-      callMarkers,
-      requestCallTools,
-      outsideCalls,
-    ).pipe(
-      Layer.provideMerge(CallRequests.layer),
-      Layer.provideMerge(VoiceGateway.layer(options.tenantId)),
-    ),
     EventDispatcher.layer.pipe(Layer.provide(automations)),
     scriptRunRetention,
     botSecretUseRetention,
@@ -315,7 +289,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const sandboxedTools = Layer.mergeAll(
     integrationTools,
-    codemodeTools,
     displayTools,
     configuredWebSearchTools,
     reactionTools,
@@ -380,8 +353,6 @@ const resumeAccount = Effect.fnUntraced(function* (scheduler: SchedulerAccess) {
   yield* (yield* MessageGateway).start;
   yield* (yield* EventRelay).start;
   yield* (yield* EventDispatcher).start;
-  yield* recoverOutsideCalls;
-  yield* (yield* VoiceGateway).start;
   scheduler.start();
 });
 

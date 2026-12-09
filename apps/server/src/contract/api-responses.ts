@@ -22,12 +22,6 @@ import { avatarDefinitionSchema } from "./avatar";
 import { replyEvent } from "./reply-event";
 import { replyReference } from "./push";
 import { pinnedConversations } from "./user-preferences";
-import {
-  voiceCallCancelEvent,
-  voiceCallEvent,
-  voiceGatewayConfigEvent,
-  voiceGatewayReplacedEvent,
-} from "./voice-gateway";
 
 export const secretStatusResponse = z
   .object({
@@ -126,7 +120,7 @@ export const agentResponse = z
 
 const botStatus = z.enum(BOT_STATUSES).openapi({
   description:
-    "What the bot is doing, or what it needs from the owner. blocked: a bot, call, credential, or login request or a held action waits for the owner. question: a job question or a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later.",
+    "What the bot is doing, or what it needs from the owner. blocked: a bot, credential, or login request or a held action waits for the owner. question: a job question or a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later.",
 });
 
 export const agentPreviewResponse = agentResponse
@@ -148,13 +142,13 @@ const origin = z
   .object({
     kind: z.string().openapi({
       description:
-        "Where the message came from: owner, task, event (an event automation's prompt), script (a script task's result), credential, bot, call (a voice gateway call ended, which starts a bot turn), call_request (the owner declined a call request), or callee (what the callee of an outside call said, in that call's conversation only). Clients may receive other values later.",
+        "Where the message came from: owner, task, event (an event automation's prompt), script (a script task's result), credential, or bot. Clients may receive other values later.",
     }),
     name: z.string().optional(),
     agentId: z.string().optional(),
     via: z.string().optional().openapi({
       description:
-        "On an owner message sent through a message gateway: the gateway's ID, such as `discord`. On a spoken message from a voice gateway call: `voice`.",
+        "On an owner message sent through a message gateway: the gateway's ID, such as `discord`.",
     }),
     source: z.string().optional().openapi({
       description:
@@ -229,7 +223,7 @@ const message = z
     timestamp: z.number().optional(),
     kind: z.string().optional().openapi({
       description:
-        "The entry's kind. Events include bot-message, job-question, held-action, job-failure, reset, compaction, call-started (content: the greeting of a call the bot placed, or Call started), and call-ended (content: how the call ended, when it woke no bot turn). Clients may receive other values later.",
+        "The entry's kind. Events include bot-message, job-question, held-action, job-failure, reset, and compaction. Clients may receive other values later.",
     }),
     replyTo: z.string().optional(),
     replyPreview: z.string().optional(),
@@ -248,22 +242,6 @@ const message = z
       .openapi({
         description:
           "On a `job-question` event: the job that asked the owner the question in `content`. Whether it still waits is the job's `question` in its listing.",
-      }),
-    call: z
-      .object({
-        callId: z.string(),
-        direction: z.enum(["inbound", "outbound"]).openapi({
-          description:
-            "outbound: the bot called the owner, or the callee of an outside call.",
-        }),
-        callee: z.string().optional().openapi({
-          description:
-            "Set on an outside call, which the bot placed to someone other than the owner: who it called. A call-started event then reads as the bot calling the callee, its content the opening.",
-        }),
-      })
-      .optional()
-      .openapi({
-        description: "On a `call-started` or `call-ended` event: the call.",
       }),
     files: z
       .array(
@@ -930,24 +908,4 @@ export const eventSchemas: Array<{
   },
   { schema: chatSnapshotResponse, artifact: "chat-snapshot.schema.json" },
   { schema: desktopControlResponse, artifact: "desktop-control.schema.json" },
-  {
-    schema: voiceGatewayConfigEvent,
-    component: "VoiceGatewayConfigEvent",
-    artifact: "voice-gateway-config.schema.json",
-  },
-  {
-    schema: voiceCallEvent,
-    component: "VoiceCallEvent",
-    artifact: "voice-call.schema.json",
-  },
-  {
-    schema: voiceCallCancelEvent,
-    component: "VoiceCallCancelEvent",
-    artifact: "voice-call-cancel.schema.json",
-  },
-  {
-    schema: voiceGatewayReplacedEvent,
-    component: "VoiceGatewayReplacedEvent",
-    artifact: "voice-gateway-replaced.schema.json",
-  },
 ];
