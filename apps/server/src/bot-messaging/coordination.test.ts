@@ -160,7 +160,7 @@ describe("coordination extension", () => {
       response: [],
     });
     const granted = tool(service, source.id, 1);
-    store.updateAgent(source.id, { tools: [] });
+    store.updateAgent(source.id, { enabled: false });
     await expect(invoke(granted, { executionId })).rejects.toThrow(
       "permission",
     );

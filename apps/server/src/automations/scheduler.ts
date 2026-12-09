@@ -5,7 +5,6 @@ import {
   nextOccurrence,
   validTimezone,
 } from "../contract/cron";
-import { BOT_TOOL } from "../contract/tools";
 import { scheduleInput } from "../contract/schedules";
 import type { Schedule, ScheduleInput } from "../contract/schedules";
 import { AgentRepository } from "../bot-store/agent-repository";
@@ -123,12 +122,6 @@ export class Scheduler extends Context.Service<
 
         if (!acting) {
           return yield* new NotFound({ message: "Agent not found" });
-        }
-
-        if (!acting.tools.includes(BOT_TOOL.coding)) {
-          return yield* new Forbidden({
-            message: "Script automations need coding jobs",
-          });
         }
 
         if (

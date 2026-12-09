@@ -224,7 +224,7 @@ async function open(
     provider: "faux",
     model: "chat",
     enabled: true,
-    tools: ["desktop"],
+    tools: [],
     mcpServers: [],
     delegates: [],
     ...(desktopModel && { desktopModel }),

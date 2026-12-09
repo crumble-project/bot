@@ -8,54 +8,50 @@ sidebar:
 A bot is something you set up once and keep, so the few minutes you spend on
 its instructions pay off for months.
 
-1. In the web app, click **+** next to **Bots** in the sidebar.
-2. Pick an avatar, choose its body and eye colors, and enter a name.
-3. Choose a provider, select a model from its dropdown, and choose a reasoning level.
-4. Write the bot's instructions: who it is, what it's responsible for, and how
-   it should talk to you.
-5. Turn on the [capabilities](/concepts#capabilities) you want. You can change
-   them later.
-6. Click **Save**.
+1. In the web app, click **+** next to **Bots** in the sidebar, then choose
+   **Start from scratch**. To import a profile folder instead, see
+   [Move a bot profile](#move-a-bot-profile).
+2. Enter a name at the top of the page. The name, **Bot actions** menu, and
+   **Create bot** button stay in view on both tabs.
+3. On the **Profile** tab, write a description and the bot's instructions: who
+   it is, what it's responsible for, and how it should talk to you. The text
+   boxes grow as you type.
+4. On the **Setup** tab, choose a provider, select a model from its dropdown,
+   and choose a reasoning level.
+5. Click **Create bot**. If the model or provider is missing, Crumble opens
+   **Setup** and tells you what to choose.
+
+Both tabs edit one draft, so switching tabs loses nothing. On an existing bot,
+the same button reads **Save**.
 
 The bot's chat opens. Say hello.
 
 ## Move a bot profile
 
-In the bot’s settings, select **Download profile (.tar)** and extract the archive. Open
+On a bot’s edit page, open the **Bot actions** menu (the three dots in the header), select **Download profile**, and extract the archive. Open
 `SOUL.md` in a text editor to change the bot’s identity or instructions.
 The folder also includes `MEMORY.md`, `avatar.json`, and the bot’s own skills
 and their references. You can read these files without Crumble.
 
-- To create a separate bot, select **Import folder as new bot** and choose the extracted directory.
-  The bot starts disabled. Review its settings and capabilities before enabling it.
+- To create a separate bot, click **+** next to **Bots**, choose **Import from folder**, and select the extracted directory.
+  Use a folder of up to 512 files and 8 MiB. The bot starts disabled. Review its model and integrations before enabling it.
 - To replace the original bot’s profile, keep `revision.txt` unchanged and
-  select **Update from folder** in that bot’s settings. Choose the extracted directory and confirm with **Replace profile**. This replaces its own
+  select **Update from folder** in that bot’s **Bot actions** menu. Choose the extracted directory and confirm with **Replace profile**. This replaces its own
   skills, including removing any you deleted from the folder. Its chat and host
   settings stay in place.
 - If Crumble reports a conflict, keep your edited folder. Download the latest
   version, compare the two, and apply your edits to the new download.
 
-The archive excludes credentials, capability grants, schedules, and chat
+The archive excludes credentials, schedules, and chat
 history. Before sharing it, check the text and references for sensitive
 information you or the bot may have written there.
 
 ## Customize an avatar
 
-In the bot's settings, click its avatar to open the editor. Choose a shape from
-**Gallery**, or paste an Open Bot Avatar definition into **Import**. Invalid
-geometry is rejected with validation errors. Click **Save** to keep your changes.
-
-**Material** makes the avatar **Flat** or **Fluffy**. Fluffy shows on larger,
-animated avatars in browsers with WebGL2. Small avatars, and the Apple and
-Android apps, stay flat.
-
-To design a shape, open **Generate** and enter a description. Click
-**Copy generation prompt**, give the prompt to any bot or model, then paste its
-JSON response into **Import**. The copied prompt includes your description.
-For self-hosted bots, the editor saves the avatar in `avatar.json` in the [profile folder](/contributing/architecture#on-disk). It contains the same shape, colors, and optional material as the API’s `avatar` field.
-
-Crumble doesn't call a model from the avatar editor. A bot can also suggest its
-own definition in chat for you to import.
+Ask a bot to change the shape, colors, or material of its avatar in chat.
+The bot edits `avatar.json` in its own [profile folder](/contributing/architecture#on-disk).
+Profile downloads include this file. If the profile changes during the turn, the edit fails without overwriting the newer profile.
+Ask the bot to reconcile its draft with the current profile in a new turn.
 
 The `/avatars` page previews the idle, thinking, working, waiting, blocked,
 and done states. Select a bot and click **Save avatar to bot** to apply your
@@ -82,8 +78,6 @@ Ask the bot to remind you of something next week. Every bot can run
 [automations](/concepts/schedules-and-integrations#automations), so it doesn't
 need anything turned on for that.
 
-Tell it something about yourself and ask it to remember. This one needs the
-**Memory** capability. Without it, the fact stays in the
-[transcript](/concepts/chats), but the bot can't save it to memory.
+Tell the bot a preference and ask it to remember. It can save the preference in `MEMORY.md` for future chats.
 
 Add more bots for different responsibilities, each with its own bot chat.

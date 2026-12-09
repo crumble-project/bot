@@ -317,6 +317,8 @@ describe("bot status over HTTP", () => {
       }),
     );
 
+    expect(asked.createdAgentId).toBeNull();
+    expect(asked.status).toBe("pending");
     await until(() => events.of(agent.id).includes("blocked"));
     expect(await statusOf(agent.id)).toBe("blocked");
 

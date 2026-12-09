@@ -1,14 +1,30 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { IconCopy } from "@tabler/icons-react";
-import { AlertDialog, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import {
+  IconCopy,
+  IconDots,
+  IconDownload,
+  IconFolderUp,
+  IconPencilPlus,
+  IconTrash,
+  IconUpload,
+} from "@tabler/icons-react";
+import { AlertDialog } from "@/components/ui/alert-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { agentPath, invalidateBots } from "./api";
 import type { Bot, BotInput } from "./api";
 import { BotFields, useBotFields } from "./bot-fields";
-import { ProfileFolderActions } from "./profile-folder-actions";
+import { useProfileFolder } from "./profile-folder-actions";
 import { call, HttpError, queryClient, send } from "@/lib/api";
 import type { RequestBody } from "@/lib/api";
 import { ConfirmDeleteContent, Page } from "@/components/page";
@@ -67,10 +83,10 @@ function useBotMutations(bot: Bot | undefined) {
 
 function BotFormActions({
   bot,
-  disabled,
+  pending,
 }: {
   bot: Bot | undefined;
-  disabled: boolean;
+  pending: boolean;
 }) {
   const navigate = useNavigate();
 
@@ -88,62 +104,68 @@ function BotFormActions({
       >
         Cancel
       </Button>
-      <Button type="submit" form="bot-form" size="sm" disabled={disabled}>
+      <Button type="submit" size="sm" disabled={pending}>
         {bot ? "Save" : "Create bot"}
       </Button>
     </>
   );
 }
 
-function BotManagementActions({
+function BotActionsMenu({
   bot,
+  folder,
   duplicate,
-  remove,
+  onDelete,
 }: {
-  bot: Bot | undefined;
+  bot: Bot;
+  folder: ReturnType<typeof useProfileFolder>;
   duplicate: ReturnType<typeof useBotMutations>["duplicate"];
-  remove: ReturnType<typeof useBotMutations>["remove"];
+  onDelete: () => void;
 }) {
   return (
-    <>
-      {duplicate.isError && <FieldError>{duplicate.error.message}</FieldError>}
-
-      <div className="flex flex-wrap items-center gap-2">
-        {bot && (
-          <>
-            <AlertDialog>
-              <AlertDialogTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                  />
-                }
-              >
-                Delete
-              </AlertDialogTrigger>
-              <ConfirmDeleteContent
-                title={`Delete ${bot.name}?`}
-                description="The bot, its chat, memories and automations will be removed. This cannot be undone."
-                error={remove.error}
-                pending={remove.isPending}
-                onConfirm={() => remove.mutate(bot.id)}
-              />
-            </AlertDialog>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={duplicate.isPending}
-              onClick={() => duplicate.mutate(bot.id)}
-            >
-              <IconCopy data-icon="inline-start" />
-              Duplicate
-            </Button>
-          </>
-        )}
-      </div>
-    </>
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Bot actions"
+            title="Bot actions"
+          >
+            <IconDots />
+          </Button>
+        }
+      />
+      <DropdownMenuContent align="end" className="w-72">
+        <DropdownMenuItem
+          disabled={folder.busy}
+          onClick={() => void folder.download()}
+        >
+          <IconDownload />
+          Download profile
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={folder.busy}
+          onClick={() => folder.choose("update")}
+        >
+          <IconUpload />
+          Update from folder
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={duplicate.isPending}
+          onClick={() => duplicate.mutate(bot.id)}
+        >
+          <IconCopy />
+          Duplicate
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onClick={onDelete}>
+          <IconTrash />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -156,7 +178,6 @@ function inputOf(bot: Bot): BotInput {
     provider: bot.provider,
     model: bot.model,
     enabled: bot.enabled,
-    tools: bot.tools,
     webSearchProvider: bot.webSearchProvider ?? null,
     mcpServers: bot.mcpServers,
     ...(bot.avatar !== undefined && { avatar: bot.avatar }),
@@ -203,23 +224,86 @@ export function BotForm({ bot }: { bot?: Bot }) {
   return <BotFormDraft key={bot?.id ?? "new"} initialBot={bot} />;
 }
 
-function BotFormDraft({ initialBot }: { initialBot: Bot | undefined }) {
-  const [bot] = useState(() => initialBot);
-  const fields = useBotFields(bot && inputOf(bot), bot?.id);
-  const { save, duplicate, remove } = useBotMutations(bot);
+function StartChoice({
+  icon,
+  title,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex min-h-32 flex-col items-center justify-center gap-3 rounded-xl border bg-card p-6 text-center text-base font-medium transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-7 [&_svg]:text-muted-foreground"
+    >
+      {icon}
+      {title}
+    </button>
+  );
+}
+
+function NewBotStart({ onScratch }: { onScratch: () => void }) {
+  const folder = useProfileFolder();
 
   return (
-    <Page
-      title={bot ? `Edit ${bot.name}` : "New bot"}
-      actions={
-        <BotFormActions bot={bot} disabled={fields.invalid || save.isPending} />
-      }
-    >
+    <Page title="New bot">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <StartChoice
+          icon={<IconPencilPlus />}
+          title="Start from scratch"
+          disabled={folder.busy}
+          onClick={onScratch}
+        />
+        <StartChoice
+          icon={<IconFolderUp />}
+          title="Import from folder"
+          disabled={folder.busy}
+          onClick={() => folder.choose("import")}
+        />
+      </div>
+      {folder.status}
+    </Page>
+  );
+}
+
+function BotFormDraft({ initialBot }: { initialBot: Bot | undefined }) {
+  const [bot] = useState(() => initialBot);
+  const [scratch, setScratch] = useState(false);
+  const fields = useBotFields(bot && inputOf(bot), bot?.id);
+  const { save, duplicate, remove } = useBotMutations(bot);
+  const folder = useProfileFolder(bot);
+  const [deleting, setDeleting] = useState(false);
+
+  if (!bot && !scratch) {
+    return <NewBotStart onScratch={() => setScratch(true)} />;
+  }
+
+  return (
+    <Page title={bot ? `Edit ${bot.name}` : "New bot"}>
       <BotFields
         formId="bot-form"
         fields={fields}
         failed={save.isError}
         includeSettingsLinks
+        actions={
+          <>
+            {bot && (
+              <BotActionsMenu
+                bot={bot}
+                folder={folder}
+                duplicate={duplicate}
+                onDelete={() => setDeleting(true)}
+              />
+            )}
+            <BotFormActions bot={bot} pending={save.isPending} />
+          </>
+        }
         onSubmit={(input) => save.mutate(input)}
       />
       {save.isError && (
@@ -229,8 +313,19 @@ function BotFormDraft({ initialBot }: { initialBot: Bot | undefined }) {
             : save.error.message}
         </FieldError>
       )}
-      <ProfileFolderActions bot={bot} />
-      <BotManagementActions bot={bot} duplicate={duplicate} remove={remove} />
+      {duplicate.isError && <FieldError>{duplicate.error.message}</FieldError>}
+      {bot && folder.status}
+      {bot && (
+        <AlertDialog open={deleting} onOpenChange={setDeleting}>
+          <ConfirmDeleteContent
+            title={`Delete ${bot.name}?`}
+            description="The bot, its chat, memories and automations will be removed. This cannot be undone."
+            error={remove.error}
+            pending={remove.isPending}
+            onConfirm={() => remove.mutate(bot.id)}
+          />
+        </AlertDialog>
+      )}
     </Page>
   );
 }

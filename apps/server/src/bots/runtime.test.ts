@@ -88,7 +88,7 @@ describe("AxonAgentRuntime", () => {
     models.setProvider(faux.provider);
 
     const rt = axonRuntime(
-      { models, readMemory: async () => "unrelated store revision" },
+      { models, readProfileFile: () => "unrelated store revision" },
       { dataDir: dir.trim() },
     );
 

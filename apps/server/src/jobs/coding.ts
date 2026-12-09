@@ -7,7 +7,6 @@ import { JOB_KINDS } from "../shared/job-kinds";
 import type { CrumblePlugin, JobExtensions } from "../plugins/plugins";
 import type { Workspaces } from "../workspaces/workspace";
 import { chatWorkspaceSection, workspaceNotesSection } from "./workspace-notes";
-import { BOT_TOOL } from "../contract/tools";
 
 const credentialSection = (
   key: string,
@@ -53,7 +52,6 @@ export const codingPlugin = (
     ? [
         {
           kind: JOB_KINDS.coding.kind,
-          enabled: (agent) => agent.tools.includes(BOT_TOOL.coding),
           extensions: (agent) =>
             codingExtensions(agent, workspaces, credentials),
         },

@@ -534,7 +534,7 @@ axonTest(
 );
 
 axonTest(
-  "a job's question stays with the owner once the delegating bot may no longer message other bots",
+  "a job's question stays with the owner when the delegating bot is disabled",
   async () => {
     let ask!: () => void;
     const world = await delegatedBuild(
@@ -543,7 +543,7 @@ axonTest(
 
     try {
       const { store, service } = world;
-      store.updateAgent(MAGNUM, { tools: [] });
+      store.updateAgent(MAGNUM, { enabled: false });
       ask();
 
       const card = async () =>

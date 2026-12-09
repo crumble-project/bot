@@ -8,7 +8,7 @@ import type {
 } from "open-bot-avatar";
 import { mountAvatar } from "open-bot-avatar/dom";
 import type { AvatarMaterial, MountedAvatar } from "open-bot-avatar/dom";
-import { fluffy } from "open-bot-avatar/materials/fluffy";
+import { materials } from "open-bot-avatar/materials";
 import type { BotAvatarDefinition } from "@crumble/server/contract/avatar";
 import { cn } from "@/lib/utils";
 
@@ -96,7 +96,7 @@ const QUESTION_STATE: AvatarStateDefinition = {
 const avatarState = (state: BotState): AvatarState | AvatarStateDefinition =>
   state === "question" ? QUESTION_STATE : state;
 
-const FLUFFY_MIN_SIZE = 32;
+const MATERIAL_MIN_SIZE = 32;
 
 export type AvatarBot = { id: string; avatar: BotAvatarDefinition };
 
@@ -108,14 +108,22 @@ export function botStyle(color: string): CSSProperties {
   return { "--bot": color };
 }
 
+export function botMaterial(
+  look: BotAvatarDefinition,
+  size: number,
+): AvatarMaterial {
+  return size >= MATERIAL_MIN_SIZE
+    ? materials[look.material ?? "flat"]
+    : "flat";
+}
+
 function useLiveAvatar(
   still: boolean,
   look: BotAvatarDefinition,
   state: BotState,
   size: number,
 ) {
-  const material: AvatarMaterial =
-    size >= FLUFFY_MIN_SIZE && look.material === "fluffy" ? fluffy : "flat";
+  const material = botMaterial(look, size);
 
   const host = useRef<HTMLSpanElement>(null);
   const avatar = useRef<MountedAvatar | null>(null);

@@ -605,7 +605,9 @@ describe.skipIf(!canRunAxon)("Axon background jobs", () => {
     const chat = ctx.seen.find((entry) => !isJob(entry.system));
     expect(chat?.tools).toEqual(
       expect.arrayContaining([
-        "memory",
+        "read_file",
+        "write_file",
+        "edit_file",
         "web_search_fake",
         "coding",
         "skill_manage",
@@ -613,7 +615,9 @@ describe.skipIf(!canRunAxon)("Axon background jobs", () => {
     );
     const job = ctx.seen.find((entry) => isJob(entry.system));
     for (const name of [
-      "memory",
+      "read_file",
+      "write_file",
+      "edit_file",
       "web_search_fake",
       "coding",
       "desktop",

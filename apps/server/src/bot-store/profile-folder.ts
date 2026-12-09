@@ -121,6 +121,24 @@ export function parseProfileText(
   };
 }
 
+export const profileFiles = ["SOUL.md", "MEMORY.md", "avatar.json"] as const;
+export type ProfileFile = (typeof profileFiles)[number];
+
+export function readProfileFile(
+  root: string,
+  id: string,
+  path: ProfileFile,
+): string {
+  if (!profileFiles.includes(path)) {
+    throw new Error("Not a profile filename");
+  }
+  const directory = profilePath(root, id);
+  if (!existingDirectory(directory)) {
+    throw new Error(`Missing bot profile: ${id}`);
+  }
+  return readText(join(directory, path));
+}
+
 export function readProfile(root: string, id: string): BotProfile {
   return {
     ...readProfileText(root, id),

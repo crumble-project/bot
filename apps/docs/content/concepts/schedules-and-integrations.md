@@ -40,8 +40,7 @@ or resume it. To run it again, give it a new time or use **Run now**.
 ### Script Automations
 
 A script automation runs a shell command in its bot's
-[workspace](/concepts/workspaces) instead of sending a prompt. The bot needs
-coding jobs enabled, and it can create script automations only for itself. The
+[workspace](/concepts/workspaces) instead of sending a prompt. The installation must support coding jobs. A bot can create script automations only for itself. The
 command runs in `/workspace` with that bot's
 [credentials](/concepts/credentials).
 
@@ -59,11 +58,11 @@ purpose.
 
 To turn a script automation back into a prompt, edit it on the
 **Automations** page, select **Prompt**, and enter a prompt. This works even
-when coding jobs are disabled or the server has no workspaces.
+when the server has no coding workspaces.
 
 ## Messaging Other Bots
 
-With the **Messaging** capability, a bot can ask another of your bots a
+Any bot can ask another of your bots a
 question or hand it a piece of work.
 
 Delegation goes one level deep. A bot that received delegated work can't pass
@@ -79,8 +78,7 @@ A coding job's questions go to the bot that delegated the task first, since it
 wrote the brief. It answers from what it knows, or tells you when only you can
 decide. The question also appears in the receiving bot's chat, and you can
 answer it there yourself; the first answer wins. The delegating bot gets each
-question once. If it no longer has the **Messaging** capability or is turned
-off, the question goes only to you.
+question once. If the delegating bot is disabled, the question goes only to you.
 
 ## Discord Messages
 

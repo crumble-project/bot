@@ -34,11 +34,7 @@ import type {
 import { unreadableImages } from "../bots/runtime";
 import type { Agent } from "../contract/agents";
 import type { transcriptBlock } from "../contract/api-responses";
-import {
-  ASK_OWNER_TOOL_NAME,
-  BOT_TOOL,
-  JOB_FAILURE_EVENT,
-} from "../contract/tools";
+import { ASK_OWNER_TOOL_NAME, JOB_FAILURE_EVENT } from "../contract/tools";
 import { libraryExtension } from "../files/library-tool";
 import { modelBlocks } from "../files/message-files";
 import type { MessageFile, ResolvedFile } from "../files/message-files";
@@ -47,7 +43,7 @@ import type { Workspaces } from "../workspaces/workspace";
 import type { JobAnswer, JobAsked, TurnWork } from "../jobs/job-types";
 import { jobReportRequest } from "../shared/request-ids";
 import { clip, MESSAGE_PREVIEW_CHARS } from "../shared/limits";
-import { memoryExtension } from "../memory/memory-tool";
+import { profileFileTools } from "../bots/profile-file-tools";
 import { SOMA_TOKEN_ENV, SOMA_URL_ENV } from "../providers/soma/client";
 import { readsImages } from "../shared/attachment-rules";
 import {
@@ -312,13 +308,6 @@ function modelUsageOf(usage: RpcUsage): UsageState["models"][string] {
 
 function isGuestBuiltin(name: string): boolean {
   return (GUEST_WORKSPACE_BUILTINS as ReadonlyArray<string>).includes(name);
-}
-
-function isCodingBot(agent: Agent): boolean {
-  return (
-    agent.tools.includes(BOT_TOOL.coding) ||
-    agent.tools.includes(BOT_TOOL.desktop)
-  );
 }
 
 function toJsonParameters(
@@ -1173,7 +1162,9 @@ export class AxonAgentRuntime {
         agent,
         library: this.callbacks.library,
         libraries: () => [{ kind: "bot", agentId: agent.id }],
-        workspace: isCodingBot(agent),
+        workspace:
+          this.options.workspaces !== undefined ||
+          this.resolveGuest(agent) !== undefined,
       }).tools ?? []
     );
   }
@@ -1191,17 +1182,7 @@ export class AxonAgentRuntime {
       return current;
     };
 
-    const tools: Array<BotTool> = [];
-
-    if (agent.tools.includes(BOT_TOOL.memory)) {
-      const { tool: memory } = memoryExtension(
-        agent,
-        this.callbacks,
-        this.callbacks.currentAgent,
-        () => agent,
-      );
-      tools.push(memory);
-    }
+    const tools: Array<BotTool> = profileFileTools(agent, this.callbacks);
 
     if (hasSkills) {
       tools.push(this.skillBotTool(agent, conversationId));
@@ -1231,11 +1212,12 @@ export class AxonAgentRuntime {
     const seen = new Set<string>();
     const adapted: Array<AxonClientTool> = [];
 
+    const installedJobs = await this.callbacks.jobExtensions(agent);
     for (const kind of ["coding", "desktop"] as const) {
-      if (!agent.tools.includes(BOT_TOOL[kind])) {
+      const facts = JOB_KINDS[kind];
+      if (!installedJobs.some((entry) => entry.name === facts.extension)) {
         continue;
       }
-      const facts = JOB_KINDS[kind];
       seen.add(facts.toolName);
       adapted.push({
         name: facts.toolName,
@@ -1426,7 +1408,8 @@ export class AxonAgentRuntime {
       );
       const mcp = await this.resolveMcpConfig(agent, job);
       const guest = this.resolveGuest(agent);
-      const coding = isCodingBot(agent) && guest === undefined;
+      const coding =
+        this.options.workspaces !== undefined && guest === undefined;
       const hasGuest = guest !== undefined || coding;
 
       const session = await AxonConversationSession.open({

@@ -8,7 +8,6 @@ import { JOB_KINDS } from "../shared/job-kinds";
 import type { CrumblePlugin } from "../plugins/plugins";
 import type { Workspaces } from "../workspaces/workspace";
 import { workspaceNotesSection } from "../jobs/workspace-notes";
-import { usesDesktop } from "../contract/tools";
 
 type ComputerUseTool = ReturnType<typeof computerUseTool>;
 
@@ -47,7 +46,6 @@ export const desktopPlugin = (
       ? [
           {
             kind: JOB_KINDS.desktop.kind,
-            enabled: usesDesktop,
             extensions: (agent) => ({
               chat: [loginExtension(agent.id, logins.access)],
               job: [

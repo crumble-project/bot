@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
+import { materialIds } from "open-bot-avatar";
 import { act, useState } from "react";
 import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
 import type { BotAvatarDefinition } from "@crumble/server/contract/avatar";
@@ -109,8 +110,16 @@ test("gallery, import validation, colors and description-inclusive generation pr
     expect(current.color).toBe("#123456");
     expect(current.eyeColor).toBe("#fedcba");
     expect(current.material).toBeUndefined();
-    await click("Fluffy");
-    expect(current.material).toBe("fluffy");
+    for (const material of materialIds) {
+      const label = material.charAt(0).toUpperCase() + material.slice(1);
+      await click(label);
+      expect(current.material).toBe(material);
+      expect(
+        [...container.querySelectorAll("button")]
+          .find((button) => button.textContent === label)
+          ?.getAttribute("aria-pressed"),
+      ).toBe("true");
+    }
     await click("Pick Mug");
     const setAvatar = defined(replace, "the editor's value setter");
 
@@ -156,7 +165,7 @@ test("gallery, import validation, colors and description-inclusive generation pr
     expect(current.definition.id).toBe(original.definition.id);
     expect(current.color).toBe("#654321");
     expect(current.eyeColor).toBe("#fedcba");
-    expect(current.material).toBe("fluffy");
+    expect(current.material).toBe(materialIds.at(-1));
     await click("Flat");
     expect(current.material).toBe("flat");
   } finally {

@@ -21,7 +21,7 @@ import type { Bot } from "./api";
 import { readProfileFolder } from "./profile-folder";
 import type { ProfileFolder } from "./profile-folder";
 
-export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
+export function useProfileFolder(bot?: Bot) {
   const picker = useRef<HTMLInputElement>(null);
   const mode = useRef<"import" | "update">("import");
   const [replacement, setReplacement] = useState<ProfileFolder | null>(null);
@@ -60,7 +60,7 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
       setImportedId(id);
       setMessage(
         id
-          ? "Imported as a new bot. Your draft is unchanged."
+          ? "Imported as a new bot."
           : "Profile replaced. Your draft is unchanged; leave this form before editing the updated bot.",
       );
     },
@@ -124,117 +124,84 @@ export function ProfileFolderActions({ bot }: { bot?: Bot | undefined }) {
       ? "This bot's profile changed. Nothing was replaced. Download a fresh folder and reconcile your edits, keeping revision.txt. Your form draft is unchanged."
       : error?.message;
 
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {bot && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void download()}
-          >
-            Download profile (.tar)
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => choose("import")}
-        >
-          Import folder as new bot
-        </Button>
-        {bot && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => choose("update")}
-          >
-            Update from folder
-          </Button>
-        )}
-        <input
-          ref={picker}
-          type="file"
-          aria-label="Profile folder"
-          hidden
-          multiple
-          {...{ webkitdirectory: "" }}
-          onChange={(event) => {
-            const files = Array.from(event.currentTarget.files ?? []);
-            event.currentTarget.value = "";
-            if (files.length) {
-              void read(files);
-            }
-          }}
-        />
-      </div>
-      <p className="text-xs text-muted-foreground">
-        Choose an extracted folder (up to 512 files, 8 MiB). Keep revision.txt
-        to update the original bot.
-      </p>
-      {busy && (
-        <p role="status" className="text-sm text-muted-foreground">
-          Processing profile folder…
-        </p>
-      )}
-      {errorText && <FieldError>{errorText}</FieldError>}
-      {message && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {message}{" "}
-          {importedId && (
-            <Link
-              to="/bots/$botId"
-              params={{ botId: importedId }}
-              className="underline"
-            >
-              Open imported bot
-            </Link>
-          )}
-        </p>
-      )}
-      <AlertDialog
-        open={replacement !== null}
-        onOpenChange={(open) => {
-          if (!open && !upload.isPending) {
-            setReplacement(null);
+  const status = (
+    <>
+      <input
+        ref={picker}
+        type="file"
+        aria-label="Profile folder"
+        hidden
+        multiple
+        {...{ webkitdirectory: "" }}
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          if (files.length) {
+            void read(files);
           }
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{`Replace ${bot?.name}'s profile?`}</AlertDialogTitle>
-            <AlertDialogDescription>
-              This replaces the bot&apos;s profile, memory and its own skills
-              with the folder contents. Shared skills and chat are unchanged.
-              Unsaved form edits stay here but are not included.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {errorText && <FieldError>{errorText}</FieldError>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={upload.isPending}>
-              Cancel
-            </AlertDialogCancel>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={busy}
-              onClick={() => {
-                if (replacement) {
-                  upload.mutate({ folder: replacement, update: true });
-                }
-              }}
-            >
-              Replace profile
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </div>
+      />
+      <div className="flex flex-col gap-2 empty:hidden">
+        {busy && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Processing profile folder…
+          </p>
+        )}
+        {errorText && <FieldError>{errorText}</FieldError>}
+        {message && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {message}{" "}
+            {importedId && (
+              <Link
+                to="/bots/$botId"
+                params={{ botId: importedId }}
+                className="underline"
+              >
+                Open imported bot
+              </Link>
+            )}
+          </p>
+        )}
+        <AlertDialog
+          open={replacement !== null}
+          onOpenChange={(open) => {
+            if (!open && !upload.isPending) {
+              setReplacement(null);
+            }
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{`Replace ${bot?.name}'s profile?`}</AlertDialogTitle>
+              <AlertDialogDescription>
+                This replaces the bot&apos;s profile, memory and its own skills
+                with the folder contents. Shared skills and chat are unchanged.
+                Unsaved form edits stay here but are not included.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {errorText && <FieldError>{errorText}</FieldError>}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={upload.isPending}>
+                Cancel
+              </AlertDialogCancel>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={busy}
+                onClick={() => {
+                  if (replacement) {
+                    upload.mutate({ folder: replacement, update: true });
+                  }
+                }}
+              >
+                Replace profile
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
+    </>
   );
+
+  return { busy, download, choose, status };
 }

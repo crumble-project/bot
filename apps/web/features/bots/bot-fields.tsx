@@ -1,34 +1,26 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import {
-  IconChevronDown,
-  IconChevronRight,
-  IconPencil,
-} from "@tabler/icons-react";
+import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Field,
-  FieldContent,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldLabel,
   FieldLegend,
   FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
 import { Select, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, randomId } from "@/lib/utils";
 import { capabilitiesQuery } from "./api";
-import type { Bot, BotInput, Capabilities } from "./api";
+import type { BotInput, Capabilities } from "./api";
 import { mcpServersQuery } from "@/features/integrations/api";
 import type { McpServer } from "@/features/integrations/api";
 import { modelsQuery, providersQuery } from "@/features/providers/api";
@@ -40,11 +32,8 @@ import {
 } from "@/features/web-search/web-search";
 import { SelectOptions } from "@/components/form-fields";
 import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
-import { AvatarEditor } from "@/features/avatars/avatar-editor";
-import { CAPABILITIES } from "./capabilities";
 import { ReasoningSelect, useReasoningPreview } from "./reasoning";
 import type { ThinkingLevel } from "./reasoning";
-import { BOT_TOOL } from "@crumble/server/contract/tools";
 import {
   MAX_BOT_DESCRIPTION_CHARS,
   MAX_BOT_NAME_CHARS,
@@ -52,12 +41,6 @@ import {
   MAX_MEMORY_CHARS,
 } from "@crumble/server/contract/limits";
 import { DEFAULT_BOT_INSTRUCTIONS } from "@crumble/server/contract/agents";
-
-const DEFAULT_TOOLS: Array<string> = [
-  BOT_TOOL.memory,
-  BOT_TOOL.web,
-  BOT_TOOL.delegate,
-];
 
 const DEFAULT_INSTRUCTIONS = DEFAULT_BOT_INSTRUCTIONS;
 
@@ -210,7 +193,7 @@ function ToggleRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-2 text-sm">{label}</span>
         {description && (
-          <span className="truncate text-xs text-muted-foreground">
+          <span className="text-xs text-pretty break-words text-muted-foreground">
             {description}
           </span>
         )}
@@ -329,13 +312,11 @@ function useBotModel(
 }
 
 function initialAccess({
-  tools = DEFAULT_TOOLS,
   mcpServers = [],
   webSearchProvider = null,
   desktopModel,
 }: Partial<BotInput> = {}) {
   return {
-    tools,
     mcpServers,
     webSearchProvider,
     desktopProvider: desktopModel?.provider ?? "",
@@ -345,7 +326,6 @@ function initialAccess({
 
 function useBotAccess(initial?: BotInput) {
   const start = initialAccess(initial);
-  const [tools, setTools] = useState<Array<string>>(start.tools);
   const [mcpServers, setMcpServers] = useState<Array<string>>(start.mcpServers);
 
   const [webSearchProvider, setWebSearchProvider] = useState(
@@ -356,8 +336,6 @@ function useBotAccess(initial?: BotInput) {
   const [desktopModel, setDesktopModel] = useState(start.desktopModel);
 
   return {
-    tools,
-    setTools,
     mcpServers,
     setMcpServers,
     webSearchProvider,
@@ -379,41 +357,6 @@ function isConfigured(providers: Array<Provider>, id: string) {
   return providers.find((each) => each.provider === id)?.configured ?? false;
 }
 
-function AvatarPicker({
-  id,
-  value,
-  onChange,
-}: {
-  id: string;
-  value: Bot["avatar"];
-  onChange: (value: Bot["avatar"]) => void;
-}) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            aria-label="Change avatar"
-            className="relative shrink-0 rounded-3xl p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          />
-        }
-      >
-        <BotAvatar bot={{ id, avatar: value }} size={96} live />
-        <span className="absolute -right-1 -bottom-1 rounded-full bg-background p-2">
-          <IconPencil className="size-4" />
-        </span>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="max-h-[80dvh] w-[min(30rem,calc(100vw-2rem))] overflow-y-auto"
-      >
-        <AvatarEditor value={value} onChange={onChange} />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 function DesktopModelFields({
   providers,
   access,
@@ -425,7 +368,7 @@ function DesktopModelFields({
     access;
 
   return (
-    <div className="grid gap-4 bg-muted/30 py-3 pr-3 pl-8 sm:grid-cols-2">
+    <div className="flex flex-col gap-4 bg-muted/30 py-3 pr-3 pl-8">
       <Field>
         <FieldLabel htmlFor="desktop-provider">Desktop job provider</FieldLabel>
         <ProviderSelect
@@ -453,50 +396,6 @@ function DesktopModelFields({
         </Field>
       )}
     </div>
-  );
-}
-
-function CapabilitiesSection({
-  initial,
-  capabilities,
-  providers,
-  access,
-}: {
-  initial: BotInput | undefined;
-  capabilities: Capabilities | undefined;
-  providers: Array<Provider>;
-  access: ReturnType<typeof useBotAccess>;
-}) {
-  const { tools, setTools } = access;
-  const has = (tool: string) => tools.includes(tool);
-
-  const shownCapabilities = CAPABILITIES.filter(
-    ({ tool }) =>
-      (tool !== BOT_TOOL.coding && tool !== BOT_TOOL.desktop) ||
-      capabilities?.[tool] ||
-      initial?.tools?.includes(tool),
-  );
-
-  return (
-    <DisclosureRow
-      title="Capabilities"
-      summary={`${shownCapabilities.filter(({ tool }) => has(tool)).length} of ${shownCapabilities.length} on`}
-    >
-      {shownCapabilities.map((capability) => (
-        <Fragment key={capability.tool}>
-          <ToggleRow
-            id={`tool-${capability.tool}`}
-            label={capability.label}
-            description={capability.help}
-            checked={has(capability.tool)}
-            onChange={(on) => setTools(toggle(tools, capability.tool, on))}
-          />
-          {capability.tool === BOT_TOOL.desktop && has(BOT_TOOL.desktop) && (
-            <DesktopModelFields providers={providers} access={access} />
-          )}
-        </Fragment>
-      ))}
-    </DisclosureRow>
   );
 }
 
@@ -624,13 +523,10 @@ function ModelSettings({
 
   return (
     <FieldSet>
-      <FieldLegend className="sr-only">Model</FieldLegend>
-      <FieldGroup
-        className={cn(
-          "grid gap-4",
-          options.length > 1 ? "sm:grid-cols-[1fr_1fr_9rem]" : "sm:grid-cols-2",
-        )}
-      >
+      <FieldLegend variant="label" className="sr-only">
+        Model
+      </FieldLegend>
+      <FieldGroup className="grid gap-4 @md/field-group:grid-cols-2">
         <ProviderField providers={providers} selection={selection} />
         <Field>
           <FieldLabel htmlFor="model">Model</FieldLabel>
@@ -680,44 +576,43 @@ function ModelSettings({
 function BotIdentityFields({
   botId,
   details,
-  failed,
+  invalid,
+  actions,
 }: {
   botId: string | undefined;
   details: ReturnType<typeof useBotDetails>;
-  failed: boolean;
+  invalid: boolean;
+  actions: ReactNode;
 }) {
-  const { avatar, name, description, change } = details;
+  const { avatar, name, change } = details;
 
   return (
-    <div className="flex items-start gap-6">
-      <AvatarPicker
-        id={botId ?? ""}
-        value={avatar}
-        onChange={(next) => change({ avatar: next })}
-      />
-
-      <FieldGroup className="flex-1 gap-4">
-        <Field data-invalid={(failed && !name.trim()) || undefined}>
-          <FieldLabel htmlFor="name">Name</FieldLabel>
-          <Input
-            id="name"
-            required
-            maxLength={MAX_BOT_NAME_CHARS}
-            value={name}
-            onChange={(event) => change({ name: event.target.value })}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="description">Description</FieldLabel>
-          <Input
-            id="description"
-            maxLength={MAX_BOT_DESCRIPTION_CHARS}
-            placeholder="What this bot is for"
-            value={description}
-            onChange={(event) => change({ description: event.target.value })}
-          />
-        </Field>
-      </FieldGroup>
+    <div className="flex items-center gap-3">
+      <div
+        role="img"
+        aria-label="Bot avatar"
+        className="grid size-12 shrink-0 place-items-center rounded-xl bg-muted/50"
+      >
+        <BotAvatar bot={{ id: botId ?? "", avatar }} size={40} live />
+      </div>
+      <Field className="min-w-0 flex-1" data-invalid={invalid || undefined}>
+        <FieldLabel htmlFor="name" className="sr-only">
+          Name
+        </FieldLabel>
+        <Input
+          id="name"
+          required
+          placeholder="Name"
+          maxLength={MAX_BOT_NAME_CHARS}
+          aria-invalid={invalid || undefined}
+          className="h-10 font-heading text-lg font-semibold md:text-lg"
+          value={name}
+          onChange={(event) => change({ name: event.target.value })}
+        />
+      </Field>
+      {actions && (
+        <div className="flex shrink-0 items-center gap-1">{actions}</div>
+      )}
     </div>
   );
 }
@@ -731,7 +626,7 @@ function botInput(
   const { avatar, name, description, instructions, memory, enabled } = details;
 
   const { provider, model, level } = selection;
-  const { tools, mcpServers, desktopProvider, desktopModel } = access;
+  const { mcpServers, desktopProvider, desktopModel } = access;
 
   return {
     name: name.trim(),
@@ -743,7 +638,6 @@ function botInput(
     provider,
     model: model.trim(),
     inference: { ...initial?.inference, thinkingLevel: level },
-    tools,
     webSearchProvider: access.webSearchProvider,
     mcpServers: [...mcpServers].sort(),
     desktopModel:
@@ -781,28 +675,26 @@ function BotSettingsLinks({ botId }: { botId: string | undefined }) {
   );
 }
 
-function BotEnabledField({
+function DescriptionField({
   formId,
-  enabled,
-  onEnabledChange,
+  details,
 }: {
   formId: string;
-  enabled: boolean;
-  onEnabledChange: (enabled: boolean) => void;
+  details: ReturnType<typeof useBotDetails>;
 }) {
   return (
-    <Field orientation="horizontal" className="p-3">
-      <FieldContent>
-        <FieldLabel htmlFor={`${formId}-enabled`}>Enabled</FieldLabel>
-        <FieldDescription>
-          A paused bot keeps its chat but takes no new work. Pausing stops what
-          it is doing.
-        </FieldDescription>
-      </FieldContent>
-      <Switch
-        id={`${formId}-enabled`}
-        checked={enabled}
-        onCheckedChange={onEnabledChange}
+    <Field>
+      <FieldLabel htmlFor={`${formId}-description`} className="text-base">
+        Description
+      </FieldLabel>
+      <Input
+        id={`${formId}-description`}
+        maxLength={MAX_BOT_DESCRIPTION_CHARS}
+        placeholder="What this bot is for"
+        value={details.description}
+        onChange={(event) =>
+          details.change({ description: event.target.value })
+        }
       />
     </Field>
   );
@@ -817,10 +709,16 @@ function InstructionsField({
 }) {
   return (
     <Field>
-      <FieldLabel htmlFor={`${formId}-instructions`}>Instructions</FieldLabel>
+      <FieldLabel htmlFor={`${formId}-instructions`} className="text-base">
+        Instructions
+      </FieldLabel>
+      <FieldDescription>
+        The bot reads these instructions from <code>SOUL.md</code> at the start
+        of every turn.
+      </FieldDescription>
       <Textarea
         id={`${formId}-instructions`}
-        className="min-h-32"
+        className="max-h-[60vh] min-h-24 overflow-y-auto leading-relaxed"
         maxLength={MAX_INSTRUCTIONS_CHARS}
         value={details.instructions}
         onChange={(event) =>
@@ -840,19 +738,20 @@ function MemoryField({
 }) {
   return (
     <Field>
-      <FieldLabel htmlFor={`${formId}-memory`}>Memory</FieldLabel>
+      <FieldLabel htmlFor={`${formId}-memory`} className="text-base">
+        Memory
+      </FieldLabel>
+      <FieldDescription>
+        The bot reads and updates this note in its <code>MEMORY.md</code> file.
+      </FieldDescription>
       <Textarea
         id={`${formId}-memory`}
-        className="min-h-32 font-mono text-sm"
+        className="max-h-[60vh] min-h-24 overflow-y-auto font-mono text-sm"
         maxLength={MAX_MEMORY_CHARS}
         placeholder="Markdown notes this bot remembers across chats."
         value={details.memory}
         onChange={(event) => details.change({ memory: event.target.value })}
       />
-      <FieldDescription>
-        A markdown note loaded into the bot&apos;s prompt. When Memory is on,
-        the bot can update it itself.
-      </FieldDescription>
     </Field>
   );
 }
@@ -890,61 +789,92 @@ function WebSearchProviderField({
   );
 }
 
+type BotTab = "profile" | "setup";
+
+function setupProblems(fields: ReturnType<typeof useBotFields>) {
+  const { selection } = fields;
+
+  if (!selection.provider) {
+    return ["Choose a provider on the Setup tab."];
+  }
+
+  if (!selection.model.trim()) {
+    return ["Choose a model on the Setup tab."];
+  }
+
+  if (!selection.previewReady) {
+    return [
+      selection.previewError
+        ? "Reasoning options could not load. Retry on the Setup tab."
+        : "Reasoning options are still loading. Try again in a moment.",
+    ];
+  }
+
+  return [];
+}
+
 function BotFieldSections({
-  initial,
-  botId,
+  fields: { botId, providers, details, selection, access },
   formId,
-  details,
-  selection,
-  access,
-  providers,
   capabilities,
   servers,
   includeSettingsLinks,
-  failed,
+  tab,
+  onTabChange,
 }: {
-  initial: BotInput | undefined;
-  botId: string | undefined;
+  fields: ReturnType<typeof useBotFields>;
   formId: string;
-  details: ReturnType<typeof useBotDetails>;
-  selection: ReturnType<typeof useBotModel>;
-  access: ReturnType<typeof useBotAccess>;
-  providers: Array<Provider>;
   capabilities: Capabilities | undefined;
   servers: Array<McpServer>;
   includeSettingsLinks: boolean;
-  failed: boolean;
+  tab: BotTab;
+  onTabChange: (tab: BotTab) => void;
 }) {
   return (
-    <>
-      <BotIdentityFields botId={botId} details={details} failed={failed} />
-      <ModelSettings providers={providers} selection={selection} />
-      <InstructionsField formId={formId} details={details} />
-      <MemoryField formId={formId} details={details} />
-      <div className="flex flex-col divide-y rounded-lg border">
-        <CapabilitiesSection
-          initial={initial}
-          capabilities={capabilities}
-          providers={providers}
-          access={access}
-        />
-        {access.tools.includes(BOT_TOOL.web) && (
+    <Tabs
+      value={tab}
+      onValueChange={(next) =>
+        onTabChange(next === "setup" ? "setup" : "profile")
+      }
+    >
+      <TabsList variant="line">
+        <TabsTrigger type="button" value="profile">
+          Profile
+        </TabsTrigger>
+        <TabsTrigger type="button" value="setup">
+          Setup
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent
+        keepMounted
+        value="profile"
+        className="flex min-w-0 flex-col gap-6 pt-4"
+      >
+        <DescriptionField formId={formId} details={details} />
+        <InstructionsField formId={formId} details={details} />
+        <MemoryField formId={formId} details={details} />
+      </TabsContent>
+      <TabsContent
+        keepMounted
+        value="setup"
+        className="flex min-w-0 flex-col gap-5 pt-4"
+      >
+        <ModelSettings providers={providers} selection={selection} />
+        <div className="flex flex-col divide-y rounded-lg border">
+          {capabilities?.desktop && (
+            <DesktopModelFields providers={providers} access={access} />
+          )}
           <WebSearchProviderField formId={formId} access={access} />
-        )}
-        <IntegrationsSection
-          botId={botId}
-          servers={servers}
-          value={access.mcpServers}
-          onChange={access.setMcpServers}
-        />
-        {includeSettingsLinks && <BotSettingsLinks botId={botId} />}
-        <BotEnabledField
-          formId={formId}
-          enabled={details.enabled}
-          onEnabledChange={(enabled) => details.change({ enabled })}
-        />
-      </div>
-    </>
+          <IntegrationsSection
+            botId={botId}
+            servers={servers}
+            value={access.mcpServers}
+            onChange={access.setMcpServers}
+          />
+          {includeSettingsLinks && <BotSettingsLinks botId={botId} />}
+        </div>
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -960,66 +890,80 @@ export function useBotFields(initial?: BotInput, botId?: string) {
     !selection.model.trim() ||
     !selection.previewReady;
 
-  return {
-    initial,
-    botId,
-    providers,
-    details,
-    selection,
-    access,
-    invalid,
-    value: () => botInput(initial, details, selection, access),
-  };
+  return { initial, botId, providers, details, selection, access, invalid };
 }
 
 export function BotFields({
-  fields: { initial, botId, providers, details, selection, access, invalid },
+  fields,
   onSubmit,
   formId,
+  actions,
   failed = false,
   includeSettingsLinks = false,
 }: {
   fields: ReturnType<typeof useBotFields>;
-  onSubmit?: (input: BotInput) => void;
+  onSubmit: (input: BotInput) => void;
   formId: string;
+  actions?: ReactNode;
   failed?: boolean;
   includeSettingsLinks?: boolean;
 }) {
   const capabilities = useQuery(capabilitiesQuery).data;
   const servers = useQuery(mcpServersQuery).data ?? [];
-  const sections = (
-    <BotFieldSections
-      initial={initial}
-      botId={botId}
-      formId={formId}
-      details={details}
-      selection={selection}
-      access={access}
-      providers={providers}
-      capabilities={capabilities}
-      servers={servers}
-      includeSettingsLinks={includeSettingsLinks}
-      failed={failed}
-    />
-  );
-
-  if (!onSubmit) {
-    return <div className="flex flex-col gap-8">{sections}</div>;
-  }
+  const [tab, setTab] = useState<BotTab>("profile");
+  const [attempted, setAttempted] = useState(false);
+  const { initial, details, selection, access } = fields;
+  const nameMissing = !details.name.trim();
+  const problems = [
+    ...(nameMissing ? ["Give the bot a name."] : []),
+    ...setupProblems(fields),
+  ];
 
   return (
     <form
       id={formId}
-      className="flex flex-col gap-8"
+      noValidate
+      className="@container/bot-form flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (!invalid) {
-          onSubmit(botInput(initial, details, selection, access));
+        if (problems.length > 0) {
+          setAttempted(true);
+
+          if (!nameMissing) {
+            setTab("setup");
+          }
+
+          return;
         }
+
+        onSubmit(botInput(initial, details, selection, access));
       }}
     >
-      {sections}
+      <BotIdentityFields
+        botId={fields.botId}
+        details={details}
+        invalid={(failed || attempted) && nameMissing}
+        actions={actions}
+      />
+      {attempted && problems.length > 0 && (
+        <FieldError>
+          {problems.map((problem) => (
+            <span key={problem} className="block">
+              {problem}
+            </span>
+          ))}
+        </FieldError>
+      )}
+      <BotFieldSections
+        fields={fields}
+        formId={formId}
+        capabilities={capabilities}
+        servers={servers}
+        includeSettingsLinks={includeSettingsLinks}
+        tab={tab}
+        onTabChange={setTab}
+      />
     </form>
   );
 }

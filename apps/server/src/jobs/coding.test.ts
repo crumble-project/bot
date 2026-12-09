@@ -1,5 +1,5 @@
 import { afterEach, expect, setDefaultTimeout } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Effect } from "effect";
@@ -238,7 +238,7 @@ function open(
   steps: FauxResponseFactory,
   agent: Agent,
   callbacks: Partial<
-    Pick<RuntimeCallbacks, "readMemory" | "skillLibrary" | "library">
+    Pick<RuntimeCallbacks, "readProfileFile" | "skillLibrary" | "library">
   > = {},
 ) {
   const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
@@ -313,7 +313,9 @@ test("a coding job works in the workspace and reports to the bot's chat once", a
 
   expect(workspaces.synced).toEqual([agent.id, agent.id]);
 
-  expect(offered.get("bot")).toContain("coding");
+  expect(offered.get("bot")).toEqual(
+    expect.arrayContaining(["read_file", "write_file", "edit_file", "coding"]),
+  );
   expect(offered.get("job")).toContain("ask_owner");
   expect(offered.get("job")).not.toContain("coding");
 });
@@ -578,7 +580,7 @@ test("only starting a job shows its card in the chat", async () => {
   ]);
 });
 
-test("a bot without the coding tool is offered none", async () => {
+test("a legacy bot with an empty tools list can use the configured workspace", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const { agent } = setup(dir, []);
@@ -606,9 +608,7 @@ test("a bot without the coding tool is offered none", async () => {
     ),
   );
 
-  expect(offered.get("bot")).not.toContain("coding");
-  expect(workspaces.envs).toBe(0);
-  expect(existsSync(join(dir, "workspace"))).toBe(false);
+  expect(offered.get("bot")).toContain("coding");
 });
 
 function directScript(

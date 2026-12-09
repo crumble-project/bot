@@ -77,7 +77,6 @@ import { Rescue } from "../rescue/rescue";
 import { RescueControlHub } from "../rescue/control-hub";
 import { rescueTools } from "../rescue/rescue-tool";
 import { eventPayloadTools } from "../automations/event-tools";
-import { usesDesktop } from "../contract/tools";
 import type { ServerSettings } from "./server-settings";
 import type { EmulateProfile } from "../providers/emulate-profile";
 
@@ -131,7 +130,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
         wantsDesktop: (agentId: string) => {
           const agent = Effect.runSync(agents.get(agentId));
 
-          return agent !== null && usesDesktop(agent);
+          return agent !== null;
         },
         size: () => ({
           cpus: serverSettings().workspaceCpus,

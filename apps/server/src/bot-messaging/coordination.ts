@@ -6,7 +6,6 @@ import { Effect, Layer } from "effect";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
 import { BotMessaging } from "./bot-messaging";
 import { toolOutput } from "../shared/tool-output";
-import { BOT_TOOL } from "../contract/tools";
 import { MAX_MESSAGE_CHARS, MAX_WAIT_SECONDS } from "../shared/limits";
 
 const receiptSchema = Type.Object({
@@ -165,7 +164,7 @@ export function coordinationExtension(agent: Agent, messaging: Messaging) {
 
   return defineExtension({
     name: "coordination",
-    tools: agent.tools.includes(BOT_TOOL.delegate) ? tools : [],
+    tools,
   });
 }
 

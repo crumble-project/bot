@@ -32,7 +32,6 @@ import { EventMessage, ToolResultRow, shownInChat } from "./chat-cards";
 import { PendingDecisions } from "./pending-decisions";
 import { Composer } from "@/features/chat/composer";
 import { MobileSidebarTrigger } from "@/components/page";
-import { BOT_TOOL } from "@crumble/server/contract/tools";
 
 const replyToOf = (replyTo: Message | null, botName: string) => {
   if (!replyTo) {
@@ -93,10 +92,6 @@ function useDetails() {
 }
 
 function mentionableBots(bot: Bot, bots: Array<Bot>) {
-  if (!bot.tools.includes(BOT_TOOL.delegate)) {
-    return [];
-  }
-
   return bots.filter((other) => other.enabled && other.id !== bot.id);
 }
 

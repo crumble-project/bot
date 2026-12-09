@@ -4,7 +4,7 @@ import type { Extension } from "@earendil-works/pi-durable";
 import { Context, Effect, Layer, Predicate } from "effect";
 import type { Agent } from "../contract/agents";
 import { ProviderModels } from "../providers/providers";
-import type { MemoryStore } from "../memory/memory-tool";
+import type { ProfileFiles } from "./profile-file-tools";
 import { SettingsRepository } from "../shared/settings-repository";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotExtensions } from "../bot-ports/bot-extensions";
@@ -24,9 +24,8 @@ import type { McpServerInput } from "../axon/mcp-guard";
 
 export const OWNER_TIMEZONE = "owner-timezone";
 
-export type RuntimeCallbacks = MemoryStore & {
+export type RuntimeCallbacks = ProfileFiles & {
   models: Models;
-  currentAgent: (agent: Agent) => Agent | null;
   ownerTimezone: () => string | undefined;
   skillLibrary: BotSkills["Service"];
   library: Library["Service"];
@@ -128,24 +127,16 @@ export class BotRuntime extends Context.Service<
             return Predicate.isString(timezone) ? timezone : undefined;
           },
           extensions: (agent) => extensions.forAgent(agent),
-          readMemory: (agentId) =>
-            Effect.runPromise(
-              agents
-                .get(agentId)
-                .pipe(Effect.map((agent) => agent?.memory ?? "")),
-            ),
-          writeMemory: async (agentId, content, expectedProfileRevision) => {
+          readProfileFile: (id, path) =>
+            Effect.runSync(agents.readProfileFile(id, path)),
+          writeProfile: async (id, patch, revision) => {
             const result = await Effect.runPromise(
-              agents.setMemory(agentId, content, expectedProfileRevision).pipe(
-                Effect.match({
-                  onFailure: (error) => ({ error }),
-                  onSuccess: () => ({}),
-                }),
-              ),
+              agents.update(id, patch, revision).pipe(Effect.result),
             );
-            if ("error" in result) {
-              throw result.error;
+            if (result._tag === "Failure") {
+              throw result.failure;
             }
+            return result.success;
           },
         };
 

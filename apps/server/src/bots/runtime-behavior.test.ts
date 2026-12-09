@@ -22,6 +22,8 @@ import { defaultAvatarDefinition } from "../contract/avatar";
 import type { AvailableSkill } from "../skills/skill-library";
 import type { BotSkills } from "../skills/skills";
 import { standaloneSkills } from "../skills/skills-test-support";
+import { AgentRepository } from "../bot-store/agent-repository";
+import { readProfile } from "../bot-store/profile-folder";
 import { axonRuntime, axonTest as test } from "../../test/support/axon-runtime";
 
 const directories: string[] = [];
@@ -112,6 +114,63 @@ function setup(
   return { runtime, faux };
 }
 
+test("chat updates avatar.json through write_file", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "crumble-avatar-runtime-"));
+  directories.push(directory);
+  const store = new Store(directory);
+  const stored = store.createAgent(
+    agentInput.parse({ name: "Aster", tools: [] }),
+  );
+  const repo = store.run(AgentRepository);
+  const offered: string[] = [];
+  const { runtime, faux } = setup({
+    currentAgent: (snapshot) => store.getAgent(snapshot.id),
+    writeProfile: (id, patch, expected) =>
+      store.runtime.runPromise(repo.update(id, patch, expected)),
+  });
+  faux.setResponses([
+    (context) => {
+      offered.push(
+        ...context.messages.flatMap((message) =>
+          message.role === "system"
+            ? (message.toolsAdded ?? []).map((tool) => tool.name)
+            : [],
+        ),
+      );
+      return fauxAssistantMessage(
+        fauxToolCall("write_file", {
+          path: "avatar.json",
+          content: JSON.stringify({ ...agent.avatar, color: "#123456" }),
+        }),
+        { stopReason: "toolUse" },
+      );
+    },
+    fauxAssistantMessage("Saved."),
+  ]);
+  const agent = { ...stored, provider: "faux" as never, model: "test" };
+  try {
+    const conversation = await runtime.openChat(agent);
+    expect(
+      (
+        await runtime.wait(
+          await runtime.submit(agent, conversation, "Change your body color"),
+          agent,
+        )
+      ).status,
+    ).toBe("done");
+    expect(offered).toEqual(
+      expect.arrayContaining(["read_file", "write_file", "edit_file"]),
+    );
+    expect(offered).not.toContain("memory");
+    expect(offered).not.toContain("avatar");
+    expect(
+      readProfile(join(directory, "profiles"), agent.id).avatar.color,
+    ).toBe("#123456");
+  } finally {
+    store.close();
+  }
+});
+
 bunTest("saved credentials rotate without opening a new runtime", async () => {
   const directory = mkdtempSync(join(tmpdir(), "crumble-credentials-"));
   directories.push(directory);
@@ -179,7 +238,7 @@ test.each(["replaced", "cleared"] as const)(
   "an open chat uses the admitted identity, instructions and %s memory from its first turn",
   async (change) => {
     const { runtime, faux } = setup({
-      readMemory: () => "unrelated store revision",
+      readProfileFile: () => "unrelated store revision",
     });
     const initial = {
       ...makeAgent(),
@@ -241,7 +300,7 @@ test("profile edits, skills and memory reach the next request without leaking be
   >();
 
   const { runtime, faux } = setup({
-    readMemory: () => {
+    readProfileFile: () => {
       throw new Error("Prompt configuration must use the admitted profile");
     },
     skillLibrary: fakeLibrary((agent) =>

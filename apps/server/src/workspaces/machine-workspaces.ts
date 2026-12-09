@@ -420,8 +420,7 @@ class Workspace {
 
       if (this.owner.imageFor(this.agentId) !== desktopImage) {
         return yield* new DesktopNotEnabled({
-          message:
-            "This bot has no bot desktop: it does not have the desktop tool",
+          message: "The configured workspace image has no desktop",
         });
       }
 
@@ -489,8 +488,7 @@ class Workspace {
 
       if (running.machine.image !== desktopImage) {
         return yield* new DesktopNotEnabled({
-          message:
-            "This bot has no bot desktop: it does not have the desktop tool",
+          message: "The running workspace image has no desktop",
         });
       }
 

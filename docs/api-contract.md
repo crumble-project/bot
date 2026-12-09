@@ -2,6 +2,10 @@
 
 `bot` generates the HTTP and server-sent event (SSE) specifications from its Zod route and response schemas. A running server serves the same document at `GET /openapi.json` without authentication; client integrations should read it there or from `openapi/`. The OpenAPI `info.version` is a required document field, not a release identifier. Nothing enforces compatibility: coordinate breaking changes with the client repositories by hand.
 
+## Bot tool availability
+
+The bot `tools` array is accepted for compatibility with older clients. An empty array no longer disables memory, web search, messaging, or jobs. Availability depends on the installation, provider configuration, and conversation context. Creating another bot still requires approval; credential and integration assignments remain separate.
+
 ## Exported artifacts
 
 ```bash
@@ -53,7 +57,7 @@ Contract version `6.0.0` intentionally replaces the `avatar` string with one val
 The definition uses Open Bot Avatar v1 geometry in a `0 0 100 100` viewBox.
 The server checks geometry with `validateAvatar` and accepts colors only as `#rgb` or `#rrggbb`.
 Invalid input returns `400`, including the geometry validator's error messages.
-The optional `material` is `flat` or `fluffy`; absent means `flat`. A patch whose `avatar` omits it keeps the stored material, so clients that don't know it can save the rest.
+The optional `material` accepts the pinned Open Bot Avatar library's `materialIds`: `flat`, `fluffy`, or `glass`. Absent means `flat`. A patch whose `avatar` omits it keeps the stored material, so clients that don't know it can save the rest.
 Omitting `avatar` from a patch preserves it. Omitting it on create selects fresh gallery geometry from the bot ID, with library default colors.
 Legacy string input returns `400`. JSON imports contain the definition alone; the editor sets colors separately.
 

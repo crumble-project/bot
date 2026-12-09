@@ -21,7 +21,6 @@ export type JobExtensions = {
 
 export type JobKindContribution = {
   kind: string;
-  enabled: (agent: Agent) => boolean;
   extensions: (agent: Agent) => JobExtensions;
 };
 
@@ -114,9 +113,7 @@ export const jobExtensions = (
   kinds: ReadonlyArray<JobKindContribution>,
   agent: Agent,
 ): JobExtensions => {
-  const enabled = kinds.flatMap((kind) =>
-    kind.enabled(agent) ? [kind.extensions(agent)] : [],
-  );
+  const enabled = kinds.map((kind) => kind.extensions(agent));
 
   return {
     chat: enabled.flatMap((extensions) => extensions.chat),

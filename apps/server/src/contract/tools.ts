@@ -1,5 +1,4 @@
 import { JOB_KINDS } from "../shared/job-kinds";
-import type { Agent } from "./agents";
 
 export const CODING_TOOL_NAME = JOB_KINDS.coding.toolName;
 export const DESKTOP_TOOL_NAME = JOB_KINDS.desktop.toolName;
@@ -17,7 +16,6 @@ export const WEB_SEARCH_TOOL_NAME = "web_search";
 export const WEB_EXTRACT_TOOL_NAME = "web_extract";
 export const HISTORY_SEARCH_TOOL_NAME = "history_search";
 export const HISTORY_READ_TOOL_NAME = "history_read";
-export const MEMORY_TOOL_NAME = "memory";
 
 export const SKILL_TOOL_NAME = "skill";
 export const SKILL_MANAGE_TOOL_NAME = "skill_manage";
@@ -48,8 +46,5 @@ export const BOT_TOOL = {
   schedule: "schedule",
   codemode: "codemode",
 } as const;
-
-export const usesDesktop = (agent: Pick<Agent, "tools">) =>
-  agent.tools.includes(BOT_TOOL.desktop);
 
 export const STANDARD_TOOLS = [BOT_TOOL.schedule, BOT_TOOL.codemode];

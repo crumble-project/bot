@@ -6,9 +6,11 @@ import {
   ProfileConflict,
   profileRevision,
   readProfile,
+  readProfileFile,
   removeProfile,
   updateProfile,
 } from "./profile-folder";
+import type { ProfileFile } from "./profile-folder";
 import { asc, eq, ne, or } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import { z } from "zod";
@@ -71,6 +73,10 @@ export class AgentRepository extends Context.Service<
   {
     readonly list: Effect.Effect<Array<Agent>>;
     readonly get: (agentId: string) => Effect.Effect<Agent | null>;
+    readonly readProfileFile: (
+      agentId: string,
+      path: ProfileFile,
+    ) => Effect.Effect<string>;
     readonly create: (
       input: AgentInput,
       agentId?: string,
@@ -340,6 +346,8 @@ export class AgentRepository extends Context.Service<
         return AgentRepository.of({
           list,
           get,
+          readProfileFile: (id, path) =>
+            Effect.sync(() => readProfileFile(root, id, path)),
           create,
           update,
           setMemory,

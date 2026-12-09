@@ -452,7 +452,7 @@ const desktopFailures: Array<{
     error: new DesktopNotEnabled({
       message: failure("DesktopNotEnabled").message,
     }),
-    reason: "This bot needs the desktop tool for its bot desktop",
+    reason: "The bot desktop is unavailable",
   },
   {
     error: new WorkspaceBootFailed(failure("WorkspaceBootFailed")),
