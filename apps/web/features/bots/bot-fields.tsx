@@ -6,7 +6,6 @@ import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { Badge } from "@/components/ui/badge";
 import {
   Field,
-  FieldContent,
   FieldDescription,
   FieldError,
   FieldGroup,
@@ -676,33 +675,6 @@ function BotSettingsLinks({ botId }: { botId: string | undefined }) {
   );
 }
 
-function BotEnabledField({
-  formId,
-  enabled,
-  onEnabledChange,
-}: {
-  formId: string;
-  enabled: boolean;
-  onEnabledChange: (enabled: boolean) => void;
-}) {
-  return (
-    <Field orientation="horizontal" className="items-start! p-3">
-      <Switch
-        id={`${formId}-enabled`}
-        checked={enabled}
-        onCheckedChange={onEnabledChange}
-      />
-      <FieldContent>
-        <FieldLabel htmlFor={`${formId}-enabled`}>Enabled</FieldLabel>
-        <FieldDescription>
-          A paused bot keeps its chat but takes no new work. Pausing stops what
-          it is doing.
-        </FieldDescription>
-      </FieldContent>
-    </Field>
-  );
-}
-
 function DescriptionField({
   formId,
   details,
@@ -889,11 +861,6 @@ function BotFieldSections({
       >
         <ModelSettings providers={providers} selection={selection} />
         <div className="flex flex-col divide-y rounded-lg border">
-          <BotEnabledField
-            formId={formId}
-            enabled={details.enabled}
-            onEnabledChange={(next) => details.change({ enabled: next })}
-          />
           {capabilities?.desktop && (
             <DesktopModelFields providers={providers} access={access} />
           )}
