@@ -215,11 +215,6 @@ async function render(bot?: Bot, desktop = false) {
       await act(async () => tab.click());
       await settle();
     },
-    toggleEnabled: async () => {
-      await act(async () =>
-        container.querySelector<HTMLElement>("#bot-form-enabled")!.click(),
-      );
-    },
     submit: async () => {
       await act(async () =>
         container.querySelector<HTMLFormElement>("form")!.requestSubmit(),
@@ -544,12 +539,12 @@ for (const desktop of [false, true]) {
   });
 }
 
-test("one draft spans the Profile and Setup tabs and saves together", async () => {
+test("switching tabs and saving a profile edit leaves a paused bot paused", async () => {
   const view = await render(
     agentFixture({
       id: "bot",
       name: "Bot",
-      enabled: true,
+      enabled: false,
       profileRevision: "original",
     }),
   );
@@ -560,7 +555,7 @@ test("one draft spans the Profile and Setup tabs and saves together", async () =
     await view.editMemory("Draft written on Profile");
     await view.openTab("Setup");
     expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
-    await view.toggleEnabled();
+    expect(view.container.querySelector("#bot-form-enabled")).toBeNull();
     await view.openTab("Profile");
     expect(
       view.container.querySelector<HTMLTextAreaElement>("#bot-form-memory")!
@@ -570,7 +565,6 @@ test("one draft spans the Profile and Setup tabs and saves together", async () =
     expect(view.requests).toEqual([
       {
         memory: "Draft written on Profile",
-        enabled: false,
         expectedProfileRevision: "original",
       },
     ]);

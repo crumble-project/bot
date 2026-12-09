@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The bot editor no longer shows an **Enabled** switch on the **Setup** tab. Editing a paused bot leaves it paused.
+
 - Bot avatars support **Glass** alongside **Flat** and **Fluffy**. The API and web editor use the pinned avatar library's material catalog. Non-flat finishes show on animated web avatars at least 32 pixels wide; smaller avatars and static previews stay flat. The bot profile shows the avatar without an editor popover. Ask a bot in chat to update its own `avatar.json`.
 - Bot profiles are portable folders. Download a bot’s `SOUL.md` (identity and instructions), `MEMORY.md`, `avatar.json`, and bot-specific skills, edit them offline, then import the folder as a new bot or update the original. Existing bots keep their IDs. Back up the entire data directory before upgrading.
 - **New bot** first asks whether to **Start from scratch** or **Import from folder**. An existing bot's **Bot actions** menu now lists only **Download profile**, **Update from folder**, **Duplicate**, and **Delete**.
