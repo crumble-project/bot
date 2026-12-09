@@ -72,6 +72,18 @@ Inspect, pin, or delete skills in **Settings** > **Skills**. To add or change
 a bot's skills, chat with the bot—skills are behavior, so the bot manages its
 own skills directly and every change is recorded in **Activity**.
 
+### Read a bot’s skills offline
+
+Each bot-specific skill has a `SKILL.md` file under `profiles/BOT_ID/skills/SKILL_ID/`.
+Replace `BOT_ID` and `SKILL_ID` with the bot and skill IDs. The YAML header
+holds the skill’s name and description. The body contains its instructions.
+Supporting Markdown files live in `references/` beside `SKILL.md`.
+
+Copy the skill directory to read the instructions and references without a
+Crumble account. To edit an existing skill on the host, keep its directory
+name unchanged. Direct file edits don’t create entries in **Activity**.
+Default skills stay in the shared skills directory, outside the bot’s profile.
+
 ### Installing External Skills
 
 There are two ways to add skills written outside Crumble:
@@ -89,8 +101,7 @@ There are two ways to add skills written outside Crumble:
 
 ## Change History
 
-**Every change to a skill is recorded with its before and after state**, whether
-you or a bot made it. Open the **Activity** page to see the diff and revert any
+Crumble records the before and after state when you or a bot changes a skill through the app. Open the **Activity** page to see the diff and revert any
 change.
 
 ## Pinned Skills

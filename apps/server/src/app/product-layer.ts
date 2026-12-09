@@ -66,19 +66,22 @@ export const productLayer = (dataDir: string) => {
     LibraryRepository.layer,
   ).pipe(Layer.provideMerge(database));
 
+  const withAgents = AgentRepository.layer(dataDir).pipe(
+    Layer.provideMerge(independent),
+  );
+
   const onChanges = Layer.mergeAll(
     SecretRepository.layer,
     PasswordManagerRepository.layer,
     AgentCredentialRepository.layer,
     LoginRepository.layer,
     DesktopFillRepository.layer,
-    SkillRepository.layer,
-  ).pipe(Layer.provideMerge(independent));
+    SkillRepository.layer(dataDir),
+  ).pipe(Layer.provideMerge(withAgents));
 
   const repositories = Layer.mergeAll(
     ProviderCredentialRepository.layer,
     ChangeReverter.layer,
-    AgentRepository.layer(dataDir),
   ).pipe(Layer.provideMerge(onChanges));
 
   return Layer.mergeAll(

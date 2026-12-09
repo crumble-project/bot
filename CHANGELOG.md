@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bot-specific skills now live in `skills/` inside each bot’s profile folder. You can read or edit each `SKILL.md` and its Markdown references offline. Existing skills keep their IDs.
+
 - Bot avatars now live in `avatar.json` beside `SOUL.md` and `MEMORY.md`. Existing avatar designs migrate automatically.
 
 - Chat turns use one snapshot for the bot’s identity, instructions, and memory. The web profile editor and the bot’s memory tool now report a conflict rather than overwriting a newer profile.

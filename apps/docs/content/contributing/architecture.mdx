@@ -38,7 +38,11 @@ CRUMBLE_DATA_DIR/
         │   └── BOT_ID/
         │       ├── SOUL.md
         │       ├── MEMORY.md
-        │       └── avatar.json
+        │       ├── avatar.json
+        │       └── skills/
+        │           └── SKILL_ID/
+        │               ├── SKILL.md
+        │               └── references/
         ├── push.sqlite      push store
         └── agents/
             └── BOT_ID.sqlite    one Pi Durable store per bot
@@ -68,13 +72,13 @@ map to HTTP status codes at the Hono boundary.
 
 ### Product Store and Pi Durable
 
-The profile folder holds identity, memory, and the avatar definition. The product database holds host configuration, and Pi Durable holds conversation history.
+The profile folder holds identity, memory, the avatar definition, and bot-specific skills. The product database holds host configuration, and Pi Durable holds conversation history.
 
-| Store               | File                     | Holds                                                                                                                                                                 |
-| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. |
-| Product SQLite      | `store.sqlite`           | Bot settings, skill packages, `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                   |
-| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding and desktop job conversations, and post-turn reviews.                                           |
+| Store               | File                     | Holds                                                                                                                                                                                                                           |
+| ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. `skills/` holds bot-specific instructions and references. |
+| Product SQLite      | `store.sqlite`           | Bot settings, skill IDs and lifecycle metadata, shared skill records, `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                                     |
+| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding and desktop job conversations, and post-turn reviews.                                                                                                     |
 
 ### Plugins
 

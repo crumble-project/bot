@@ -2,7 +2,6 @@ import { Context, Effect, Layer } from "effect";
 import type { Agent } from "../contract/agents";
 import type { ChangeBy } from "../shared/domain";
 import type { Skill, SkillInput } from "../contract/skills";
-import { atomic, ProductDatabase } from "../shared/product-database";
 import { required } from "../shared/required";
 import { changeByOf } from "../learned-changes/change-source";
 import type { ExecutionRepository } from "../bot-store/execution-repository";
@@ -40,7 +39,6 @@ export class BotSkills extends Context.Service<
     BotSkills,
     Effect.gen(function* () {
       const skills = yield* SkillRepository;
-      const db = yield* ProductDatabase;
       const defaultSkills = yield* DefaultSkills;
       const sources = yield* Effect.context<ExecutionRepository>();
 
@@ -134,7 +132,7 @@ export class BotSkills extends Context.Service<
           const skill = yield* writableBy(skillId);
           yield* skills.delete(skill.id, yield* by(skill.agentId, context));
         }),
-        transaction: atomic(db),
+        transaction: skills.transaction,
       });
     }),
   );

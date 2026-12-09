@@ -21,7 +21,7 @@ Include `users/<account>/files/` inside the data directory. It contains library
 file bytes and extracted text; `store.sqlite` holds their entries. Back up both
 together, not just the database.
 
-Include each account’s `profiles/` directory. After migration, SQLite no longer holds the bot’s name, description, instructions, memory, or avatar. Before upgrading, back up the entire data directory. To roll back, restore that backup rather than running an older server against migrated data.
+Include each account’s `profiles/` directory. After migration, the profile folder holds the bot’s identity, memory, avatar, and bot-specific skill packages. The database alone can’t restore them. Before upgrading, back up the entire data directory. To roll back, restore that backup rather than running an older server against migrated data.
 
 Without the account keys, encrypted provider sign-ins and credentials can't be
 read.

@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { defineAnchorTask } from "../shared/anchor-task";
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, Type } from "@earendil-works/pi-ai";
@@ -467,6 +467,19 @@ test("a bot writes its own skills atomically, after reading them, and every chan
           oldString: "Short",
           newString: "Shorter",
         },
+        { action: "delete", name: "Research" },
+        {
+          action: "create",
+          name: "Temporary",
+          instructions: "Discard me",
+          documents: [{ path: "references/temp.md", content: "Discard too" }],
+        },
+        {
+          action: "patch",
+          name: "Temporary",
+          oldString: "Discard",
+          newString: "Remove",
+        },
         { action: "delete", name: "Missing" },
       ]);
     },
@@ -524,6 +537,9 @@ test("a bot writes its own skills atomically, after reading them, and every chan
     instructions: "Short sentences",
     createdBy: "bot",
   });
+  expect(
+    readdirSync(join(directory, "profiles", stored.id, "skills")).sort(),
+  ).toEqual(skills.map((skill) => skill.id).sort());
 
   const changes = store.listChanges(stored.id);
   expect(changes.map((change) => `${change.actor}:${change.action}`)).toEqual([

@@ -74,6 +74,14 @@ describe("Store", () => {
     const db = new Database(join(dir, "store.sqlite"));
     restoreLegacyProfile(dir, db, agent);
 
+    db.query(
+      "UPDATE skills SET name = ?, description = ?, instructions = ? WHERE id = ?",
+    ).run(skill.name, skill.description, skill.instructions, skill.id);
+    for (const document of skill.documents) {
+      db.query(
+        "INSERT INTO skill_documents(skill_id,path,content) VALUES (?, ?, ?)",
+      ).run(skill.id, document.path, document.content);
+    }
     db.run(
       `DROP TABLE rescue_artifacts;
       DROP TABLE rescue_tasks;
