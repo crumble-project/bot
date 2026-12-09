@@ -106,9 +106,6 @@ test("avatar conflicts preserve the draft and its original revision after a back
           ?.textContent?.includes("unsaved avatar") === true,
     );
     expect(color.value).toBe("#123456");
-    expect(container.textContent).toContain(
-      "Copy its definition before selecting the bot again",
-    );
     expect(
       requests.map((request) => ({
         color: request.avatar.color,

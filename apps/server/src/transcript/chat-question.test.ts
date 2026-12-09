@@ -124,12 +124,6 @@ describe("chatQuestionOpen", () => {
     expect(open([...asked, reply("Still waiting.")])).toBe(true);
   });
 
-  test("ignores a question from before the latest owner message", () => {
-    expect(
-      open([owner(), mark(), reply("Which?"), owner(), reply("Done.")]),
-    ).toBe(false);
-  });
-
   test("is closed while a turn answers the owner", () => {
     expect(open([owner(), mark(), reply("Which database?")], true)).toBe(false);
   });

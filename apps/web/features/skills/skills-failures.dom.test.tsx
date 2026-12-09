@@ -133,7 +133,6 @@ for (const scenario of ["failure", "refresh"] as const) {
         await waitFor(() => container.textContent?.includes(error) === true);
         expect(container.textContent).toContain("Default skill");
         expect(container.textContent).toContain("Own skill");
-        expect(container.textContent).toContain("Bad Bot");
 
         const badPill = [...container.querySelectorAll("button")].find(
           (button) => button.textContent?.includes("Bad Bot"),

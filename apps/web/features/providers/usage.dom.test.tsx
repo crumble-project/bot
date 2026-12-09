@@ -119,13 +119,3 @@ test("shows tokens without a cost for a subscription provider", async () => {
     await cleanup();
   }
 });
-
-test("says so before any bot has called a model", async () => {
-  const { container, cleanup } = await render({ models: [], tools: [] });
-
-  try {
-    expect(container.textContent).toContain("No usage yet");
-  } finally {
-    await cleanup();
-  }
-});

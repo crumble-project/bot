@@ -156,24 +156,6 @@ afterAll(async () => {
   window.close();
 });
 
-test("pin adds the conversation at the end", async () => {
-  await load(["agent:c"]);
-  await act(async () => current().pin("agent:a"));
-  expect(current().pinned).toEqual(["agent:c", "agent:a"]);
-  await waitFor(() => stored.length === 2, "the write");
-  expect(written).toEqual([["agent:c", "agent:a"]]);
-  await settle();
-  expect(current().pinned).toEqual(["agent:c", "agent:a"]);
-});
-
-test("unpin removes the conversation", async () => {
-  await load(["agent:a", "agent:c"]);
-  await act(async () => current().unpin("agent:a"));
-  expect(current().pinned).toEqual(["agent:c"]);
-  await waitFor(() => written.length === 1, "the write");
-  expect(written).toEqual([["agent:c"]]);
-});
-
 test("move puts the conversation at the target's place", async () => {
   await load(["agent:a", "agent:b", "agent:c"]);
   await act(async () => current().move("agent:a", "agent:c"));

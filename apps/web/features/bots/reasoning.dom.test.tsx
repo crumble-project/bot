@@ -204,7 +204,7 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
   document.body.append(container);
   const root = createRoot(container);
   const router = createRouter({ routeTree: createRootRoute() });
-  let submitted = false;
+  let submitted: unknown;
 
   function Harness() {
     const fields = useBotFields({
@@ -218,8 +218,8 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
         <BotFields
           fields={fields}
           formId="bot"
-          onSubmit={() => {
-            submitted = true;
+          onSubmit={(input) => {
+            submitted = input;
           }}
         />
         <button type="button" form="bot" disabled={fields.invalid}>
@@ -247,13 +247,6 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
     expect(
       container.querySelector<HTMLButtonElement>('[form="bot"]')?.disabled,
     ).toBe(true);
-    expect(
-      container.querySelector(
-        'button#model[role="combobox"] [data-slot="select-value"]',
-      )?.textContent,
-    ).toBe("first");
-    expect(container.querySelector("input#model, datalist")).toBeNull();
-
     const retry = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === "Retry",
     );
@@ -265,19 +258,14 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
       () =>
         !container.querySelector<HTMLButtonElement>('[form="bot"]')?.disabled,
     );
-    expect(
-      container.querySelector(
-        'button#model[role="combobox"] [data-slot="select-value"]',
-      )?.textContent,
-    ).toBe("first");
-    expect(container.querySelector("input#model, datalist")).toBeNull();
-    expect(container.querySelector<HTMLInputElement>("#name")?.value).toBe(
-      "My draft",
-    );
     await act(async () => {
       container.querySelector<HTMLFormElement>("form")?.requestSubmit();
     });
-    expect(submitted).toBe(true);
+    expect(submitted).toMatchObject({
+      name: "My draft",
+      model: "first",
+      provider: "a",
+    });
     await waitForIdle(client);
   } finally {
     await act(async () => root.unmount());

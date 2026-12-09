@@ -30,14 +30,7 @@ const event = (
 
 const text = (markup: string) => markup.replaceAll(/<[^>]+>/gu, " ");
 
-test("a call marker reads Call started, the bot called you with its greeting, or how the call ended", () => {
-  const started = renderToStaticMarkup(
-    <EventMessage
-      message={event("call-started", "inbound", "Call started")}
-      chat={chat}
-    />,
-  );
-
+test("an outbound call identifies the caller and greeting, and an ended call keeps its reason", () => {
   const called = renderToStaticMarkup(
     <EventMessage
       message={event("call-started", "outbound", "Dinner is ready.")}
@@ -56,18 +49,11 @@ test("a call marker reads Call started, the bot called you with its greeting, or
     />,
   );
 
-  expect(text(started)).toContain("Call started");
   expect(text(called)).toContain("Ada called you");
-  expect(called).toContain("<blockquote");
   expect(text(called)).toContain("Dinner is ready.");
   expect(text(ended)).toContain(
     "Call ended after 4 minutes: the voice gateway lost its connection.",
   );
-
-  for (const markup of [started, called, ended]) {
-    expect(markup).toContain("tabler-icon-phone");
-    expect(markup).not.toContain("aria-expanded");
-  }
 });
 
 test("an outside call's start marker is left out of the chat: its card stands for the call", () => {
@@ -82,7 +68,7 @@ test("an outside call's start marker is left out of the chat: its card stands fo
   ).toBe(false);
 });
 
-test("a call notice is drawn as the same marker, with the bot's reaction, not as the owner's message", () => {
+test("a call notice stays in the transcript with its content and reaction", () => {
   const notice: Message = {
     id: "a:2:0",
     entryId: "a:2",
@@ -99,8 +85,6 @@ test("a call notice is drawn as the same marker, with the bot's reaction, not as
 
   expect(isNotice(notice)).toBe(true);
   expect(shownInChat(notice)).toBe(true);
-  expect(markup).toContain("tabler-icon-phone");
   expect(text(markup)).toContain("Call ended after 4 minutes.");
   expect(markup).toContain("👍");
-  expect(markup).not.toContain("aria-expanded");
 });

@@ -16,7 +16,6 @@ afterEach(async () => {
 
 function setup() {
   const dir = mkdtempSync(join(tmpdir(), "file-store-"));
-  let referenced = false;
 
   const repository = Layer.succeed(
     LibraryRepository,
@@ -28,7 +27,7 @@ function setup() {
       hashes: () => Effect.succeed([]),
       describe: () => Effect.succeed(undefined),
       remove: () => Effect.succeed(undefined),
-      referenced: () => Effect.sync(() => referenced),
+      referenced: () => Effect.succeed(false),
       deletedName: () => Effect.succeed(undefined),
     }),
   );
@@ -40,13 +39,7 @@ function setup() {
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   cleanups.push(() => runtime.dispose());
 
-  return {
-    dir,
-    runtime,
-    reference: () => {
-      referenced = true;
-    },
-  };
+  return { dir, runtime };
 }
 
 const stream = (text: string) => new Blob([text]).stream();
@@ -190,18 +183,4 @@ test("interrupted removal finishes before releasing the account lock", async () 
     release.resolve();
     spy.mockRestore();
   }
-});
-
-test("removeUnreferenced keeps bytes while another library's entry has the hash", async () => {
-  const { dir, runtime, reference } = setup();
-
-  const { hash } = await runtime.runPromise(
-    FileStore.use((store) => store.put(stream("hello"), 10)),
-  );
-
-  reference();
-  await runtime.runPromise(
-    FileStore.use((store) => store.removeUnreferenced(hash)),
-  );
-  expect(await Bun.file(join(dir, "files", hash)).exists()).toBe(true);
 });

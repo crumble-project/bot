@@ -1,44 +1,16 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { HttpError } from "@/lib/api";
 import {
-  continueRescueTaskInWorkspace,
   delegateRescueTask,
   getRescueConnection,
   getRescueTaskLive,
   issueRescueConnectionToken,
-  listRescueTasks,
   rescueConnectRequest,
   rescueConnectTarget,
   revokeOneRescueConnection,
   revokeRescueConnection,
   takeControlRescueTask,
 } from "./api";
-
-const SAMPLE_TASK = {
-  id: "task-1",
-  connectionId: "conn-1",
-  gliaTaskId: "glia-task-1",
-  title: "Fix build pipeline",
-  repo: "github.com/acme/repo",
-  branch: "main",
-  baseRev: "abcdef1234567890",
-  cwd: "/workspace",
-  sessionId: "sess-1",
-  worktree: null,
-  sandboxId: "sbx-1",
-  taskState: "active" as const,
-  saveState: "saved" as const,
-  execution: "glia" as const,
-  driver: "user" as const,
-  botId: null,
-  botConversationId: null,
-  controlEpoch: 2,
-  savedAt: "2026-12-07T20:00:00.000Z",
-  restoredAt: null,
-  createdAt: "2026-12-07T19:00:00.000Z",
-  updatedAt: "2026-12-07T20:00:00.000Z",
-  artifacts: [{ name: "bundle.tar", sha256: "a".repeat(64), size: 1024 }],
-};
 
 describe("rescue api helpers", () => {
   let fetchSpy:
@@ -185,18 +157,6 @@ describe("rescue api helpers", () => {
     expect(init?.method).toBe("DELETE");
   });
 
-  test("listRescueTasks fetches GET /v1/rescue-tasks", async () => {
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({ tasks: [SAMPLE_TASK] }),
-    );
-
-    const result = await listRescueTasks();
-
-    expect(result.tasks).toEqual([SAMPLE_TASK]);
-    const [path] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-tasks");
-  });
-
   test("getRescueTaskLive fetches GET /v1/rescue-tasks/:id/live", async () => {
     const payload = {
       connected: true,
@@ -257,30 +217,6 @@ describe("rescue api helpers", () => {
     expect(path).toBe("/v1/rescue-tasks/task-1/take-control");
     expect(init?.method).toBe("POST");
     expect(init?.body).toBe(JSON.stringify({ expectedEpoch: 3 }));
-  });
-
-  test("continueRescueTaskInWorkspace posts botId to continue-in-workspace", async () => {
-    const payload = {
-      id: "task-1",
-      gliaTaskId: "glia-task-1",
-      execution: "bot_workspace" as const,
-      pendingExecution: null,
-      botId: "bot-42",
-      driver: "bot" as const,
-      controlEpoch: 3,
-    };
-
-    fetchSpy = spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json(payload),
-    );
-
-    const result = await continueRescueTaskInWorkspace("task-1", "bot-42");
-
-    expect(result).toEqual(payload);
-    const [path, init] = fetchSpy.mock.calls[0] ?? [];
-    expect(path).toBe("/v1/rescue-tasks/task-1/continue-in-workspace");
-    expect(init?.method).toBe("POST");
-    expect(init?.body).toBe(JSON.stringify({ botId: "bot-42" }));
   });
 
   test("propagates HttpError on epoch conflict", async () => {

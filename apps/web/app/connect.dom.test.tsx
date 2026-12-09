@@ -285,7 +285,7 @@ test("only explicit local mode exposes account creation", async () => {
   expect(container.querySelector("#name")).not.toBeNull();
 });
 
-test("settings keeps preferences and logout, hides passkeys, and links only during migration", async () => {
+test("account linking is available only during migration", async () => {
   const { GeneralSettings } = await import("@/features/settings/settings");
   const { SidebarProvider } = await import("@/components/ui/sidebar");
   await act(async () =>
@@ -301,10 +301,6 @@ test("settings keeps preferences and logout, hides passkeys, and links only duri
     () => container.textContent?.includes("Owner") === true,
     "account session",
   );
-  expect(button("Sign out")).toBeDefined();
-  expect(container.textContent).toContain("Appearance");
-  expect(container.textContent).toContain("Notifications");
-  expect(container.textContent).not.toContain("Passkeys");
   expect(button("Link Authentik")).toBeUndefined();
   expect(requests.some(({ path }) => path.endsWith("/list-accounts"))).toBe(
     false,

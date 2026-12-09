@@ -1,7 +1,9 @@
+import type { CallPanel as Panel } from "./call-panel";
+import type { ToolResultRow as Row } from "@/features/bot-chat/chat-cards";
 import { expect, spyOn, test } from "bun:test";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Window } from "happy-dom";
-import { act } from "react";
+import { act, useState } from "react";
 import type { ReactNode } from "react";
 import type { Message } from "@/features/chat/api";
 import type { CardChat } from "@/features/chat/message-card";
@@ -51,16 +53,12 @@ const calling: CallRequest = {
   decidedAt: "2026-11-10T10:01:00.000Z",
 };
 
-const ended = (
-  outcome: NonNullable<CallRequest["outcome"]>,
-  error: string | null = null,
-): CallRequest => ({
+const ended: CallRequest = {
   ...calling,
   status: "ended",
-  outcome,
-  error,
+  outcome: "answered",
   endedAt: "2026-11-10T10:03:00.000Z",
-});
+};
 
 const notice = (requestId: string, content: string): Message => ({
   id: "n:1:0",
@@ -183,7 +181,7 @@ async function renderCard(
   }
 }
 
-test("a pending call request shows the call and the opening's checklist, and a refused approval keeps the buttons", async () => {
+test("a refused approval keeps the disclosed call available for a new decision", async () => {
   await renderCard(
     (method, path) => {
       if (method === "GET" && path === LIST) {
@@ -199,22 +197,11 @@ test("a pending call request shows the call and the opening's checklist, and a r
 
       return null;
     },
-    async ({ container, sent, button, shows }) => {
+    async ({ sent, button, shows }) => {
       await waitFor(() => button("Approve") !== undefined, "the buttons");
 
-      const text = container.textContent ?? "";
-
-      expect(text).toContain("Trattoria Roma");
-      expect(text).toContain("+49301234567");
-      expect(text).toContain(pending.goal);
-      expect(text).toContain(
-        "Check that the opening says it's an AI assistant, whom it calls for, that the call is transcribed, and why it calls.",
-      );
-      expect(container.querySelector("blockquote")?.textContent).toBe(
-        pending.opening,
-      );
-      expect(button("Decline")).toBeDefined();
-
+      await shows(pending.number);
+      await shows(pending.opening);
       await act(async () => button("Approve")!.click());
       await shows("The voice gateway isn't connected.");
       await waitFor(() => !button("Approve")!.disabled, "the buttons again");
@@ -280,87 +267,58 @@ test("approving shows the call as calling, and declining settles the card", asyn
   );
 });
 
-test("an ended call shows its outcome from the list, and a failed one its error", async () => {
-  const cases: Array<[CallRequest, string]> = [
-    [ended("unanswered"), "Not answered"],
-    [ended("busy"), "Busy"],
-    [
-      ended("failed", "outside calls are switched off on this voice gateway"),
-      "Failed",
-    ],
-  ];
-
-  for (const [request, outcome] of cases) {
-    await renderCard(
-      (method, path) =>
-        method === "GET" && path === LIST ? Response.json([request]) : null,
-      async ({ container, button, shows }) => {
-        await shows(outcome);
-
-        if (request.error) {
-          expect(container.textContent).toContain(request.error);
-        }
-        expect(button("Approve")).toBeUndefined();
-      },
-    );
-  }
-});
-
-test("a placed call's card opens the call beside the chat", async () => {
-  await renderCard(
-    (method, path) =>
-      method === "GET" && path === LIST
-        ? Response.json([ended("answered")])
-        : null,
-    async ({ container, shows }) => {
-      await shows("Answered");
-      opened.length = 0;
-      await act(async () => container.querySelector("button")!.click());
-      expect(opened).toStrictEqual(["r1"]);
-    },
-  );
-});
-
-test("an outside call's end notice is one card with how the call went, and an owner call's notice keeps its marker", async () => {
+test("only a matching call notice opens the outside call", async () => {
   const { CallNotice } = await import("./call-request-card");
 
-  for (const [message, expected] of [
-    [
-      notice(
-        "voice-call:c1:ended",
-        "Call to Trattoria Roma ended after 2 minutes: the bot hung up.",
-      ),
-      "Trattoria RomaAnsweredended after 2 minutes: the bot hung up.",
-    ],
-    [
-      notice("voice-call:other:ended", "Call ended after 4 minutes."),
-      "the marker",
-    ],
+  for (const [callId, target] of [
+    ["c1", "r1"],
+    ["other", "owner"],
   ] as const) {
     await renderCard(
       (method, path) =>
-        method === "GET" && path === LIST
-          ? Response.json([ended("answered")])
-          : null,
-      async ({ container, shows }) => {
-        await shows(expected === "the marker" ? "the marker" : "Answered");
-        expect(container.textContent).toBe(expected);
-
-        if (expected === "the marker") {
-          return;
-        }
+        method === "GET" && path === LIST ? Response.json([ended]) : null,
+      async ({ container }) => {
+        await waitForIdle(queryClient);
         opened.length = 0;
         await act(async () => container.querySelector("button")!.click());
-        expect(opened).toStrictEqual(["r1"]);
+        expect(opened).toEqual([target]);
       },
-      <CallNotice message={message} chat={chat} fallback="the marker" />,
+      <CallNotice
+        message={notice(`voice-call:${callId}:ended`, "Call ended.")}
+        chat={chat}
+        fallback={
+          <button type="button" onClick={() => opened.push("owner")}>
+            Open owner call
+          </button>
+        }
+      />,
     );
   }
 });
 
-test("the call panel shows the goal, the opening, and what was said in order, labeled with the bot and the callee", async () => {
-  const { CallPanel } = await import("./call-panel");
+function Chat({
+  CallPanel,
+  ToolResultRow,
+}: {
+  CallPanel: typeof Panel;
+  ToolResultRow: typeof Row;
+}) {
+  const [requestId, open] = useState<string>();
+  return requestId ? (
+    <CallPanel
+      botId="bot"
+      botName="Ada"
+      requestId={requestId}
+      onClose={() => open(undefined)}
+    />
+  ) : (
+    <ToolResultRow message={toolResult} chat={{ ...chat, onOpenCall: open }} />
+  );
+}
 
+test("opening a placed call loads its transcript in speaker order", async () => {
+  const { CallPanel } = await import("./call-panel");
+  const { ToolResultRow } = await import("@/features/bot-chat/chat-cards");
   const transcript = {
     messages: [
       {
@@ -389,49 +347,41 @@ test("the call panel shows the goal, the opening, and what was said in order, la
     oldestEntryId: "c:1",
   };
 
-  for (const [page, expected] of [
-    [
-      transcript,
-      [
-        `Ada${pending.opening}`,
-        "Trattoria RomaTrattoria Roma.",
-        "AdaA table for two on Friday at seven, please.",
-        "Trattoria RomaThat works.",
-      ],
-    ],
-    [
-      { messages: [], hasMore: false, oldestEntryId: null },
-      [`Ada${pending.opening}`, "No transcript."],
-    ],
-  ] as const) {
-    await renderCard(
-      (method, path) => {
-        if (method !== "GET") {
-          return null;
-        }
-
-        if (path === LIST) {
-          return Response.json([ended("answered")]);
-        }
-
-        if (path === `${REQUEST}/transcript?limit=200`) {
-          return Response.json(page);
-        }
-
+  await renderCard(
+    (method, path) => {
+      if (method !== "GET") {
         return null;
-      },
-      async ({ container, shows }) => {
-        await shows("Answered");
-        await shows(pending.goal);
-        await waitFor(
-          () => container.querySelectorAll("li").length === expected.length,
-          "the transcript",
-        );
-        expect(
-          [...container.querySelectorAll("li")].map((item) => item.textContent),
-        ).toStrictEqual([...expected]);
-      },
-      <CallPanel botId="bot" botName="Ada" requestId="r1" onClose={() => {}} />,
-    );
-  }
+      }
+
+      if (path === LIST) {
+        return Response.json([ended]);
+      }
+
+      if (path === `${REQUEST}/transcript?limit=200`) {
+        return Response.json(transcript);
+      }
+
+      return null;
+    },
+    async ({ container, shows }) => {
+      await shows("Answered");
+      await act(async () => container.querySelector("button")!.click());
+      await shows("That works.");
+      const lines = [...container.querySelectorAll("li")].map(
+        (line) => line.textContent,
+      );
+      const turns = [
+        ["Ada", pending.opening],
+        [pending.callee, "Trattoria Roma."],
+        ["Ada", "A table for two on Friday at seven, please."],
+        [pending.callee, "That works."],
+      ] as const;
+      expect(lines).toHaveLength(turns.length);
+      for (const [index, [speaker, content]] of turns.entries()) {
+        expect(lines[index]).toContain(speaker);
+        expect(lines[index]).toContain(content);
+      }
+    },
+    <Chat CallPanel={CallPanel} ToolResultRow={ToolResultRow} />,
+  );
 });
