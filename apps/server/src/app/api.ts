@@ -36,7 +36,7 @@ import type { CoreServices } from "./core-layer";
 import type { OwnerSkills } from "../skills/owner-skills";
 import type { Runner } from "../shared/runner";
 import { registerActivityRoutes } from "../activity/activity-api";
-import { registerLearningRoutes } from "../learning/learning-api";
+import { registerSkillChangeRoutes } from "../skills/skill-changes-api";
 import {
   registerBotSkillRoutes,
   registerSkillRoutes,
@@ -164,7 +164,7 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerBotRequestRoutes,
   registerCallRequestRoutes,
   registerBotSkillRoutes,
-  registerLearningRoutes,
+  registerSkillChangeRoutes,
   registerSkillRoutes,
   registerScheduleRoutes,
   registerExecutionRoutes,

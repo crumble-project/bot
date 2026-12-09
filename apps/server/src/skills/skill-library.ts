@@ -9,7 +9,7 @@ import {
   MAX_SKILL_DOCUMENT_PATH_CHARS,
   MAX_SKILL_NAME_CHARS,
 } from "../shared/limits";
-import type { ChangeContext } from "../learned-changes/change-source";
+import type { ChangeContext } from "./skill-changes";
 import { SKILL_TOOL_NAME } from "../contract/tools";
 
 export type AvailableSkill = {

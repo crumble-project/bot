@@ -112,14 +112,6 @@ type ListedFile = {
   excerpt?: string;
 };
 
-const newestFirst = (a: LibraryEntry, b: LibraryEntry) => {
-  if (a.id === b.id) {
-    return 0;
-  }
-
-  return a.id < b.id ? 1 : -1;
-};
-
 async function matchFile(
   scope: Scope,
   entry: LibraryEntry,
@@ -173,35 +165,22 @@ function listed(entry: LibraryEntry, excerpt: string | undefined): ListedFile {
 }
 
 async function candidates(scope: Scope, before: string | undefined) {
+  const query = before ? { before, limit: LIST_PAGE } : { limit: LIST_PAGE };
   const pages = await Promise.all(
     scope.libraries.map((library) =>
-      Effect.runPromise(
-        scope.library.browse(
-          library,
-          before ? { before, limit: LIST_PAGE } : { limit: LIST_PAGE },
-        ),
-      ),
+      Effect.runPromise(scope.library.browse(library, query)),
     ),
   );
-
-  let cutoff: string | undefined;
-
-  for (const page of pages) {
-    if (page.length !== LIST_PAGE) {
-      continue;
-    }
-
-    const last = page.at(-1);
-
-    if (last && (cutoff === undefined || last.id > cutoff)) {
-      cutoff = last.id;
-    }
-  }
-
+  const cutoff = pages
+    .filter((page) => page.length === LIST_PAGE)
+    .map((page) => page.at(-1)?.id)
+    .filter((id): id is string => id !== undefined)
+    .sort()
+    .at(-1);
   const entries = pages
     .flat()
     .filter((entry) => cutoff === undefined || entry.id >= cutoff)
-    .sort(newestFirst);
+    .sort((a, b) => (a.id === b.id ? 0 : a.id < b.id ? 1 : -1));
 
   return { entries, exhausted: cutoff === undefined };
 }
@@ -298,59 +277,54 @@ function read(
 ): JsonValue {
   const bytes = Buffer.from(text, "utf8");
   const offset = Math.min(args.offset ?? 0, bytes.length);
-
   const length = Math.min(
     args.length ?? MAX_LIBRARY_OUTPUT_BYTES,
     MAX_LIBRARY_OUTPUT_BYTES,
   );
-
-  let end = Math.min(offset + length, bytes.length);
+  const budget =
+    MAX_LIBRARY_OUTPUT_BYTES -
+    byteSize({
+      id: entry.id,
+      library: entry.library,
+      offset,
+      text: "",
+      nextOffset: Math.max(bytes.length, 9999),
+      totalBytes: bytes.length,
+    });
+  const slice = bytes
+    .subarray(offset, Math.min(offset + length + 3, bytes.length))
+    .toString("utf8");
+  let out = "";
+  let rawBytes = 0;
+  let jsonBytes = 0;
   let lines = 0;
 
-  for (let at = offset; at < end; at++) {
-    if (bytes[at] === 10 && ++lines === MAX_LIBRARY_OUTPUT_LINES) {
-      end = at + 1;
+  for (const ch of slice) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    const chJsonBytes = chBytes > 1 ? chBytes : JSON.stringify(ch).length - 2;
+
+    if (rawBytes + chBytes > length || jsonBytes + chJsonBytes > budget) {
+      break;
+    }
+    out += ch;
+    rawBytes += chBytes;
+    jsonBytes += chJsonBytes;
+
+    if (ch === "\n" && ++lines === MAX_LIBRARY_OUTPUT_LINES) {
       break;
     }
   }
 
-  const result = (until: number) => ({
+  const end = Math.min(offset + rawBytes, bytes.length);
+
+  return {
     id: entry.id,
     library: entry.library,
     offset,
-    text: bytes.subarray(offset, until).toString("utf8"),
-    nextOffset: until < bytes.length ? until : null,
+    text: out,
+    nextOffset: end < bytes.length ? end : null,
     totalBytes: bytes.length,
-  });
-
-  let low = offset;
-  let high = end;
-
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-
-    if (byteSize(result(middle)) <= MAX_LIBRARY_OUTPUT_BYTES) {
-      low = middle;
-    } else {
-      high = middle - 1;
-    }
-  }
-
-  end = low;
-
-  while (
-    end > offset &&
-    end < bytes.length &&
-    ((bytes[end] ?? 0) & 0xc0) === 0x80
-  ) {
-    end--;
-  }
-
-  if (end === offset && low > offset) {
-    end = low;
-  }
-
-  return result(end);
+  };
 }
 
 function search(

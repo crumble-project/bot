@@ -20,8 +20,10 @@ import {
 } from "../automations/event-run-repository";
 import { ScheduleRepository } from "../automations/schedule-repository";
 import { ScriptRunRepository } from "../automations/script-run-repository";
-import { ChangeReverter } from "../learning/change-reverter";
-import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
+import {
+  ChangeReverter,
+  LearnedChangeRepository,
+} from "../skills/skill-changes";
 import { SkillRepository } from "../skills/skill-repository";
 import { credentialAuthorities } from "../credentials/schema";
 import { secrets } from "../secrets/schema";

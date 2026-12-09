@@ -16,7 +16,7 @@ import type { ChangeBy } from "../shared/domain";
 import { atomic, ProductDatabase } from "../shared/product-database";
 import { required } from "../shared/required";
 import { nowIso } from "../shared/time";
-import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
+import { LearnedChangeRepository } from "./skill-changes";
 import { skillDocuments, skills } from "./schema";
 
 export type SkillDocument = z.infer<typeof skillDocumentInput>;
@@ -273,14 +273,7 @@ export class SkillRepository extends Context.Service<
             yield* get(skillId),
             "The skill was not stored",
           );
-          yield* changes.record(
-            by,
-            "skill",
-            skill.agentId,
-            skill.id,
-            null,
-            skill,
-          );
+          yield* changes.record(by, skill.agentId, skill.id, null, skill);
 
           return skill;
         }, Effect.orDie);
@@ -319,7 +312,7 @@ export class SkillRepository extends Context.Service<
             yield* get(skillId),
             "The skill was not stored",
           );
-          yield* changes.record(by, "skill", old.agentId, old.id, old, skill);
+          yield* changes.record(by, old.agentId, old.id, old, skill);
 
           return skill;
         }, Effect.orDie);
@@ -347,7 +340,7 @@ export class SkillRepository extends Context.Service<
             return false;
           }
           yield* discard(skillId);
-          yield* changes.record(by, "skill", old.agentId, old.id, old, null);
+          yield* changes.record(by, old.agentId, old.id, old, null);
 
           return true;
         });

@@ -4,10 +4,9 @@ import { routes } from "../contract/api-contract";
 import type { Register } from "../contract/route";
 import type { BotLookup } from "../bot-ports/bot-lookup";
 import { NotFound } from "../shared/errors";
-import { ChangeReverter } from "./change-reverter";
-import { LearnedChangeRepository } from "../learned-changes/learned-change-repository";
+import { ChangeReverter, LearnedChangeRepository } from "./skill-changes";
 
-export function registerLearningRoutes(options: {
+export function registerSkillChangeRoutes(options: {
   register: Register<Env, ChangeReverter | LearnedChangeRepository>;
   service: BotLookup;
 }) {

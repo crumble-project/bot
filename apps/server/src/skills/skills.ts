@@ -3,7 +3,7 @@ import type { Agent } from "../contract/agents";
 import type { ChangeBy } from "../shared/domain";
 import type { Skill, SkillInput } from "../contract/skills";
 import { required } from "../shared/required";
-import { changeByOf } from "../learned-changes/change-source";
+import { changeByOf } from "./skill-changes";
 import type { ExecutionRepository } from "../bot-store/execution-repository";
 import { DefaultSkills } from "./default-skills";
 import { SkillToolError } from "./skill-library";

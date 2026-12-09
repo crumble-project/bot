@@ -805,77 +805,64 @@ export class HistorySearch {
     );
 
     const toolFilter = includeTools ? "" : " AND is_tool = 0";
+
+    const queryRows = (
+      where: string,
+      params: Array<number>,
+      dir: "ASC" | "DESC",
+      rowLimit: number,
+    ) => {
+      const result = this.db
+        .query<IndexedMessageRow, Array<string | number>>(
+          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
+           FROM messages
+           WHERE agent_id = ? AND stream_id = ?${toolFilter}${where}
+           ORDER BY entry ${dir}, msg_index ${dir}, is_tool ${dir}
+           LIMIT ?`,
+        )
+        .all(chat.id, stream, ...params, rowLimit);
+
+      return dir === "DESC" ? result.reverse() : result;
+    };
+
     let rows: Array<IndexedMessageRow>;
 
     if (around !== null) {
-      const beforeLimit = Math.floor(limit / 2);
+      const older = queryRows(
+        " AND entry < ?",
+        [around],
+        "DESC",
+        Math.floor(limit / 2),
+      );
 
-      const older = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry < ?
-           ORDER BY entry DESC, msg_index DESC, is_tool DESC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, around, beforeLimit)
-        .reverse();
-
-      const afterLimit = limit - older.length;
-
-      const newer = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ?
-           ORDER BY entry ASC, msg_index ASC, is_tool ASC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, around, afterLimit);
+      const newer = queryRows(
+        " AND entry >= ?",
+        [around],
+        "ASC",
+        limit - older.length,
+      );
 
       rows = [...older, ...newer];
-    } else if (from !== null && to !== null) {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ? AND entry <= ?
-           ORDER BY entry ASC, msg_index ASC, is_tool ASC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, from, to, limit);
-    } else if (from !== null) {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry >= ?
-           ORDER BY entry ASC, msg_index ASC, is_tool ASC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, from, limit);
-    } else if (to !== null) {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter} AND entry <= ?
-           ORDER BY entry DESC, msg_index DESC, is_tool DESC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, to, limit)
-        .reverse();
     } else {
-      rows = this.db
-        .query<IndexedMessageRow, [string, string, number]>(
-          `SELECT stream_id, entry, msg_index, entry_id, message_id, sender_json, timestamp, is_tool, body
-           FROM messages
-           WHERE agent_id = ? AND stream_id = ?${toolFilter}
-           ORDER BY entry DESC, msg_index DESC, is_tool DESC
-           LIMIT ?`,
-        )
-        .all(chat.id, stream, limit)
-        .reverse();
+      const clauses: Array<string> = [];
+      const params: Array<number> = [];
+
+      if (from !== null) {
+        clauses.push(" AND entry >= ?");
+        params.push(from);
+      }
+
+      if (to !== null) {
+        clauses.push(" AND entry <= ?");
+        params.push(to);
+      }
+
+      rows = queryRows(
+        clauses.join(""),
+        params,
+        from !== null ? "ASC" : "DESC",
+        limit,
+      );
     }
 
     const messages = applyCharacterBudget(rows);

@@ -2,12 +2,38 @@ import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { z } from "zod";
-import type { ChangeBy } from "../shared/domain";
+import { ExecutionRepository } from "../bot-store/execution-repository";
 import { skillInput } from "../contract/skills";
 import type { LearnedChange, Skill } from "../contract/skills";
+import type { ChangeBy, ChangeSource } from "../shared/domain";
 import { ProductDatabase } from "../shared/product-database";
+import { required } from "../shared/required";
 import { nowIso } from "../shared/time";
 import { learnedChanges } from "./schema";
+import { SkillRepository } from "./skill-repository";
+
+export type ChangeContext = {
+  submissionIds: Array<string>;
+};
+
+export const changeByOf = Effect.fnUntraced(function* (
+  agentId: string,
+  context: ChangeContext,
+) {
+  const executions = yield* ExecutionRepository;
+  const found = yield* Effect.forEach(context.submissionIds, (id) =>
+    executions.findBySubmission(agentId, id),
+  );
+  const execution = found.findLast((each) => each !== null) ?? null;
+
+  return {
+    actor: "bot",
+    source: {
+      executionId: execution?.id ?? null,
+      conversationId: execution?.conversationId ?? null,
+    } satisfies ChangeSource,
+  } satisfies ChangeBy;
+});
 
 const changeSourceSchema = z.object({
   executionId: z.exactOptional(z.string().nullable()),
@@ -25,9 +51,6 @@ const skillSchema = skillInput.extend({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
-
-export const isSkillSnapshot = (snapshot: Skill | null): snapshot is Skill =>
-  snapshot !== null && skillSchema.safeParse(snapshot).success;
 
 const changeOf = (row: typeof learnedChanges.$inferSelect): LearnedChange => ({
   id: row.id,
@@ -50,9 +73,8 @@ export class LearnedChangeRepository extends Context.Service<
   {
     readonly record: (
       by: ChangeBy | null,
-      target: LearnedChange["target"],
       agentId: string | null,
-      targetId: string,
+      skillId: string,
       before: Skill | null,
       after: Skill | null,
       revertsId?: string | null,
@@ -67,7 +89,7 @@ export class LearnedChangeRepository extends Context.Service<
       actor: LearnedChange["actor"],
     ) => Effect.Effect<Array<LearnedChange>>;
   }
->()("crumble/learned-changes/LearnedChangeRepository") {
+>()("crumble/skills/LearnedChangeRepository") {
   static readonly layer = Layer.effect(
     LearnedChangeRepository,
     Effect.gen(function* () {
@@ -86,9 +108,8 @@ export class LearnedChangeRepository extends Context.Service<
 
       const record = Effect.fn("LearnedChangeRepository.record")(function* (
         by: ChangeBy | null,
-        target: LearnedChange["target"],
         agentId: string | null,
-        targetId: string,
+        skillId: string,
         before: Skill | null,
         after: Skill | null,
         revertsId: string | null = null,
@@ -97,20 +118,13 @@ export class LearnedChangeRepository extends Context.Service<
           return null;
         }
         const changeId = crypto.randomUUID();
-
-        const actionOf = (): LearnedChange["action"] => {
-          if (revertsId) {
-            return "revert";
-          }
-
-          if (before === null) {
-            return "create";
-          }
-
-          return after === null ? "delete" : "update";
-        };
-
-        const action = actionOf();
+        const action: LearnedChange["action"] = revertsId
+          ? "revert"
+          : before === null
+            ? "create"
+            : after === null
+              ? "delete"
+              : "update";
 
         return yield* db
           .insert(learnedChanges)
@@ -118,8 +132,8 @@ export class LearnedChangeRepository extends Context.Service<
             id: changeId,
             agentId,
             actor: by.actor,
-            target,
-            targetId,
+            target: "skill",
+            targetId: skillId,
             action,
             beforeState: before ? JSON.stringify(before) : null,
             afterState: after ? JSON.stringify(after) : null,
@@ -132,8 +146,8 @@ export class LearnedChangeRepository extends Context.Service<
             Effect.catchCause((cause) =>
               Effect.logError(
                 "Recording a learned change failed",
-                target,
-                targetId,
+                "skill",
+                skillId,
                 cause,
               ).pipe(Effect.as(null)),
             ),
@@ -204,6 +218,65 @@ export class LearnedChangeRepository extends Context.Service<
         get,
         listOfExecution,
       });
+    }),
+  );
+}
+
+export class ChangeReverter extends Context.Service<
+  ChangeReverter,
+  {
+    readonly revert: (
+      changeId: string,
+      by: ChangeBy,
+    ) => Effect.Effect<LearnedChange | null>;
+  }
+>()("crumble/skills/ChangeReverter") {
+  static readonly layer = Layer.effect(
+    ChangeReverter,
+    Effect.gen(function* () {
+      const changes = yield* LearnedChangeRepository;
+      const skills = yield* SkillRepository;
+
+      const revert = Effect.fn("ChangeReverter.revert")(function* (
+        changeId: string,
+        by: ChangeBy,
+      ) {
+        const change = yield* changes.get(changeId);
+
+        if (!change) {
+          return null;
+        }
+
+        return yield* skills.transaction(
+          Effect.gen(function* () {
+            const current = yield* skills.get(change.targetId);
+            const before = change.before;
+
+            if (current && !before) {
+              yield* skills.discard(change.targetId);
+            }
+
+            if (before) {
+              yield* skills.restore(before);
+            }
+
+            const revertId = yield* changes.record(
+              by,
+              change.agentId,
+              change.targetId,
+              current,
+              before,
+              change.id,
+            );
+
+            return yield* changes.get(
+              required(revertId, "The revert was not recorded"),
+            );
+          }),
+        );
+      }, Effect.orDie);
+
+      return ChangeReverter.of({ revert });
     }),
   );
 }

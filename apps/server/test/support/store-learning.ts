@@ -1,6 +1,8 @@
 import { Effect } from "effect";
-import { ChangeReverter } from "../../src/learning/change-reverter";
-import { LearnedChangeRepository } from "../../src/learned-changes/learned-change-repository";
+import {
+  ChangeReverter,
+  LearnedChangeRepository,
+} from "../../src/skills/skill-changes";
 import { SkillRepository } from "../../src/skills/skill-repository";
 import type { NewSkill, SkillPatch } from "../../src/skills/skill-repository";
 import type { ChangeBy } from "../../src/shared/domain";
