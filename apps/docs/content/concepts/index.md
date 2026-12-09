@@ -12,7 +12,8 @@ time.
 
 Bots don't share much by default. Each one has its own chat, its own
 [workspace](/concepts/workspaces), and its own private memory and skills. What
-they can share, you turn on.
+they can share, you turn on. If you edit a bot’s name, standing instructions,
+memory, or skills, its next chat turn uses the changes.
 
 ## Capabilities
 
