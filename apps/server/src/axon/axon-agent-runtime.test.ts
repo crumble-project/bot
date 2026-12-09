@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -163,6 +170,100 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
 
     await runtime.close();
     expect(runtime.activeSessionCount()).toBe(0);
+  });
+
+  test("runs a tool whose schema lists several types for one parameter", async () => {
+    const dataDir = makeTempDir("crumble-axon-schema-");
+    const agent = makeAgent();
+    const notes: Array<unknown> = [];
+    const noteTool = defineTool({
+      name: "save_note",
+      description: "Save a note",
+      parameters: Type.Object({
+        note: Type.Unsafe<string | null>({ type: ["string", "null"] }),
+        tags: Type.Unsafe<Array<string>>({
+          type: "array",
+          items: { type: ["string", "null"] },
+        }),
+      }),
+      execute: async (args) => {
+        notes.push(args);
+        return { output: [{ type: "text", text: "saved" }] };
+      },
+    });
+    const runtime = trackRuntime(
+      new AxonAgentRuntime(
+        dataDir,
+        runtimeCallbacks({
+          extensions: () => [
+            defineExtension({ name: "notes", tools: [noteTool] }),
+          ],
+        }),
+        {
+          axonBin,
+          cwd: makeTempDir("crumble-axon-schema-cwd-"),
+          backend: {
+            kind: "scripted",
+            replies: [
+              {
+                blocks: [
+                  {
+                    type: "tool_call",
+                    call_id: "note-1",
+                    name: "save_note",
+                    args: { note: "milk", tags: ["shop"] },
+                  },
+                ],
+              },
+              { blocks: [{ type: "text", text: "Saved." }] },
+            ],
+          },
+        },
+      ),
+    );
+
+    const conversationId = await runtime.openChat(agent);
+    const settled = await runtime.wait(
+      await runtime.submit(agent, conversationId, "Remember milk"),
+      agent,
+    );
+
+    expect(settled.status).toBe("done");
+    expect(notes).toEqual([{ note: "milk", tags: ["shop"] }]);
+  });
+
+  test("starts a new session when the saved session id is unknown to Axon", async () => {
+    const dataDir = makeTempDir("crumble-axon-stale-session-");
+    const agent = makeAgent();
+    const conversationId = formatEntryId(agent.id, 1);
+    const sessionIdFile = path.join(
+      dataDir,
+      "axon",
+      conversationId,
+      "session-id",
+    );
+    const staleId = "01a25af0-6a29-7824-b538-f450b1fcb94e";
+    mkdirSync(path.dirname(sessionIdFile), { recursive: true });
+    writeFileSync(sessionIdFile, `${staleId}\n`);
+    const runtime = trackRuntime(
+      new AxonAgentRuntime(dataDir, runtimeCallbacks(), {
+        axonBin,
+        cwd: makeTempDir("crumble-axon-stale-session-cwd-"),
+        backend: {
+          kind: "scripted",
+          replies: [{ blocks: [{ type: "text", text: "Fresh start" }] }],
+        },
+      }),
+    );
+
+    const submissionId = await runtime.submit(agent, conversationId, "Hello");
+    const settled = await runtime.wait(submissionId, agent);
+
+    expect(settled.status).toBe("done");
+    expect(
+      await runtime.response(agent, conversationId, submissionId),
+    ).toContain("Fresh start");
+    expect(readFileSync(sessionIdFile, "utf8").trim()).not.toBe(staleId);
   });
 
   test("executes its scoped avatar edit through Axon client tools without optional grants", async () => {

@@ -310,14 +310,63 @@ function isGuestBuiltin(name: string): boolean {
   return (GUEST_WORKSPACE_BUILTINS as ReadonlyArray<string>).includes(name);
 }
 
+const AXON_SCHEMA_TYPES = new Set([
+  "object",
+  "array",
+  "string",
+  "number",
+  "integer",
+  "boolean",
+]);
+
+function axonSchema(node: unknown): RpcToolDeclaration["parameters"] {
+  const parsed = jsonRecordSchema.safeParse(node);
+  if (!parsed.success) {
+    return {};
+  }
+  const {
+    type,
+    properties,
+    items,
+    required,
+    enum: values,
+    ...rest
+  } = parsed.data;
+  const out: RpcToolDeclaration["parameters"] = { ...rest };
+  const named = (Array.isArray(type) ? type : [type]).find(
+    (entry) => typeof entry === "string" && AXON_SCHEMA_TYPES.has(entry),
+  );
+  if (named !== undefined) {
+    out["type"] = named;
+  }
+  const fields = jsonRecordSchema.safeParse(properties);
+  if (fields.success) {
+    out["properties"] = Object.fromEntries(
+      Object.entries(fields.data).map(([key, value]) => [
+        key,
+        axonSchema(value),
+      ]),
+    );
+  }
+  if (items !== undefined) {
+    out["items"] = axonSchema(items);
+  }
+  if (Array.isArray(required)) {
+    out["required"] = required.filter((key) => typeof key === "string");
+  }
+  if (Array.isArray(values)) {
+    out["enum"] = values;
+  }
+  return out;
+}
+
 function toJsonParameters(
   parameters: unknown,
 ): RpcToolDeclaration["parameters"] {
   try {
-    const cloned: unknown = structuredClone(parameters ?? {});
-    const parsed = jsonRecordSchema.safeParse(cloned);
-    if (parsed.success) {
-      return parsed.data;
+    const schema = axonSchema(structuredClone(parameters ?? {}));
+    if (schema["type"] === "object") {
+      return schema;
     }
   } catch {}
   return { type: "object", properties: {} };
@@ -1412,28 +1461,40 @@ export class AxonAgentRuntime {
         this.options.workspaces !== undefined && guest === undefined;
       const hasGuest = guest !== undefined || coding;
 
-      const session = await AxonConversationSession.open({
-        conversationId,
-        agentId: agent.id,
-        storageDir,
-        cwd: this.options.cwd ?? storageDir,
-        backend,
-        host,
-        axonBin:
-          this.options.axonBin ?? process.env["CRUMBLE_AXON_BIN"]?.trim(),
-        resume: savedSessionId,
-        autoContinue: savedSessionId !== undefined,
-        coding,
-        guest,
-        workspaces: hasGuest ? this.options.workspaces : undefined,
-        onSyncError: this.options.onSyncError,
-        builtins: defaultBuiltinsForGuest(hasGuest),
-        clientTools,
-        mcpServers: mcp.servers,
-        trustedMcpUrls: mcp.trustedUrls,
-        abortTracker: this.abortTracker,
-        shutdownTimeoutMs: this.options.shutdownTimeoutMs,
-        helloTimeoutMs: this.options.helloTimeoutMs,
+      const open = (resume: string | undefined) =>
+        AxonConversationSession.open({
+          conversationId,
+          agentId: agent.id,
+          storageDir,
+          cwd: this.options.cwd ?? storageDir,
+          backend,
+          host,
+          axonBin:
+            this.options.axonBin ?? process.env["CRUMBLE_AXON_BIN"]?.trim(),
+          resume,
+          autoContinue: resume !== undefined,
+          coding,
+          guest,
+          workspaces: hasGuest ? this.options.workspaces : undefined,
+          onSyncError: this.options.onSyncError,
+          builtins: defaultBuiltinsForGuest(hasGuest),
+          clientTools,
+          mcpServers: mcp.servers,
+          trustedMcpUrls: mcp.trustedUrls,
+          abortTracker: this.abortTracker,
+          shutdownTimeoutMs: this.options.shutdownTimeoutMs,
+          helloTimeoutMs: this.options.helloTimeoutMs,
+        });
+
+      const session = await open(savedSessionId).catch((error: unknown) => {
+        if (
+          savedSessionId !== undefined &&
+          error instanceof Error &&
+          error.message.includes("no session with id")
+        ) {
+          return open(undefined);
+        }
+        throw error;
       });
 
       await this.writeSavedSessionId(storageDir, session.sessionId);
