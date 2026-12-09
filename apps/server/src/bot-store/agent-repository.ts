@@ -1,12 +1,16 @@
 import { join } from "node:path";
 import {
   initializeProfile,
+  migrateProfile,
+  migrateProfileAvatar,
+  ProfileConflict,
+  profileRevision,
   readProfile,
   removeProfile,
   updateProfile,
 } from "./profile-folder";
-import { asc, eq, ne } from "drizzle-orm";
-import { Context, Effect, Layer } from "effect";
+import { asc, eq, ne, or } from "drizzle-orm";
+import { Context, Effect, Layer, Schema } from "effect";
 import { z } from "zod";
 import { agentInput, modelRef } from "../contract/agents";
 import type { Agent, AgentInput } from "../contract/agents";
@@ -20,9 +24,36 @@ import {
 } from "../contract/avatar";
 import { STANDARD_TOOLS } from "../contract/tools";
 
+export { ProfileConflict } from "./profile-folder";
+
 export type AgentPatch = Partial<
   Omit<AgentInput, "id" | "createdAt" | "updatedAt">
 >;
+
+const isProfileConflict = Schema.is(ProfileConflict);
+
+const preserveConflict = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.catch((error) =>
+      isProfileConflict(error) ? Effect.fail(error) : Effect.die(error),
+    ),
+  );
+
+const patchProfile = (
+  root: string,
+  agentId: string,
+  patch: AgentPatch,
+  expectedProfileRevision?: string,
+) =>
+  Effect.try(() =>
+    updateProfile(root, agentId, patch, expectedProfileRevision),
+  ).pipe(
+    Effect.catch((error) =>
+      isProfileConflict(error.cause)
+        ? Effect.fail(error.cause)
+        : Effect.die(error.cause),
+    ),
+  );
 
 const columns = (input: AgentPatch & AgentInput) => ({
   provider: input.provider,
@@ -44,14 +75,22 @@ export class AgentRepository extends Context.Service<
       input: AgentInput,
       agentId?: string,
     ) => Effect.Effect<Agent>;
-    readonly update: (
-      agentId: string,
-      patch: AgentPatch,
-    ) => Effect.Effect<Agent | null>;
-    readonly setMemory: (
-      agentId: string,
-      memory: string,
-    ) => Effect.Effect<void>;
+    readonly update: {
+      (agentId: string, patch: AgentPatch): Effect.Effect<Agent | null>;
+      (
+        agentId: string,
+        patch: AgentPatch,
+        expectedProfileRevision: string | undefined,
+      ): Effect.Effect<Agent | null, ProfileConflict>;
+    };
+    readonly setMemory: {
+      (agentId: string, memory: string): Effect.Effect<void>;
+      (
+        agentId: string,
+        memory: string,
+        expectedProfileRevision: string | undefined,
+      ): Effect.Effect<void, ProfileConflict>;
+    };
     readonly delete: (agentId: string) => Effect.Effect<boolean>;
   }
 >()("crumble/bot-store/AgentRepository") {
@@ -65,7 +104,7 @@ export class AgentRepository extends Context.Service<
         const legacy = yield* db
           .select()
           .from(agents)
-          .where(eq(agents.profileMigrated, false))
+          .where(or(eq(agents.profileMigrated, false), ne(agents.avatar, "")))
           .pipe(Effect.orDie);
         const cleared = {
           name: "",
@@ -73,14 +112,21 @@ export class AgentRepository extends Context.Service<
           instructions: "",
           memory: "",
           profileMigrated: true,
+          avatar: "",
         };
         for (const row of legacy) {
-          initializeProfile(root, row.id, {
-            name: row.name,
-            description: row.description,
-            instructions: row.instructions,
-            memory: row.memory,
-          });
+          const avatar = avatarDefinitionSchema.parse(JSON.parse(row.avatar));
+          if (row.profileMigrated) {
+            migrateProfileAvatar(root, row.id, avatar);
+          } else {
+            migrateProfile(root, row.id, {
+              name: row.name,
+              description: row.description,
+              instructions: row.instructions,
+              memory: row.memory,
+              avatar,
+            });
+          }
           yield* db
             .update(agents)
             .set(cleared)
@@ -106,10 +152,11 @@ export class AgentRepository extends Context.Service<
             .where(ne(agents.id, row.id))
             .orderBy(asc(agents.createdAt));
 
+          const profile = readProfile(root, row.id);
           const agent: Agent = {
             id: row.id,
-            ...readProfile(root, row.id),
-            avatar: avatarDefinitionSchema.parse(JSON.parse(row.avatar)),
+            ...profile,
+            profileRevision: profileRevision(profile),
             provider: row.provider,
             model: row.model,
             webSearchProvider: row.webSearchProvider,
@@ -162,11 +209,6 @@ export class AgentRepository extends Context.Service<
                 ...cleared,
                 id: agentId,
                 ...columns(input),
-                avatar: JSON.stringify(
-                  avatarDefinitionSchema.parse(
-                    input.avatar ?? defaultAvatarDefinition(agentId),
-                  ),
-                ),
                 createdAt: at,
                 updatedAt: at,
               });
@@ -176,6 +218,9 @@ export class AgentRepository extends Context.Service<
                 description: input.description,
                 instructions: input.instructions,
                 memory: input.memory ?? "",
+                avatar: avatarDefinitionSchema.parse(
+                  input.avatar ?? defaultAvatarDefinition(agentId),
+                ),
               });
             }),
           );
@@ -183,9 +228,10 @@ export class AgentRepository extends Context.Service<
           return required(yield* get(agentId), "The agent was not stored");
         }, Effect.orDie);
 
-        const update = Effect.fn("AgentRepository.update")(function* (
+        const updateEffect = Effect.fn("AgentRepository.update")(function* (
           agentId: string,
           patch: AgentPatch,
+          expectedProfileRevision?: string,
         ) {
           return yield* db.transaction(() =>
             Effect.gen(function* () {
@@ -193,50 +239,89 @@ export class AgentRepository extends Context.Service<
               if (!old) {
                 return null;
               }
+              yield* patchProfile(
+                root,
+                agentId,
+                patch,
+                expectedProfileRevision,
+              );
               yield* db
                 .update(agents)
                 .set({
                   ...columns({ ...old, ...patch }),
-                  avatar: JSON.stringify(
-                    avatarDefinitionSchema.parse({
-                      material: old.avatar.material,
-                      ...(patch.avatar ?? old.avatar),
-                    }),
-                  ),
                   updatedAt: yield* nowIso,
                 })
                 .where(eq(agents.id, agentId));
 
-              if (
-                patch.name !== undefined ||
-                patch.description !== undefined ||
-                patch.instructions !== undefined ||
-                patch.memory !== undefined
-              ) {
-                updateProfile(root, agentId, patch);
-              }
               return yield* get(agentId);
             }),
           );
-        }, Effect.orDie);
+        }, preserveConflict);
 
-        const setMemory = Effect.fn("AgentRepository.setMemory")(function* (
+        function update(
+          agentId: string,
+          patch: AgentPatch,
+        ): Effect.Effect<Agent | null>;
+        function update(
+          agentId: string,
+          patch: AgentPatch,
+          expectedProfileRevision: string | undefined,
+        ): Effect.Effect<Agent | null, ProfileConflict>;
+        function update(
+          agentId: string,
+          patch: AgentPatch,
+          expectedProfileRevision?: string,
+        ): Effect.Effect<Agent | null, ProfileConflict> {
+          return updateEffect(agentId, patch, expectedProfileRevision);
+        }
+
+        const setMemoryEffect = Effect.fn("AgentRepository.setMemory")(
+          function* (
+            agentId: string,
+            memory: string,
+            expectedProfileRevision?: string,
+          ) {
+            yield* db.transaction(() =>
+              Effect.gen(function* () {
+                const [row] = yield* db
+                  .select({ id: agents.id })
+                  .from(agents)
+                  .where(eq(agents.id, agentId));
+                if (!row) {
+                  return;
+                }
+                yield* patchProfile(
+                  root,
+                  agentId,
+                  { memory },
+                  expectedProfileRevision,
+                );
+                yield* db
+                  .update(agents)
+                  .set({ updatedAt: yield* nowIso })
+                  .where(eq(agents.id, agentId));
+              }),
+            );
+          },
+          preserveConflict,
+        );
+
+        function setMemory(
           agentId: string,
           memory: string,
-        ) {
-          yield* db.transaction(() =>
-            Effect.gen(function* () {
-              const changed = yield* db
-                .update(agents)
-                .set({ updatedAt: yield* nowIso })
-                .where(eq(agents.id, agentId))
-                .returning({ id: agents.id });
-              if (changed.length) {
-                updateProfile(root, agentId, { memory });
-              }
-            }),
-          );
-        }, Effect.orDie);
+        ): Effect.Effect<void>;
+        function setMemory(
+          agentId: string,
+          memory: string,
+          expectedProfileRevision: string | undefined,
+        ): Effect.Effect<void, ProfileConflict>;
+        function setMemory(
+          agentId: string,
+          memory: string,
+          expectedProfileRevision?: string,
+        ): Effect.Effect<void, ProfileConflict> {
+          return setMemoryEffect(agentId, memory, expectedProfileRevision);
+        }
 
         const remove = Effect.fn("AgentRepository.delete")(function* (
           agentId: string,

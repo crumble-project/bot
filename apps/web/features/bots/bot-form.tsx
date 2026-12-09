@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { IconCopy } from "@tabler/icons-react";
@@ -7,7 +8,8 @@ import { FieldError } from "@/components/ui/field";
 import { agentPath, invalidateBots } from "./api";
 import type { Bot, BotInput } from "./api";
 import { BotFields, useBotFields } from "./bot-fields";
-import { call, queryClient, send } from "@/lib/api";
+import { call, HttpError, queryClient, send } from "@/lib/api";
+import type { RequestBody } from "@/lib/api";
 import { ConfirmDeleteContent, Page } from "@/components/page";
 import { chatQuery } from "@/features/chat/api";
 import { invalidateSchedules } from "@/features/automations/api";
@@ -26,12 +28,15 @@ function useBotMutations(bot: Bot | undefined) {
   const save = useMutation({
     mutationFn: (values: BotInput) =>
       bot
-        ? call("updateAgent", agentPath(bot.id), "PATCH", {
-            ...values,
-            desktopModel: values.desktopModel ?? null,
-          } satisfies BotInput)
+        ? call(
+            "updateAgent",
+            agentPath(bot.id),
+            "PATCH",
+            profilePatch(bot, values),
+          )
         : call("createAgent", "/v1/agents", "POST", values),
     onSuccess: after,
+    retry: false,
   });
 
   const duplicate = useMutation({
@@ -163,7 +168,42 @@ function inputOf(bot: Bot): BotInput {
   };
 }
 
+function profilePatch(bot: Bot, values: BotInput): RequestBody<"updateAgent"> {
+  const initial = inputOf(bot);
+  const baseline = {
+    ...initial,
+    inference: {
+      ...initial.inference,
+      thinkingLevel: initial.inference?.thinkingLevel ?? "off",
+    },
+    mcpServers: [...(initial.mcpServers ?? [])].sort(),
+    desktopModel: initial.desktopModel ?? null,
+  };
+  const baselineValues = new Map(Object.entries(baseline));
+  const changes = Object.fromEntries(
+    Object.entries({
+      ...values,
+      desktopModel: values.desktopModel ?? null,
+    }).filter(
+      ([key, value]) =>
+        JSON.stringify(value) !== JSON.stringify(baselineValues.get(key)),
+    ),
+  );
+
+  return {
+    ...changes,
+    ...(bot.profileRevision !== undefined && {
+      expectedProfileRevision: bot.profileRevision,
+    }),
+  };
+}
+
 export function BotForm({ bot }: { bot?: Bot }) {
+  return <BotFormDraft key={bot?.id ?? "new"} bot={bot} />;
+}
+
+function BotFormDraft({ bot: currentBot }: { bot: Bot | undefined }) {
+  const [bot] = useState(currentBot);
   const fields = useBotFields(bot && inputOf(bot), bot?.id);
   const { save, duplicate, remove } = useBotMutations(bot);
 
@@ -181,7 +221,13 @@ export function BotForm({ bot }: { bot?: Bot }) {
         includeSettingsLinks
         onSubmit={(input) => save.mutate(input)}
       />
-      {save.isError && <FieldError>{save.error.message}</FieldError>}
+      {save.isError && (
+        <FieldError>
+          {save.error instanceof HttpError && save.error.status === 409
+            ? "This bot's profile changed since you opened this form. Your unsaved changes are still here. Copy them before reloading, then review the latest profile and reapply your changes."
+            : save.error.message}
+        </FieldError>
+      )}
       <BotManagementActions bot={bot} duplicate={duplicate} remove={remove} />
     </Page>
   );

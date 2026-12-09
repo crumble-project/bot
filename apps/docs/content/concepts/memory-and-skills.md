@@ -31,7 +31,15 @@ Keep planting dates and observations separate from recommendations.
 ```
 
 You can edit these files with a text editor. Keep the bot ID as the folder
-name. Avoid editing the same file while the bot or another user is updating it.
+name. Avoid simultaneous edits with a text editor: external editors don’t check
+for conflicts before writing.
+
+If a bot or another user changes the profile while you’re editing it in the web
+app, saving leaves your draft in the form. Copy your changes, reload the page,
+and compare them with the current profile before saving again. API clients can
+use the same check: send the `profileRevision` from `GET /v1/agents/{id}` as
+`expectedProfileRevision` in the PATCH body. A stale revision returns HTTP 409
+without applying the patch. Omitting the revision skips the check.
 
 The bot's [jobs](/concepts/workspaces#jobs) see its memory note too, but only
 read it.

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Bot avatars now live in `avatar.json` beside `SOUL.md` and `MEMORY.md`. Existing avatar designs migrate automatically.
+
+- Chat turns use one snapshot for the bot’s identity, instructions, and memory. The web profile editor and the bot’s memory tool now report a conflict rather than overwriting a newer profile.
+
 - Bot names, descriptions, standing instructions, and memory now live in `SOUL.md` and `MEMORY.md` under each account’s `profiles/` directory. Existing bots migrate on startup without changing IDs. Back up the entire data directory before upgrading.
 
 - Axon chats now use the current bot name, standing instructions, memory, and skill list on each turn instead of retaining a copy from when the chat opened.

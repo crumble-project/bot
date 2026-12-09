@@ -15,10 +15,14 @@ import { join } from "node:path";
 import {
   type BotProfile,
   initializeProfile,
+  ProfileConflict,
+  profileRevision,
   readProfile,
   removeProfile,
   updateProfile,
 } from "./profile-folder";
+
+import { defaultAvatarDefinition } from "../contract/avatar";
 
 const directories: string[] = [];
 
@@ -33,12 +37,64 @@ const profile: BotProfile = {
   description: "A helpful bot",
   instructions: "# Purpose\n\nHelp the owner.\n",
   memory: "Remember this.\n",
+  avatar: defaultAvatarDefinition("bot"),
 };
 
 afterEach(() => {
   for (const directory of directories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("avatar revisions ignore JSON formatting and property order", () => {
+  const root = temporaryRoot();
+  initializeProfile(root, "bot", profile);
+  const revision = profileRevision(readProfile(root, "bot"));
+  const { definition, color, eyeColor } = profile.avatar;
+  writeFileSync(
+    join(root, "bot", "avatar.json"),
+    JSON.stringify({ eyeColor, color, definition }, null, 2),
+  );
+  expect(profileRevision(readProfile(root, "bot"))).toBe(revision);
+  expect(
+    profileRevision({
+      ...profile,
+      avatar: { ...profile.avatar, material: "fluffy" },
+    }),
+  ).not.toBe(revision);
+});
+
+test.each(["{", "{}", JSON.stringify({ ...profile.avatar, color: "invalid" })])(
+  "rejects invalid avatar %j before any profile write",
+  (text) => {
+    const root = temporaryRoot();
+    initializeProfile(root, "bot", profile);
+    const path = join(root, "bot", "avatar.json");
+    const soul = readFileSync(join(root, "bot", "SOUL.md"), "utf8");
+    writeFileSync(path, text);
+    expect(() =>
+      updateProfile(root, "bot", { name: "Rejected", avatar: profile.avatar }),
+    ).toThrow();
+    expect(readFileSync(path, "utf8")).toBe(text);
+    expect(readFileSync(join(root, "bot", "SOUL.md"), "utf8")).toBe(soul);
+  },
+);
+
+test("refuses symlink avatar files without reading their targets", () => {
+  const root = temporaryRoot();
+  initializeProfile(root, "bot", profile);
+  const path = join(root, "bot", "avatar.json");
+  const target = join(temporaryRoot(), "avatar.json");
+  writeFileSync(target, JSON.stringify(profile.avatar));
+  rmSync(path);
+  symlinkSync(target, path);
+  expect(() => readProfile(root, "bot")).toThrow("Not a profile file");
+  expect(() =>
+    updateProfile(root, "bot", {
+      avatar: { ...profile.avatar, color: "#123456" },
+    }),
+  ).toThrow();
+  expect(JSON.parse(readFileSync(target, "utf8"))).toEqual(profile.avatar);
 });
 
 test("profiles survive a new process without in-memory state", () => {
@@ -66,6 +122,7 @@ test.each([
 ])("preserves every field exactly for legacy string %j", (value) => {
   const root = temporaryRoot();
   const original = {
+    avatar: profile.avatar,
     name: value,
     description: value,
     instructions: value,
@@ -116,6 +173,7 @@ test("reads editor-written YAML frontmatter and raw prose without trimming", () 
   );
   writeFileSync(join(root, "bot", "MEMORY.md"), "\nExternal memory\n\n");
   expect(readProfile(root, "bot")).toEqual({
+    avatar: profile.avatar,
     name: "Edited",
     description: "Two lines\nof description",
     instructions: "\r\n# Edited instructions\r\n",
@@ -145,7 +203,11 @@ test("patches use current edited files and atomically replace only changed files
   expect(lstatSync(memoryPath).ino).not.toBe(memoryInode);
   expect(readFileSync(memoryPath, "utf8")).toBe("");
   expect(readFileSync(soulPath, "utf8")).toBe(soulAfter);
-  expect(readdirSync(directory).sort()).toEqual(["MEMORY.md", "SOUL.md"]);
+  expect(readdirSync(directory).sort()).toEqual([
+    "MEMORY.md",
+    "SOUL.md",
+    "avatar.json",
+  ]);
 });
 
 test("ignores host configuration fields in runtime patches", () => {
@@ -244,6 +306,60 @@ test.each([
   writeFileSync(path, text);
   expect(() => updateProfile(root, "bot", { name: "Overwrite" })).toThrow();
   expect(readFileSync(path, "utf8")).toBe(text);
+});
+
+test.each(["name", "description", "instructions", "memory"] as const)(
+  "revision changes when authoritative %s changes",
+  (field) => {
+    expect(
+      profileRevision({ ...profile, [field]: profile[field] + " changed" }),
+    ).not.toBe(profileRevision(profile));
+  },
+);
+
+test("revision hashes parsed values rather than frontmatter formatting", () => {
+  const root = temporaryRoot();
+  initializeProfile(root, "bot", profile);
+  const revision = profileRevision(readProfile(root, "bot"));
+  writeFileSync(
+    join(root, "bot", "SOUL.md"),
+    "---\n# editor comment\ndescription: A helpful bot\nname: Aster\nversion: 1\n---\n" +
+      profile.instructions,
+  );
+  expect(profileRevision(readProfile(root, "bot"))).toBe(revision);
+  updateProfile(root, "bot", { memory: "Accepted" }, revision);
+  expect(readProfile(root, "bot").memory).toBe("Accepted");
+});
+
+test("synchronous patch boundary rejects stale revisions without replacing files", () => {
+  const root = temporaryRoot();
+  initializeProfile(root, "bot", profile);
+  const revision = profileRevision(readProfile(root, "bot"));
+  const memoryPath = join(root, "bot", "MEMORY.md");
+  const soulPath = join(root, "bot", "SOUL.md");
+  writeFileSync(memoryPath, "External memory");
+  const soulInode = lstatSync(soulPath).ino;
+  const memoryInode = lstatSync(memoryPath).ino;
+  expect(() =>
+    updateProfile(
+      root,
+      "bot",
+      { name: "Rejected", memory: "Rejected" },
+      revision,
+    ),
+  ).toThrow(ProfileConflict);
+  expect(readProfile(root, "bot")).toEqual({
+    ...profile,
+    memory: "External memory",
+  });
+  expect(lstatSync(soulPath).ino).toBe(soulInode);
+  expect(lstatSync(memoryPath).ino).toBe(memoryInode);
+});
+
+test("revision tuple cannot confuse adjacent field boundaries", () => {
+  expect(
+    profileRevision({ ...profile, name: "ab", description: "c" }),
+  ).not.toBe(profileRevision({ ...profile, name: "a", description: "bc" }));
 });
 
 test("removes only the selected bot folder and tolerates repeated deletion", () => {

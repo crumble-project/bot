@@ -32,6 +32,8 @@ Android apps, stay flat.
 To design a shape, open **Generate** and enter a description. Click
 **Copy generation prompt**, give the prompt to any bot or model, then paste its
 JSON response into **Import**. The copied prompt includes your description.
+For self-hosted bots, the editor saves the avatar in `avatar.json` in the [profile folder](/contributing/architecture#on-disk). It contains the same shape, colors, and optional material as the API’s `avatar` field.
+
 Crumble doesn't call a model from the avatar editor. A bot can also suggest its
 own definition in chat for you to import.
 

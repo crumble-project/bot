@@ -1,8 +1,9 @@
+import { Conflict } from "../shared/errors";
 import { Effect } from "effect";
 import type { Env } from "hono";
 import { routes } from "../contract/api-contract";
 import type { Register } from "../contract/route";
-import { agentInput } from "../contract/agents";
+import { agentInput, expectedProfileRevision } from "../contract/agents";
 import type { McpServerRepository } from "../integrations/mcp-server-repository";
 import type { McpServers } from "../integrations/mcp-servers";
 import type { SkillRepository } from "../skills/skill-repository";
@@ -22,6 +23,19 @@ type AgentRoutesOptions = {
   provider: { parse(value: string): string };
   workspaces: Workspaces | undefined;
 };
+
+function patchedFields<T extends object>(
+  input: T,
+  keys: Array<string>,
+): Partial<T> {
+  const fields: Partial<T> = {};
+  for (const key in input) {
+    if (keys.includes(key)) {
+      fields[key] = input[key];
+    }
+  }
+  return fields;
+}
 
 const registerAgentDefinitionRoutes = (options: AgentRoutesOptions) => {
   const { register, service, provider } = options;
@@ -49,17 +63,31 @@ const registerAgentDefinitionRoutes = (options: AgentRoutesOptions) => {
   );
   register(routes.updateAgent, function* (c) {
     const old = service.agent(c.req.param("id"));
-    const body = c.req.valid("json");
-    const input = agentInput.parse({ ...old, ...body });
+    const patch = c.req.valid("json");
+    const revision = expectedProfileRevision.parse(
+      patch["expectedProfileRevision"],
+    );
+    const input = agentInput.parse({ ...old, ...patch });
 
     yield* checkBotChoices(provider, input, old.id);
+
+    const agents = yield* AgentRepository;
+    const updated = yield* agents
+      .update(old.id, patchedFields(input, Object.keys(patch)), revision)
+      .pipe(
+        Effect.catchTag("ProfileConflict", () =>
+          Effect.fail(
+            new Conflict({
+              message:
+                "The bot profile changed. Compare the latest profile with your draft before saving again.",
+            }),
+          ),
+        ),
+      );
 
     if (!input.enabled && old.enabled) {
       yield* Effect.promise(() => service.stopAgent(old.id));
     }
-
-    const agents = yield* AgentRepository;
-    const updated = yield* agents.update(old.id, input);
 
     if (options.workspaces && usesDesktop(old) !== usesDesktop(input)) {
       yield* options.workspaces.restart(old.id);

@@ -61,12 +61,13 @@ const legacyStore = () => {
   const db = new Database(join(directory, "store.sqlite"));
   try {
     db.run(
-      `UPDATE agents SET profile_migrated = 0, name = ?, description = ?, instructions = ?, memory = ? WHERE id = ?`,
+      `UPDATE agents SET profile_migrated = 0, name = ?, description = ?, instructions = ?, memory = ?, avatar = ? WHERE id = ?`,
       [
         input.name,
         input.description,
         input.instructions,
         input.memory!,
+        JSON.stringify(agent.avatar),
         agent.id,
       ],
     );
@@ -86,6 +87,97 @@ afterEach(() => {
 });
 
 describe("agent profile repository integration", () => {
+  test.each([false, true])(
+    "migrates a legacy avatar with profileMigrated=%s and clears its marker",
+    (migrated) => {
+      const { directory, profile, agent } = legacyStore();
+      if (migrated) {
+        mkdirSync(profile);
+        writeFileSync(join(profile, "SOUL.md"), externalSoul);
+        writeFileSync(join(profile, "MEMORY.md"), "External memory");
+        const db = new Database(join(directory, "store.sqlite"));
+        db.run("UPDATE agents SET profile_migrated = 1 WHERE id = ?", [
+          agent.id,
+        ]);
+        db.close();
+      }
+      const store = open(directory);
+      expect(store.getAgent(agent.id)?.avatar).toEqual(agent.avatar);
+      expect(
+        JSON.parse(readFileSync(join(profile, "avatar.json"), "utf8")),
+      ).toEqual(agent.avatar);
+      const db = new Database(join(directory, "store.sqlite"));
+      expect(
+        db
+          .query("SELECT avatar, profile_migrated FROM agents WHERE id = ?")
+          .get(agent.id),
+      ).toEqual({ avatar: "", profile_migrated: 1 });
+      db.close();
+      if (migrated)
+        expect(store.getAgent(agent.id)?.memory).toBe("External memory");
+    },
+  );
+
+  test.each(["matching", "conflicting", "malformed"])(
+    "restart with a %s avatar file preserves legacy data until verified",
+    (state) => {
+      const { directory, profile, agent } = legacyStore();
+      mkdirSync(profile);
+      writeFileSync(join(profile, "SOUL.md"), externalSoul);
+      writeFileSync(join(profile, "MEMORY.md"), "External memory");
+      const text =
+        state === "malformed"
+          ? "{"
+          : JSON.stringify({
+              ...agent.avatar,
+              color: state === "conflicting" ? "#123456" : agent.avatar.color,
+            });
+      writeFileSync(join(profile, "avatar.json"), text);
+      const db = new Database(join(directory, "store.sqlite"));
+      try {
+        db.run("UPDATE agents SET profile_migrated = 1 WHERE id = ?", [
+          agent.id,
+        ]);
+        if (state === "matching") {
+          expect(open(directory).getAgent(agent.id)?.avatar).toEqual(
+            agent.avatar,
+          );
+          expect(
+            db.query("SELECT avatar FROM agents WHERE id = ?").get(agent.id),
+          ).toEqual({ avatar: "" });
+        } else {
+          expect(() => open(directory)).toThrow();
+          expect(
+            db.query("SELECT avatar FROM agents WHERE id = ?").get(agent.id),
+          ).toEqual({ avatar: JSON.stringify(agent.avatar) });
+        }
+        expect(readFileSync(join(profile, "avatar.json"), "utf8")).toBe(text);
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  test.each(["missing", "malformed"])(
+    "never repopulates a %s avatar after cutover",
+    (state) => {
+      const directory = makeDirectory();
+      const store = open(directory);
+      const agent = store.createAgent(input);
+      close(store);
+      const path = join(directory, "profiles", agent.id, "avatar.json");
+      if (state === "missing") rmSync(path);
+      else writeFileSync(path, "{");
+      const reopened = open(directory);
+      expect(() => reopened.getAgent(agent.id)).toThrow();
+      expect(() =>
+        reopened.updateAgent(agent.id, { name: "Rejected" }),
+      ).toThrow();
+      if (state === "missing") expect(existsSync(path)).toBe(false);
+      else expect(readFileSync(path, "utf8")).toBe("{");
+    },
+  );
+
   test("migrates a legacy bot without changing its identity or chat", () => {
     const { directory, profile, agent, chat } = legacyStore();
     const store = open(directory);
@@ -233,6 +325,7 @@ describe("agent profile repository integration", () => {
         expect(readFileSync(join(profile, "SOUL.md"), "utf8")).toBe(
           externalSoul,
         );
+        expect(existsSync(join(profile, "avatar.json"))).toBe(false);
         expect(existsSync(join(profile, "MEMORY.md"))).toBe(
           conflict === "mismatched",
         );

@@ -200,6 +200,7 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
         name: "Copper Finch",
         instructions: "Write in copper ink.",
         model: "local/m",
+        memory: "The workshop opens at sunrise.",
       });
       const edited = {
         ...original,
@@ -219,7 +220,6 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
       const oldSkill = skill("copper-inventory");
       const newSkill = skill("silver-inventory");
       let profile = original;
-      let memory = oldMemory;
       let skills = [oldSkill];
       const callbacks = runtimeCallbacks();
       const prompts: string[] = [];
@@ -238,7 +238,11 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
           {
             ...callbacks,
             currentAgent: () => profile,
-            readMemory: () => memory,
+            readMemory: () => {
+              throw new Error(
+                "Prompt configuration must use the admitted profile",
+              );
+            },
             skillLibrary: {
               ...callbacks.skillLibrary,
               available: () => Effect.succeed(skills),
@@ -256,14 +260,21 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
           },
         ),
       );
-      const conversation = await runtime.openChat(original);
+      const conversation = await runtime.openChat({
+        ...original,
+        name: "Stale bootstrap bot",
+        instructions: "Stale bootstrap instructions.",
+        memory: "Stale bootstrap memory.",
+      });
       async function turn(message: string) {
         const submission = await runtime.submit(profile, conversation, message);
         expect((await runtime.wait(submission, profile)).status).toBe("done");
       }
       await turn("First turn");
-      profile = edited;
-      memory = change === "cleared" ? "" : newMemory;
+      profile = {
+        ...edited,
+        memory: change === "cleared" ? "" : newMemory,
+      };
       skills = change === "cleared" ? [] : [newSkill];
       await turn("Second turn");
 
@@ -272,6 +283,7 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
         expect(prompt.split(marker).length - 1, marker).toBe(1);
       }
       const [before, after] = prompts as [string, string];
+      expect(before).not.toContain("Stale bootstrap");
       for (const marker of [
         `You are ${original.name}`,
         original.instructions,

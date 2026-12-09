@@ -876,12 +876,11 @@ export class AxonAgentRuntime implements AgentRuntime {
     const skills = await Effect.runPromise(
       this.callbacks.skillLibrary.available(agent),
     );
-    const memory = await this.callbacks.readMemory(agent.id);
     const clock = clockInstructions(this.callbacks.ownerTimezone);
     const host = conversationPromptParts(
       agent,
       skills,
-      memory,
+      agent.memory,
       CHAT_STYLE.prompt ?? {},
       clock,
     );
@@ -913,6 +912,7 @@ export class AxonAgentRuntime implements AgentRuntime {
         agent,
         this.callbacks,
         this.callbacks.currentAgent,
+        () => agent,
       );
       tools.push(memory);
     }

@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { Schema } from "effect";
 import {
   closeSync,
   fsyncSync,
@@ -12,13 +13,45 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { avatarDefinitionSchema } from "../shared/avatar-definition";
+import type { BotAvatarDefinition } from "../contract/avatar";
 
 export type BotProfile = {
   name: string;
   description: string;
   instructions: string;
   memory: string;
+  avatar: BotAvatarDefinition;
 };
+
+export type ProfilePatch = {
+  [K in keyof Omit<BotProfile, "avatar">]?: string | undefined;
+} & {
+  avatar?: BotAvatarDefinition | undefined;
+};
+
+export class ProfileConflict extends Schema.TaggedError<ProfileConflict>()(
+  "ProfileConflict",
+  {
+    agentId: Schema.String,
+    expectedProfileRevision: Schema.String,
+    actualProfileRevision: Schema.String,
+  },
+) {}
+
+export function profileRevision(profile: BotProfile): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        profile.name,
+        profile.description,
+        profile.instructions,
+        profile.memory,
+        avatarDefinitionSchema.parse(profile.avatar),
+      ]),
+    )
+    .digest("hex");
+}
 
 function profilePath(root: string, id: string): string {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(id)) {
@@ -58,7 +91,7 @@ function soul(profile: BotProfile): string {
   return `---\nversion: 1\nname: ${quoted(profile.name)}\ndescription: ${quoted(profile.description)}\n---\n${profile.instructions}`;
 }
 
-export function readProfile(root: string, id: string): BotProfile {
+function readProfileText(root: string, id: string): Omit<BotProfile, "avatar"> {
   const directory = profilePath(root, id);
   if (!existingDirectory(directory)) {
     throw new Error(`Missing bot profile: ${id}`);
@@ -87,6 +120,61 @@ export function readProfile(root: string, id: string): BotProfile {
     instructions: text.slice(match[0].length),
     memory: readText(join(directory, "MEMORY.md")),
   };
+}
+
+export function readProfile(root: string, id: string): BotProfile {
+  return {
+    ...readProfileText(root, id),
+    avatar: readAvatar(profilePath(root, id)),
+  };
+}
+
+function readAvatar(directory: string): BotAvatarDefinition {
+  return avatarDefinitionSchema.parse(
+    JSON.parse(readText(join(directory, "avatar.json"))),
+  );
+}
+
+export function migrateProfileAvatar(
+  root: string,
+  id: string,
+  avatar: BotAvatarDefinition,
+): void {
+  const directory = profilePath(root, id);
+  if (!existingDirectory(directory)) {
+    throw new Error(`Missing bot profile: ${id}`);
+  }
+  const path = join(directory, "avatar.json");
+  const validated = avatarDefinitionSchema.parse(avatar);
+  if (!lstatSync(path, { throwIfNoEntry: false })) {
+    replaceText(path, JSON.stringify(validated) + "\n");
+  }
+  if (JSON.stringify(readAvatar(directory)) !== JSON.stringify(validated)) {
+    throw new Error(`Existing bot avatar differs: ${id}`);
+  }
+  syncPath(path);
+  syncPath(directory, true);
+  syncPath(root, true);
+}
+
+export function migrateProfile(
+  root: string,
+  id: string,
+  profile: BotProfile,
+): void {
+  if (existingDirectory(profilePath(root, id))) {
+    const existing = readProfileText(root, id);
+    if (
+      existing.name !== profile.name ||
+      existing.description !== profile.description ||
+      existing.instructions !== profile.instructions ||
+      existing.memory !== profile.memory
+    ) {
+      throw new Error(`Existing bot profile differs: ${id}`);
+    }
+    migrateProfileAvatar(root, id, profile.avatar);
+  }
+  initializeProfile(root, id, profile);
 }
 
 function syncPath(path: string, directory = false): void {
@@ -118,13 +206,16 @@ function verifyExisting(root: string, id: string, profile: BotProfile): void {
     existing.name !== profile.name ||
     existing.description !== profile.description ||
     existing.instructions !== profile.instructions ||
-    existing.memory !== profile.memory
+    existing.memory !== profile.memory ||
+    JSON.stringify(existing.avatar) !==
+      JSON.stringify(avatarDefinitionSchema.parse(profile.avatar))
   ) {
     throw new Error(`Existing bot profile differs: ${id}`);
   }
   const directory = profilePath(root, id);
   syncPath(join(directory, "SOUL.md"));
   syncPath(join(directory, "MEMORY.md"));
+  syncPath(join(directory, "avatar.json"));
   syncPath(directory, true);
   syncPath(root, true);
   syncPath(dirname(root), true);
@@ -135,6 +226,10 @@ export function initializeProfile(
   id: string,
   profile: BotProfile,
 ): void {
+  profile = {
+    ...profile,
+    avatar: avatarDefinitionSchema.parse(profile.avatar),
+  };
   const directory = profilePath(root, id);
   mkdirSync(root, { recursive: true });
   if (existingDirectory(directory)) {
@@ -145,6 +240,12 @@ export function initializeProfile(
   try {
     writeFileSync(join(temporary, "SOUL.md"), soul(profile), { flag: "wx" });
     writeFileSync(join(temporary, "MEMORY.md"), profile.memory, { flag: "wx" });
+    writeFileSync(
+      join(temporary, "avatar.json"),
+      JSON.stringify(profile.avatar) + "\n",
+      { flag: "wx" },
+    );
+    syncPath(join(temporary, "avatar.json"));
     syncPath(join(temporary, "SOUL.md"));
     syncPath(join(temporary, "MEMORY.md"));
     syncPath(temporary, true);
@@ -181,14 +282,33 @@ function replaceText(path: string, text: string): void {
 export function updateProfile(
   root: string,
   id: string,
-  patch: { [K in keyof BotProfile]?: string | undefined },
+  patch: ProfilePatch,
+  expectedProfileRevision?: string,
 ): void {
   const current = readProfile(root, id);
+  const actualProfileRevision = profileRevision(current);
+  if (
+    expectedProfileRevision !== undefined &&
+    expectedProfileRevision !== actualProfileRevision
+  ) {
+    throw new ProfileConflict({
+      agentId: id,
+      expectedProfileRevision,
+      actualProfileRevision,
+    });
+  }
   const next: BotProfile = {
     name: patch.name ?? current.name,
     description: patch.description ?? current.description,
     instructions: patch.instructions ?? current.instructions,
     memory: patch.memory ?? current.memory,
+    avatar:
+      patch.avatar === undefined
+        ? current.avatar
+        : avatarDefinitionSchema.parse({
+            material: current.avatar.material,
+            ...patch.avatar,
+          }),
   };
   const directory = profilePath(root, id);
   if (
@@ -200,6 +320,12 @@ export function updateProfile(
   }
   if (next.memory !== current.memory) {
     replaceText(join(directory, "MEMORY.md"), next.memory);
+  }
+  if (JSON.stringify(next.avatar) !== JSON.stringify(current.avatar)) {
+    replaceText(
+      join(directory, "avatar.json"),
+      JSON.stringify(next.avatar) + "\n",
+    );
   }
   syncPath(directory, true);
 }

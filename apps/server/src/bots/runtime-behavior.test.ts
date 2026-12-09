@@ -180,6 +180,64 @@ test("each chat turn receives a fresh server clock and timezone", async () => {
   }
 });
 
+test.each(["replaced", "cleared"] as const)(
+  "an open chat uses the admitted identity, instructions and %s memory from its first turn",
+  async (change) => {
+    const { runtime, faux } = setup({
+      readMemory: () => "unrelated store revision",
+    });
+    const initial = {
+      ...makeAgent(),
+      name: "Copper Finch",
+      instructions: "Write in copper ink.",
+      memory: "Workshop opens at sunrise.",
+    };
+    const conversation = await runtime.openChat(initial);
+    const prompts: string[] = [];
+    const capture = (context: { messages: Array<{ role: string }> }) => {
+      prompts.push(
+        JSON.stringify(
+          context.messages
+            .filter((message) => message.role === "system")
+            .at(-1),
+        ),
+      );
+      return fauxAssistantMessage("ok");
+    };
+    faux.setResponses([capture, capture]);
+    const first = {
+      ...initial,
+      name: "Silver Wren",
+      instructions: "Write in silver ink.",
+      memory: "Workshop opens at noon.",
+    };
+    const second = {
+      ...first,
+      name: "Golden Lark",
+      instructions: "Write in gold ink.",
+      memory: change === "cleared" ? "" : "Workshop opens at dusk.",
+    };
+    for (const profile of [first, second]) {
+      const submission = await runtime.submit(profile, conversation, "Hello");
+      expect((await runtime.wait(submission, profile)).status).toBe("done");
+    }
+    expect(prompts).toHaveLength(2);
+    for (const [index, profile] of [first, second].entries()) {
+      const prompt = prompts[index]!;
+      expect(prompt).toContain(`You are ${profile.name}`);
+      expect(prompt).toContain(profile.instructions);
+      if (profile.memory) expect(prompt).toContain(profile.memory);
+      expect(prompt).not.toContain(initial.name);
+      expect(prompt).not.toContain(initial.instructions);
+      expect(prompt).not.toContain(initial.memory);
+      expect(prompt).not.toContain("unrelated store revision");
+    }
+    expect(prompts[1]).not.toContain(first.name);
+    expect(prompts[1]).not.toContain(first.instructions);
+    expect(prompts[1]).not.toContain(first.memory);
+  },
+);
+
 test("profile edits, skills and memory reach the next request without leaking between agents", async () => {
   const requests: string[] = [];
   const skillsByAgent = new Map<
@@ -188,7 +246,9 @@ test("profile edits, skills and memory reach the next request without leaking be
   >();
 
   const { runtime, faux } = setup({
-    readMemory: (id) => `private:${id}`,
+    readMemory: () => {
+      throw new Error("Prompt configuration must use the admitted profile");
+    },
     skillLibrary: fakeLibrary((agent) =>
       (skillsByAgent.get(agent.id) ?? []).map((skill) => ({
         id: skill.name,
@@ -201,8 +261,8 @@ test("profile edits, skills and memory reach the next request without leaking be
     ),
   });
 
-  const a = makeAgent(),
-    b = makeAgent();
+  const a = { ...makeAgent(), memory: "private:first-bot" },
+    b = { ...makeAgent(), memory: "private:second-bot" };
 
   const response = (context: { messages: unknown[] }) => {
     requests.push(JSON.stringify(context));
@@ -234,9 +294,9 @@ test("profile edits, skills and memory reach the next request without leaking be
   await runtime.wait(await runtime.submit(b, cb, "third", "three"), b);
   expect(requests[1]).toContain("New personality");
   expect(requests[1]).toContain("- Research: Check primary sources");
-  expect(requests[1]).toContain(`private:${a.id}`);
-  expect(requests[2]).toContain(`private:${b.id}`);
-  expect(requests[2]).not.toContain(`private:${a.id}`);
+  expect(requests[1]).toContain(a.memory);
+  expect(requests[2]).toContain(b.memory);
+  expect(requests[2]).not.toContain(a.memory);
   await expect(runtime.snapshot(b, ca)).rejects.toThrow(
     "Conversation belongs to a different agent",
   );

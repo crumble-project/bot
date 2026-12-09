@@ -41,11 +41,18 @@ function restoreLegacyProfile(
     name: string;
     description: string;
     instructions: string;
+    avatar: unknown;
   },
 ) {
   db.query(
-    "UPDATE agents SET name = ?, description = ?, instructions = ? WHERE id = ?",
-  ).run(agent.name, agent.description, agent.instructions, agent.id);
+    "UPDATE agents SET name = ?, description = ?, instructions = ?, avatar = ? WHERE id = ?",
+  ).run(
+    agent.name,
+    agent.description,
+    agent.instructions,
+    JSON.stringify(agent.avatar),
+    agent.id,
+  );
   rmSync(join(dir, "profiles", agent.id), { recursive: true });
 }
 

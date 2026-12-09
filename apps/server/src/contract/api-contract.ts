@@ -2,7 +2,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { Predicate } from "effect";
 import { WEB_SEARCH_PROVIDER_IDS } from "../shared/vendors";
 import { ACTIVITY_KINDS, CONTROL_HOLDERS } from "../shared/domain";
-import { agentInput } from "./agents";
+import { agentInput, expectedProfileRevision } from "./agents";
 import {
   credentialSaveInput,
   loginSaveInput,
@@ -945,7 +945,10 @@ export const routes = {
     method: "patch",
     path: "/v1/agents/{id}",
     operationId: "updateAgent",
-    request: { params: id, body: body(patchInput(agentInput)) },
+    request: {
+      params: id,
+      body: body(patchInput(agentInput.extend({ expectedProfileRevision }))),
+    },
     responses: { 200: json(z.union([agentResponse, z.null()])) },
   }),
   duplicateAgent: define({

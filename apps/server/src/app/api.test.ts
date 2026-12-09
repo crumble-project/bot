@@ -224,6 +224,39 @@ describe("HTTP API for bots, chats, and activity", () => {
     });
   });
 
+  test("a stale profile patch returns 409 without applying profile or host changes", async () => {
+    const { app } = setup();
+    const created = await (
+      await req(app, "/v1/agents", {
+        method: "POST",
+        body: JSON.stringify({ name: "Original" }),
+      })
+    ).json();
+    expect(created.profileRevision).toMatch(/^[a-f0-9]{64}$/);
+    const path = `/v1/agents/${created.id}`;
+    const patch = (body: object) =>
+      req(app, path, { method: "PATCH", body: JSON.stringify(body) });
+    const saved = await patch({
+      name: "Edited",
+      expectedProfileRevision: created.profileRevision,
+    });
+    expect(saved.status).toBe(200);
+    const current = await saved.json();
+    expect(current.profileRevision).not.toBe(created.profileRevision);
+    const rejected = await patch({
+      memory: "Old draft",
+      enabled: false,
+      expectedProfileRevision: created.profileRevision,
+    });
+    expect(rejected.status).toBe(409);
+    expect(await (await req(app, path)).json()).toMatchObject({
+      name: "Edited",
+      memory: "",
+      enabled: true,
+      profileRevision: current.profileRevision,
+    });
+  });
+
   test("avatars use only validated canonical geometry and colors", async () => {
     const { app } = setup();
 
