@@ -78,7 +78,7 @@ export const productLayer = (dataDir: string) => {
   const repositories = Layer.mergeAll(
     ProviderCredentialRepository.layer,
     ChangeReverter.layer,
-    AgentRepository.layer,
+    AgentRepository.layer(dataDir),
   ).pipe(Layer.provideMerge(onChanges));
 
   return Layer.mergeAll(

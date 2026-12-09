@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bot names, descriptions, standing instructions, and memory now live in `SOUL.md` and `MEMORY.md` under each account’s `profiles/` directory. Existing bots migrate on startup without changing IDs. Back up the entire data directory before upgrading.
+
 - Axon chats now use the current bot name, standing instructions, memory, and skill list on each turn instead of retaining a copy from when the chat opened.
 
 - A bot that receives a Rescue task now works on it. `POST /v1/rescue/tasks/{gliaTaskId}/delegate` and `POST /v1/rescue-tasks/{id}/delegate` accept an optional `instruction` of up to 4000 characters, which Crumble posts to the bot's main chat; the web app's delegate sheet has an **Instruction** field. The bot drives the coding agent with the new `rescue_task` tool (`state`, `send`, `answer`, `abort`) and is told when the agent finishes, asks a question, or loses its connection, and when you take control back. See [Rescue](https://docs.crumbli.ng/concepts/rescue#what-the-bot-does-with-a-task).

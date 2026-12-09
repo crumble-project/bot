@@ -8,6 +8,9 @@ export const agents = sqliteTable("agents", {
   description: text("description").notNull(),
   instructions: text("instructions").notNull(),
   memory: text("memory").notNull().default(""),
+  profileMigrated: integer("profile_migrated", { mode: "boolean" })
+    .notNull()
+    .default(false),
   provider: text("provider").notNull(),
   model: text("model").notNull(),
   webSearchProvider: text("web_search_provider", {

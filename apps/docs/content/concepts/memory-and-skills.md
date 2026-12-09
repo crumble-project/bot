@@ -14,7 +14,24 @@ Each bot has a markdown memory note that holds facts that matter across
 conversations, like your preferences or a project's details. A bot needs the
 **Memory** capability to update its note itself.
 
-View and edit a bot's memory note on the bot's profile page.
+View and edit a bot's memory note on the bot's profile page. If you self-host,
+`MEMORY.md` contains that same note in the bot’s [profile folder](/contributing/architecture#on-disk).
+
+In that folder, `SOUL.md` contains the name and description in a YAML header,
+followed by the bot’s standing instructions. For example:
+
+```markdown
+---
+version: 1
+name: Sage
+description: A garden journal assistant
+---
+
+Keep planting dates and observations separate from recommendations.
+```
+
+You can edit these files with a text editor. Keep the bot ID as the folder
+name. Avoid editing the same file while the bot or another user is updating it.
 
 The bot's [jobs](/concepts/workspaces#jobs) see its memory note too, but only
 read it.
