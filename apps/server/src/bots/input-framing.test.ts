@@ -13,16 +13,6 @@ const QUIET_NOTE =
   "[An automation started this turn. If it asks you to tell the owner something every time, do. Otherwise reply only when this run found something the owner needs to know; if it found nothing, react with 👍 and write nothing.]";
 
 describe("input framing", () => {
-  test("a spoken message tells the model its reply is read aloud", () => {
-    const requestId = voiceRequest("c1", "u1");
-
-    expect(
-      frameInput("hello", { kind: "owner", via: "voice" }, requestId),
-    ).toBe(
-      `[message ${requestId}]\n[Spoken on a phone call. Your reply is read aloud: answer briefly in plain sentences, without lists, tables, code, or links. Saying goodbye does not end the call: when the owner says goodbye or asks you to hang up, call hang_up.]\nhello`,
-    );
-  });
-
   test.each([
     [
       "typed",

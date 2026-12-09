@@ -21,7 +21,7 @@ const menuItem = (label: string) =>
     (item) => item.textContent?.startsWith(label),
   )!;
 
-async function render(bot?: Bot, desktop = false) {
+async function render(bot?: Bot) {
   const window = new Window({ url: "http://localhost" });
   const globals = Object.getOwnPropertyDescriptors(globalThis);
   const values = {
@@ -45,12 +45,17 @@ async function render(bot?: Bot, desktop = false) {
   for (const [key, value] of Object.entries(values)) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
+  const deletions: Array<string> = [];
   const requests: Array<z.infer<typeof requestBody>> = [];
   const folderRequests: Array<{ path: string; method: string; body: unknown }> =
     [];
   const fetch = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "DELETE") {
+          deletions.push(String(input));
+          return new Response(null, { status: 204 });
+        }
         if (init?.method === "PUT" || input === "/v1/agents/import") {
           folderRequests.push({
             path: String(input),
@@ -74,8 +79,8 @@ async function render(bot?: Bot, desktop = false) {
         if (input === "/v1/capabilities") {
           return Response.json({
             coding: false,
-            desktop,
-            jobKinds: desktop ? ["desktop"] : [],
+            desktop: false,
+            jobKinds: [],
           });
         }
         return Response.json([]);
@@ -155,6 +160,7 @@ async function render(bot?: Bot, desktop = false) {
     menuItem,
     requests,
     folderRequests,
+    deletions,
     rerender,
     chooseFolder: async (label: string) => {
       await openMenu();
@@ -208,13 +214,6 @@ async function render(bot?: Bot, desktop = false) {
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
     },
-    openTab: async (name: string) => {
-      const tab = [
-        ...container.querySelectorAll<HTMLElement>('[role="tab"]'),
-      ].find((item) => item.textContent === name)!;
-      await act(async () => tab.click());
-      await settle();
-    },
     submit: async () => {
       await act(async () =>
         container.querySelector<HTMLFormElement>("form")!.requestSubmit(),
@@ -254,6 +253,7 @@ test("saving after a background refresh uses the original revision and only chan
     id: "bot",
     name: "Bot",
     profileRevision: "original",
+    enabled: false,
     memory: "Original memory",
   });
   const view = await render(bot);
@@ -274,7 +274,7 @@ test("saving after a background refresh uses the original revision and only chan
   }
 });
 
-test("a conflict retains the draft and explains reconciliation without retrying with a refreshed token", async () => {
+test("a conflict retains the draft without retrying with a refreshed token", async () => {
   const bot = agentFixture({
     id: "bot",
     name: "Bot",
@@ -289,10 +289,6 @@ test("a conflict retains the draft and explains reconciliation without retrying 
       view.container.querySelector<HTMLTextAreaElement>("#bot-form-memory")!
         .value,
     ).toBe("Keep my unsaved memory");
-    expect(view.container.textContent).toContain("Copy them before reloading");
-    expect(view.container.textContent).toContain(
-      "review the latest profile and reapply",
-    );
     expect(view.requests).toEqual([
       { memory: "Keep my unsaved memory", expectedProfileRevision: "original" },
     ]);
@@ -318,7 +314,6 @@ test("folder replacement requires confirmation and retains the revision and form
         document.body.textContent?.includes("Replace Bot's profile?") === true,
     );
     expect(view.folderRequests).toEqual([]);
-    expect(document.body.textContent).toContain("its own skills");
     await view.replace();
     expect(view.folderRequests).toEqual([
       {
@@ -336,30 +331,6 @@ test("folder replacement requires confirmation and retains the revision and form
       view.container.querySelector<HTMLTextAreaElement>("#bot-form-memory")!
         .value,
     ).toBe("Unrelated draft");
-    expect(document.body.textContent).toContain("Download a fresh folder");
-  } finally {
-    await view.cleanup();
-  }
-});
-
-test("the profile avatar is a noninteractive preview with no editor modal", async () => {
-  const view = await render(agentFixture({ id: "bot", name: "Bot" }));
-  try {
-    const preview = view.container.querySelector<HTMLElement>(
-      '[role="img"][aria-label="Bot avatar"]',
-    )!;
-    expect(preview).not.toBeNull();
-    expect(preview.closest('button, a, [role="button"]')).toBeNull();
-    expect(preview.hasAttribute("tabindex")).toBe(false);
-    expect(preview.querySelector("button, input, [tabindex]")).toBeNull();
-    expect(
-      view.container.querySelector('[aria-label="Change avatar"]'),
-    ).toBeNull();
-    await act(async () => preview.click());
-    expect(document.querySelector('[data-slot="popover-content"]')).toBeNull();
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(preview.querySelector('[role="tablist"]')).toBeNull();
-    expect(view.requests).toEqual([]);
   } finally {
     await view.cleanup();
   }
@@ -403,38 +374,10 @@ test("saving a legacy profile omits the unavailable revision", async () => {
   }
 });
 
-test("the header menu has four compact rows with no descriptions or headings", async () => {
-  const view = await render(agentFixture({ id: "bot", name: "Bot" }));
-  try {
-    expect(view.container.textContent).not.toContain("512 files");
-    await view.openMenu();
-    const items = [...document.querySelectorAll('[role="menuitem"]')];
-    expect(items.map((item) => item.textContent)).toEqual([
-      "Download profile",
-      "Update from folder",
-      "Duplicate",
-      "Delete",
-    ]);
-    expect(items.every((item) => item.querySelector("svg"))).toBe(true);
-    expect(document.querySelectorAll('[role="separator"]')).toHaveLength(1);
-    expect(document.querySelector('[role="menu"]')!.textContent).not.toContain(
-      "Import",
-    );
-    expect(
-      [...view.container.querySelectorAll("button")].some(
-        (button) => button.textContent === "Cancel",
-      ),
-    ).toBe(true);
-  } finally {
-    await view.cleanup();
-  }
-});
-
 test("a new bot starts with a choice and importing never fills the form", async () => {
   const view = await render();
   try {
     expect(view.container.querySelector("form")).toBeNull();
-    expect(view.choice("Start from scratch")).toBeDefined();
     await act(async () => view.choice("Import from folder").click());
     await view.pickFolder();
     await waitFor(
@@ -457,23 +400,6 @@ test("a new bot starts with a choice and importing never fills the form", async 
   }
 });
 
-test("starting from scratch opens the empty form without folder leftovers", async () => {
-  const view = await render();
-  try {
-    await act(async () => view.choice("Start from scratch").click());
-    expect(view.container.querySelector("form")).not.toBeNull();
-    expect(
-      view.container.querySelector('[aria-label="Bot actions"]'),
-    ).toBeNull();
-    expect(
-      view.container.querySelector('input[aria-label="Profile folder"]'),
-    ).toBeNull();
-    expect(view.container.textContent).toContain("Create bot");
-  } finally {
-    await view.cleanup();
-  }
-});
-
 test("a failed folder import shows the error and can be retried", async () => {
   const view = await render();
   try {
@@ -489,14 +415,8 @@ test("a failed folder import shows the error and can be retried", async () => {
       input.dispatchEvent(new Event("change", { bubbles: true })),
     );
     await settle();
-    expect(
-      view.container.querySelector('[data-slot="field-error"]'),
-    ).not.toBeNull();
     expect(view.folderRequests).toEqual([]);
     await act(async () => view.choice("Import from folder").click());
-    expect(
-      view.container.querySelector('[data-slot="field-error"]'),
-    ).toBeNull();
     await view.pickFolder();
     await waitFor(() => view.folderRequests.length === 1);
   } finally {
@@ -512,62 +432,7 @@ test("deleting from the menu asks for confirmation first", async () => {
     await waitFor(
       () => document.body.textContent?.includes("Delete Bot?") === true,
     );
-    expect(document.body.textContent).toContain("This cannot be undone");
-  } finally {
-    await view.cleanup();
-  }
-});
-
-for (const desktop of [false, true]) {
-  test(`Setup offers web search and ${desktop ? "shows" : "hides"} desktop configuration for this installation`, async () => {
-    const view = await render(
-      agentFixture({ id: "bot", name: "Bot" }),
-      desktop,
-    );
-    try {
-      await view.openTab("Setup");
-      expect(
-        view.container.querySelector("#bot-form-web-provider"),
-      ).not.toBeNull();
-      expect(Boolean(view.container.querySelector("#desktop-provider"))).toBe(
-        desktop,
-      );
-      expect(view.container.querySelector('[id^="tool-"]')).toBeNull();
-    } finally {
-      await view.cleanup();
-    }
-  });
-}
-
-test("switching tabs and saving a profile edit leaves a paused bot paused", async () => {
-  const view = await render(
-    agentFixture({
-      id: "bot",
-      name: "Bot",
-      enabled: false,
-      profileRevision: "original",
-    }),
-  );
-  try {
-    const tabs = [...view.container.querySelectorAll('[role="tab"]')];
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Profile", "Setup"]);
-    expect(tabs[0]!.getAttribute("aria-selected")).toBe("true");
-    await view.editMemory("Draft written on Profile");
-    await view.openTab("Setup");
-    expect(tabs[1]!.getAttribute("aria-selected")).toBe("true");
-    expect(view.container.querySelector("#bot-form-enabled")).toBeNull();
-    await view.openTab("Profile");
-    expect(
-      view.container.querySelector<HTMLTextAreaElement>("#bot-form-memory")!
-        .value,
-    ).toBe("Draft written on Profile");
-    await view.save();
-    expect(view.requests).toEqual([
-      {
-        memory: "Draft written on Profile",
-        expectedProfileRevision: "original",
-      },
-    ]);
+    expect(view.deletions).toEqual([]);
   } finally {
     await view.cleanup();
   }

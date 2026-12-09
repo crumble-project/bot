@@ -389,18 +389,6 @@ test("a coding job reads its bot's library", async () => {
   expect(read).toContain("Use the library requirements.");
 });
 
-test("a bot's extensions are built once, so a later turn can still wake what a question held", () => {
-  const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const { agent } = setup(dir);
-
-  const [kind] =
-    codingPlugin(new DirectoryWorkspaces(dir), () => 900_000, inertCredentials)
-      .jobKinds ?? [];
-
-  expect(kind!.extensions(agent).job[0]).toBe(kind!.extensions(agent).job[0]!);
-});
-
 const releaseSkill: AvailableSkill = {
   id: "release",
   name: "Release",

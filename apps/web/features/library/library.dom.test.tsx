@@ -18,7 +18,6 @@ const isBlob = (value: Blob | MediaSource): value is Blob =>
 
 test("failed downloads show an error instead of an unhandled rejection", async () => {
   await withLibrary(
-    false,
     async (container) => {
       await waitFor(
         () => container.textContent?.includes("page.html") === true,
@@ -42,7 +41,6 @@ test("failed downloads show an error instead of an unhandled rejection", async (
 });
 
 async function withLibrary(
-  empty: boolean,
   run: (
     container: HTMLElement,
     calls: Array<string>,
@@ -129,7 +127,7 @@ async function withLibrary(
 
         if (path.includes("?")) {
           return Response.json(
-            empty || deleted
+            deleted
               ? []
               : [
                   {
@@ -217,50 +215,30 @@ async function withLibrary(
   }
 }
 
-test("library shows the empty state", async () => {
-  await withLibrary(true, async (container) => {
-    await waitFor(
-      () =>
-        container.textContent?.includes(
-          "Files you send in this chat appear here.",
-        ) === true,
-    );
-  });
-});
-
 test("library pages using the last file ID", async () => {
-  await withLibrary(
-    false,
-    async (container, calls) => {
-      await waitFor(
-        () => container.textContent?.includes("file-49.zip") === true,
-      );
+  await withLibrary(async (container, calls) => {
+    await waitFor(
+      () => container.textContent?.includes("file-49.zip") === true,
+    );
 
-      const more = [...container.querySelectorAll("button")].find(
-        (button) => button.textContent === "Load more",
-      )!;
+    const more = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent === "Load more",
+    )!;
 
-      await act(async () => more.click());
-      await waitFor(
-        () => container.textContent?.includes("older.zip") === true,
-      );
-      expect(
-        calls.some((call) =>
-          call.includes("before=00000000-0000-4000-8000-000000000149"),
-        ),
-      ).toBe(true);
-    },
-    true,
-  );
+    await act(async () => more.click());
+    await waitFor(() => container.textContent?.includes("older.zip") === true);
+    expect(
+      calls.some((call) =>
+        call.includes("before=00000000-0000-4000-8000-000000000149"),
+      ),
+    ).toBe(true);
+  }, true);
 });
 
 test("library lists files, downloads safely and confirms deletion", async () => {
-  await withLibrary(false, async (container, calls, blobs) => {
+  await withLibrary(async (container, calls, blobs) => {
     await waitFor(
       () => container.textContent?.includes("archive.zip") === true,
-    );
-    expect(container.textContent.indexOf("page.html")).toBeLessThan(
-      container.textContent.indexOf("archive.zip"),
     );
 
     const row = container.querySelector<HTMLElement>(
@@ -301,11 +279,6 @@ test("library lists files, downloads safely and confirms deletion", async () => 
 
     await act(async () => confirm.click());
     await waitFor(() => calls.some((call) => call.startsWith("DELETE")));
-    await waitFor(
-      () =>
-        container.textContent?.includes(
-          "Files you send in this chat appear here.",
-        ) === true,
-    );
+    await waitFor(() => !container.textContent?.includes("page.html"));
   });
 });

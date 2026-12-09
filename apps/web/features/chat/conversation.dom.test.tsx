@@ -297,7 +297,9 @@ test("a message the server refused goes back to the composer and leaves the tran
   );
 });
 
-test("a message that may have arrived stays for Retry, and the composer stays empty", async () => {
+test("a message that may have arrived can be retried without restoring the composer", async () => {
+  const attempts: Array<BodyInit | null | undefined> = [];
+
   await render(
     "/bots/bot",
     new Map<string, Answer>([
@@ -305,7 +307,10 @@ test("a message that may have arrived stays for Retry, and the composer stays em
       ["/v1/agents/bot/chat", Response.json(chatSnapshot("idle"))],
       [
         "/v1/agents/bot/messages",
-        Response.json({ error: "Bad gateway" }, { status: 502 }),
+        (init) => {
+          attempts.push(init?.body);
+          return Response.json({ error: "Bad gateway" }, { status: 502 });
+        },
       ],
     ]),
     loadChat,
@@ -315,6 +320,12 @@ test("a message that may have arrived stays for Retry, and the composer stays em
 
       await waitFor(shows(container, "Maybe arrivedNot sent"));
       expect(container.querySelector("textarea")!.value).toBe("");
+      const retry = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "Retry",
+      )!;
+      await act(async () => retry.click());
+      await waitFor(() => attempts.length === 2);
+      expect(attempts[1]).toBe(attempts[0]);
     },
   );
 });

@@ -118,6 +118,8 @@ To respond to review feedback, push more commits to the same branch. CI runs aga
 
 ## Test your change
 
+Test what Crumble does, not whether a browser renders static markup. Don't assert that a removed selector stays absent. Use DOM tests when the interaction matters, such as a failed save that leaves a draft intact. Test data transformations without mounting a component.
+
 Unit tests sit next to the module they test, as `*.test.ts` or `*.test.tsx`. Shared test fixtures are in [`apps/server/test/fixtures/`](apps/server/test/fixtures).
 
 ```bash

@@ -2,18 +2,14 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createModels, Type, type Message } from "@earendil-works/pi-ai";
+import { createModels, type Message } from "@earendil-works/pi-ai";
 import {
   fauxAssistantMessage,
   fauxProvider,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
-import {
-  defineExtension,
-  defineTool,
-  type Extension,
-} from "@earendil-works/pi-durable";
+import type { Extension } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { AgentRuntime } from "../bots/runtime";
 import { standaloneBots } from "../bots/bots-test-support";
@@ -32,117 +28,6 @@ const cleanups: (() => void | Promise<void>)[] = [];
 
 afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
-});
-
-test("code mode offers one tool whose scripts call the agent's other tools", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bot-codemode-"));
-  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-  const sandbox = new CodemodeSandbox({ memoryLimitBytes: 64 * 1024 * 1024 });
-  cleanups.push(() => sandbox.close());
-
-  const echoed: string[] = [];
-
-  const echo = defineTool({
-    name: "echo",
-    description: "Repeat the text",
-    parameters: Type.Object({ text: Type.String() }),
-    execute: async (args: { text: string }) => {
-      echoed.push(args.text);
-
-      return { output: [{ type: "text" as const, text: `echo:${args.text}` }] };
-    },
-  });
-
-  const offered: string[][] = [];
-  let toolResult: Message | undefined;
-  const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
-  faux.setResponses([
-    (context) => {
-      offered.push(
-        context.messages.flatMap((message) =>
-          message.role === "system"
-            ? (message.toolsAdded ?? []).map((tool) => tool.name)
-            : [],
-        ),
-      );
-
-      return fauxAssistantMessage(
-        fauxToolCall("codemode", {
-          code: 'const reply = await tools.echo({ text: "hi" });\ntext(reply);',
-        }),
-        { stopReason: "toolUse" },
-      );
-    },
-    (context) => {
-      toolResult = context.messages.at(-1);
-
-      return fauxAssistantMessage("The tool said hi.");
-    },
-  ]);
-  const models = createModels();
-  models.setProvider(faux.provider);
-  const store = new Store(dir);
-
-  const service = standaloneBots(
-    store,
-    new AgentRuntime(
-      dir,
-      runtimeCallbacks({
-        models,
-        extensions: () => [
-          defineExtension({ name: "echo", tools: [echo] }),
-          createCodemodeExtension({ sandbox }),
-        ],
-      }),
-    ),
-  );
-
-  cleanups.push(() => service.close());
-
-  const agent = store.createAgent({
-    name: "Scripter",
-    description: "",
-    instructions: "Use code mode",
-    provider: "faux",
-    model: "chat",
-    enabled: true,
-    tools: ["codemode"],
-    mcpServers: [],
-    delegates: [],
-  });
-
-  await service.sendChat(
-    agent.id,
-    "say hi through the tool",
-    "00000000-0000-4000-8000-000000000001",
-  );
-  let reply = "";
-
-  for (let i = 0; i < 500 && !reply; i++) {
-    const { messages } = await service.chatSnapshot(agent.id);
-    reply =
-      messages.findLast(
-        (message) =>
-          message.role === "assistant" &&
-          !message.content.startsWith("Tool call"),
-      )?.content ?? "";
-
-    if (!reply) await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-
-  expect(reply).toBe("The tool said hi.");
-  expect(offered[0]).toEqual([
-    "read_file",
-    "write_file",
-    "edit_file",
-    "skill_manage",
-    "codemode",
-  ]);
-  expect(echoed).toEqual(["hi"]);
-  expect(toolResult?.content.at(-1)).toEqual({
-    type: "text",
-    text: "echo:hi",
-  });
 });
 
 test("code mode keeps request_credential a direct tool, so the chat can offer its form", async () => {

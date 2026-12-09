@@ -301,20 +301,22 @@ test("declining a request for more hosts keeps the saved login", async () => {
   expect(sent).toEqual(["POST /v1/agents/bot/logins/github/decline"]);
 });
 
-test("a request newer than the cached logins offers its answers", async () => {
+test("a request newer than the cached logins can be declined from chat", async () => {
   queryClient.setQueryData(["logins", "bot"], {
     logins: [github],
     requests: [],
   });
 
-  await render(
+  const sent = await render(
     { "/v1/agents/bot/logins": { logins: [github], requests: [moreHosts] } },
     () => requestCard("request_login", moreHosts),
-    async (container) => {
-      await waitFor(shows(container, "Add login"));
-      expect(container.textContent).not.toContain("Saved");
+    async (container, sent) => {
+      await waitFor(() => buttonNamed("Decline", container) !== undefined);
+      await act(async () => buttonNamed("Decline", container)!.click());
+      await waitFor(() => sent.length > 0);
     },
   );
+  expect(sent).toEqual(["POST /v1/agents/bot/logins/github/decline"]);
 });
 
 test("declining a request for more hosts keeps the saved credential", async () => {
@@ -338,13 +340,13 @@ test("declining a request for more hosts keeps the saved credential", async () =
   expect(sent).toEqual(["POST /v1/agents/bot/credentials/ACME_TOKEN/decline"]);
 });
 
-test("a request newer than the cached credentials offers its answers", async () => {
+test("a request newer than the cached credentials can be declined from chat", async () => {
   queryClient.setQueryData(["credentials", "bot"], {
     credentials: [acme],
     requests: [],
   });
 
-  await render(
+  const sent = await render(
     {
       "/v1/agents/bot/credentials": {
         credentials: [acme],
@@ -352,14 +354,13 @@ test("a request newer than the cached credentials offers its answers", async () 
       },
     },
     () => requestCard("request_credential", moreAcmeHosts),
-    async (container) => {
-      await waitFor(
-        () => buttonNamed("Add credential", container) !== undefined,
-        "Add credential",
-      );
-      expect(container.textContent).not.toContain("Saved");
+    async (container, sent) => {
+      await waitFor(() => buttonNamed("Decline", container) !== undefined);
+      await act(async () => buttonNamed("Decline", container)!.click());
+      await waitFor(() => sent.length > 0);
     },
   );
+  expect(sent).toEqual(["POST /v1/agents/bot/credentials/ACME_TOKEN/decline"]);
 });
 
 const credentialsPage = () =>

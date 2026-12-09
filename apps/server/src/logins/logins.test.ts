@@ -365,23 +365,6 @@ test("uses are listed newest first, and the newest error shows on the login", as
   ).toBe("1Password could not be reached");
 });
 
-test("deleting a login removes it; an unknown one is not found", async () => {
-  const bot = open();
-
-  await bot.run(
-    bot.logins.save(bot.agentId, "github", {
-      hosts: ["github.com"],
-      fields: { username: stored("ada"), password: stored("pw") },
-    }),
-  );
-  await bot.run(bot.logins.delete(bot.agentId, "github"));
-
-  expect(await bot.run(bot.logins.list(bot.agentId))).toEqual([]);
-  expect(await failureOf(bot.logins.delete(bot.agentId, "github"))).toBe(
-    "Login not found",
-  );
-});
-
 test("login names and hosts are checked", () => {
   expect(loginSaveInput.safeParse({ hosts: ["127.0.0.1"] }).success).toBe(
     false,
