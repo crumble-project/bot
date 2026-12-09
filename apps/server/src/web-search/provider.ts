@@ -44,6 +44,7 @@ export type WebExtract = (
 
 export type WebSearchProvider = {
   id: string;
+  available?: Effect.Effect<boolean>;
   search?: WebSearch;
   extract?: WebExtract;
 };

@@ -12,7 +12,6 @@ import { JOB_KINDS } from "../shared/job-kinds";
 import type { CrumblePlugin } from "../plugins/plugins";
 import type { Workspaces } from "../workspaces/workspace";
 import { workspaceNotesSection } from "../jobs/workspace-notes";
-import { usesDesktop } from "../contract/tools";
 
 const DESKTOP_JOBS = {
   description:
@@ -122,7 +121,6 @@ export const desktopPlugin = (
       ? [
           {
             kind: desktop.kind,
-            enabled: usesDesktop,
             extensions: (agent) => desktopExtensions(jobs, agent),
             env: (agentId, target, context) =>
               desktop.env(workspaces, agentId, target, context),

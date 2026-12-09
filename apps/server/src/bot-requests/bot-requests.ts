@@ -19,17 +19,15 @@ import type { BOT_REQUEST_STATUSES } from "./schema";
 import { botRequests } from "./schema";
 import { toolOutput } from "../shared/tool-output";
 import { defaultAvatarDefinition } from "../contract/avatar";
-import { BOT_TOOL, REQUEST_BOT_TOOL_NAME } from "../contract/tools";
+import { REQUEST_BOT_TOOL_NAME } from "../contract/tools";
 import {
   MAX_BOT_DESCRIPTION_CHARS,
   MAX_BOT_MCP_SERVERS,
   MAX_BOT_NAME_CHARS,
-  MAX_BOT_TOOLS,
   MAX_INSTRUCTIONS_CHARS,
   MAX_MODEL_ID_CHARS,
   MAX_PROVIDER_ID_CHARS,
   MAX_REQUEST_REASON_CHARS,
-  MAX_TOOL_ID_CHARS,
 } from "../shared/limits";
 
 export type BotRequest = {
@@ -334,12 +332,6 @@ const requestBotParameters = Type.Object({
   name: Type.String({ minLength: 1, maxLength: MAX_BOT_NAME_CHARS }),
   description: Type.String({ maxLength: MAX_BOT_DESCRIPTION_CHARS }),
   instructions: Type.String({ maxLength: MAX_INSTRUCTIONS_CHARS }),
-  tools: Type.Array(
-    Type.String({ minLength: 1, maxLength: MAX_TOOL_ID_CHARS }),
-    {
-      maxItems: MAX_BOT_TOOLS,
-    },
-  ),
   mcpServers: Type.Array(Type.String({ minLength: 1, maxLength: 36 }), {
     maxItems: MAX_BOT_MCP_SERVERS,
   }),
@@ -371,7 +363,6 @@ const requestBotTool = (agent: Agent, service: BotRequests["Service"]) =>
         provider: args.provider ?? agent.provider,
         model: args.model ?? agent.model,
         enabled: true,
-        tools: args.tools,
         mcpServers: args.mcpServers,
         inference: agent.inference,
       });
@@ -423,10 +414,7 @@ export const botRequestTools = Layer.effectDiscard(
     const service = yield* BotRequests;
     yield* (yield* BotExtensions).register(
       ExtensionPosition.botRequests,
-      (agent) =>
-        agent.tools.includes(BOT_TOOL.createBots)
-          ? [botRequestExtension(agent, service)]
-          : [],
+      (agent) => [botRequestExtension(agent, service)],
     );
   }),
 );

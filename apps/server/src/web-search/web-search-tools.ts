@@ -15,11 +15,7 @@ import {
 import type { WebExtract, WebSearch } from "./provider";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { SettingsRepository } from "../shared/settings-repository";
-import {
-  BOT_TOOL,
-  WEB_EXTRACT_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from "../contract/tools";
+import { WEB_EXTRACT_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../contract/tools";
 import type { WebPage } from "../contract/web-search";
 
 const refused = "Crumble does not read private or local addresses.";
@@ -179,11 +175,7 @@ export const configuredWebSearchTools = Layer.effectDiscard(
     const settings = yield* SettingsRepository;
     const extensions = yield* BotExtensions;
 
-    yield* extensions.register(ExtensionPosition.webSearch, (agent) => {
-      if (!agent.tools.includes(BOT_TOOL.web)) {
-        return [];
-      }
-
+    yield* extensions.register(ExtensionPosition.webSearch, async (agent) => {
       const resolve = Effect.fnUntraced(function* () {
         const current = yield* agents.get(agent.id);
 
@@ -192,6 +184,17 @@ export const configuredWebSearchTools = Layer.effectDiscard(
 
         return providers.find((provider) => provider.id === id);
       });
+
+      const available = await Effect.runPromise(resolve());
+      if (
+        available?.available &&
+        !(await Effect.runPromise(available.available))
+      ) {
+        return [];
+      }
+      if (!available?.search && !available?.extract) {
+        return [];
+      }
 
       const search: WebSearch = (query, bot) =>
         resolve().pipe(
@@ -214,7 +217,10 @@ export const configuredWebSearchTools = Layer.effectDiscard(
       return [
         defineExtension({
           name: "web-search",
-          tools: [searchTool(search, agent.id), extractTool(extract)],
+          tools: [
+            ...(available.search ? [searchTool(search, agent.id)] : []),
+            ...(available.extract ? [extractTool(extract)] : []),
+          ],
         }),
       ];
     });

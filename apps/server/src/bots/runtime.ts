@@ -50,10 +50,8 @@ import { HarnessFiles } from "../shared/harness-files";
 import { isCallOnly } from "../shared/chat-only";
 import type { defineAnchorTask } from "../shared/anchor-task";
 import { ProviderModels } from "../providers/providers";
-import { memoryExtension } from "../memory/memory-tool";
-import { avatarExtension } from "./avatar-tool";
-import type { AvatarStore } from "./avatar-tool";
-import type { MemoryStore } from "../memory/memory-tool";
+import { profileFileTools } from "./profile-file-tools";
+import type { ProfileFiles } from "./profile-file-tools";
 import { SettingsRepository } from "../shared/settings-repository";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotExtensions } from "../bot-ports/bot-extensions";
@@ -76,7 +74,6 @@ import { Library } from "../files/library";
 import { libraryExtension } from "../files/library-tool";
 import { modelBlocks, resolveMessageFiles } from "../files/message-files";
 import type { MessageFile, ResolvedFile } from "../files/message-files";
-import { BOT_TOOL } from "../contract/tools";
 import {
   prepareReply,
   readAttachment,
@@ -123,36 +120,33 @@ export function resolveRuntimeMode(
   return "pi";
 }
 
-export type RuntimeCallbacks = MemoryStore &
-  AvatarStore & {
-    models: Models;
-    currentAgent: (agent: Agent) => Agent | null;
-    ownerTimezone: () => string | undefined;
-    skillLibrary: BotSkills["Service"];
-    library: Library["Service"];
-    validateFiles: (
-      agentId: string,
-      ids: ReadonlyArray<string>,
-    ) => Effect.Effect<void, InvalidInput>;
-    resolveFiles: (
-      agentId: string,
-      ids: ReadonlyArray<string>,
-    ) => Effect.Effect<Array<ResolvedFile>>;
-    existingFiles: (
-      agentId: string,
-      ids: ReadonlyArray<string>,
-    ) => Effect.Effect<Set<string>>;
-    extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
-    jobExtensions: (
-      agent: Agent,
-    ) => Array<Extension> | Promise<Array<Extension>>;
-    conversationKinds: () => Array<ConversationKind>;
-    env: (
-      agent: Agent,
-      target: EnvTarget,
-      context: PiContext,
-    ) => ExecutionEnv | undefined | Promise<ExecutionEnv | undefined>;
-  };
+export type RuntimeCallbacks = ProfileFiles & {
+  workspaceAvailable?: boolean;
+  models: Models;
+  ownerTimezone: () => string | undefined;
+  skillLibrary: BotSkills["Service"];
+  library: Library["Service"];
+  validateFiles: (
+    agentId: string,
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<void, InvalidInput>;
+  resolveFiles: (
+    agentId: string,
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<Array<ResolvedFile>>;
+  existingFiles: (
+    agentId: string,
+    ids: ReadonlyArray<string>,
+  ) => Effect.Effect<Set<string>>;
+  extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
+  jobExtensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
+  conversationKinds: () => Array<ConversationKind>;
+  env: (
+    agent: Agent,
+    target: EnvTarget,
+    context: PiContext,
+  ) => ExecutionEnv | undefined | Promise<ExecutionEnv | undefined>;
+};
 
 export type RuntimeSnapshot = {
   conversationId: string;
@@ -179,12 +173,10 @@ type HarnessRecord = {
   models: Models;
   choices: { agent: Agent };
   snapshots: Map<ConversationId, Agent>;
-  memory: BotTool;
-  avatar: BotTool;
+  files: Array<BotTool>;
   skill: BotTool;
   skillManage: BotTool;
   library: BotTool;
-  memoryExtension: Extension;
   skillExtension: Extension;
   libraryExtension: Extension;
   kinds: Array<ConversationKind>;
@@ -522,25 +514,15 @@ class PiAgentRuntime {
       agent,
       library: this.callbacks.library,
       libraries: () => [{ kind: "bot", agentId: agent.id }],
-      workspace:
-        agent.tools.includes(BOT_TOOL.coding) ||
-        agent.tools.includes(BOT_TOOL.desktop),
+      workspace: this.callbacks.workspaceAvailable === true,
     });
   }
 
   private toolExtensions(agent: Agent, snapshots: Map<ConversationId, Agent>) {
-    const { tool: memory, extension: memoryTools } = memoryExtension(
+    const files = profileFileTools(
       agent,
       this.callbacks,
-      this.callbacks.currentAgent,
-      (conversationId) => snapshots.get(conversationId) ?? agent,
-    );
-
-    const { tool: avatar, extension: avatarTools } = avatarExtension(
-      agent,
-      this.callbacks,
-      this.callbacks.currentAgent,
-      (conversationId) => snapshots.get(conversationId) ?? agent,
+      (id) => snapshots.get(id) ?? agent,
     );
     const { skill, skillManage } = this.skillTools(agent);
 
@@ -551,8 +533,7 @@ class PiAgentRuntime {
       tools: [skill, skillManage],
     });
 
-    registry.install(avatarTools);
-    registry.install(memoryTools);
+    registry.install(defineExtension({ name: "profile-files", tools: files }));
     registry.install(skillExtension);
     const library = this.libraryTools(agent);
     const libraryTool = library.tools?.[0];
@@ -563,11 +544,9 @@ class PiAgentRuntime {
     registry.install(library);
 
     return {
-      memory,
-      avatar,
+      files,
       skill,
       skillManage,
-      memoryExtension: memoryTools,
       skillExtension,
       library: libraryTool,
       libraryExtension: library,
@@ -695,17 +674,14 @@ class PiAgentRuntime {
 
   private conversationParts(
     record: HarnessRecord,
-    agent: Agent,
     skillCount: number,
     offered: Array<Extension>,
   ) {
     return {
-      memory: agent.tools.includes(BOT_TOOL.memory) ? [record.memory] : [],
-      avatar: record.avatar,
+      files: record.files,
       skill: skillCount > 0 ? [record.skill] : [],
       skillManage: record.skillManage,
       library: record.library,
-      memoryExtension: record.memoryExtension,
       skillExtension: record.skillExtension,
       libraryExtension: record.libraryExtension,
       offered,
@@ -747,7 +723,7 @@ class PiAgentRuntime {
     const { style, model } = await this.styleFor(record, agent, localId);
     const skills = await this.availableSkills(agent);
 
-    const parts = this.conversationParts(record, agent, skills.length, offered);
+    const parts = this.conversationParts(record, skills.length, offered);
 
     const tools = style.tools(parts);
 
@@ -759,7 +735,7 @@ class PiAgentRuntime {
     if (!conversation) {
       throw new Error("Conversation not found");
     }
-    record.snapshots.set(localId, agent);
+    record.snapshots.set(localId, { ...agent });
     const clock = clockInstructions(this.callbacks.ownerTimezone);
 
     await conversation.configure(
@@ -1538,6 +1514,7 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
 
         const callbacks: RuntimeCallbacks = {
           ...options,
+          workspaceAvailable: workspaces !== undefined,
           models,
           skillLibrary,
           library,
@@ -1561,38 +1538,16 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
             return Predicate.isString(timezone) ? timezone : undefined;
           },
           extensions: (agent) => extensions.forAgent(agent),
-          readMemory: (agentId) =>
-            Effect.runPromise(
-              agents
-                .get(agentId)
-                .pipe(Effect.map((agent) => agent?.memory ?? "")),
-            ),
-          writeAvatar: async (agentId, avatar, expectedProfileRevision) => {
+          readProfileFile: (id, path) =>
+            Effect.runSync(agents.readProfileFile(id, path)),
+          writeProfile: async (id, patch, revision) => {
             const result = await Effect.runPromise(
-              agents.update(agentId, { avatar }, expectedProfileRevision).pipe(
-                Effect.match({
-                  onFailure: (error) => ({ error }),
-                  onSuccess: (agent) => ({ agent }),
-                }),
-              ),
+              agents.update(id, patch, revision).pipe(Effect.result),
             );
-            if ("error" in result) {
-              throw result.error;
+            if (result._tag === "Failure") {
+              throw result.failure;
             }
-            return result.agent;
-          },
-          writeMemory: async (agentId, content, expectedProfileRevision) => {
-            const result = await Effect.runPromise(
-              agents.setMemory(agentId, content, expectedProfileRevision).pipe(
-                Effect.match({
-                  onFailure: (error) => ({ error }),
-                  onSuccess: () => ({}),
-                }),
-              ),
-            );
-            if ("error" in result) {
-              throw result.error;
-            }
+            return result.success;
           },
         };
 

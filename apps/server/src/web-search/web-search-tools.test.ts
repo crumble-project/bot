@@ -25,12 +25,11 @@ test("a stored default this server doesn't know searches with Exa, as Settings s
 
   const store = new Store(dir);
 
-  const agent = store.createAgent(
-    agentInput.parse({ name: "Bot", tools: ["web"] }),
-  );
+  const agent = store.createAgent(agentInput.parse({ name: "Bot", tools: [] }));
 
   store.setSetting("web-search:default-provider", "dropped");
 
+  let configured = false;
   const layers = configuredWebSearchTools.pipe(
     Layer.provideMerge(BotExtensions.layer),
     Layer.provide(
@@ -38,7 +37,11 @@ test("a stored default this server doesn't know searches with Exa, as Settings s
         {
           id: "offline",
           webSearchProviders: [
-            { id: "exa", search: () => Effect.succeed([RESULT]) },
+            {
+              id: "exa",
+              available: Effect.sync(() => configured),
+              search: () => Effect.succeed([RESULT]),
+            },
           ],
         },
       ]),
@@ -48,12 +51,19 @@ test("a stored default this server doesn't know searches with Exa, as Settings s
     ),
   );
 
-  const [extension] = await Effect.runPromise(
-    BotExtensions.use((registry) =>
-      Effect.promise(() => registry.forAgent(agent)),
-    ).pipe(Effect.scoped, Effect.provide(layers)),
-  );
+  const extensions = () =>
+    Effect.runPromise(
+      BotExtensions.use((registry) =>
+        Effect.promise(() => registry.forAgent(agent)),
+      ).pipe(Effect.scoped, Effect.provide(layers)),
+    );
 
+  expect(await extensions()).toEqual([]);
+  configured = true;
+  const [extension] = await extensions();
+  expect(extension?.tools?.map((tool) => tool.name)).toEqual([
+    WEB_SEARCH_TOOL_NAME,
+  ]);
   const search = extension?.tools?.find(
     (tool) => tool.name === WEB_SEARCH_TOOL_NAME,
   );

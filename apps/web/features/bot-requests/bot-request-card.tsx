@@ -18,7 +18,6 @@ import { botsQuery, invalidateBots } from "@/features/bots/api";
 import type { Bot, BotInput } from "@/features/bots/api";
 import { BotAvatar } from "@/components/bot-avatar";
 import { BotFields, useBotFields } from "@/features/bots/bot-fields";
-import { CAPABILITIES } from "@/features/bots/capabilities";
 import { toolDetailsOf } from "@/features/chat/tool-details";
 import { messageCard } from "@/features/chat/message-card";
 import type { Message } from "@/features/chat/api";
@@ -276,12 +275,6 @@ function BotRequestBadges({ proposal }: { proposal: BotRequest["proposal"] }) {
 
   return (
     <div className="flex flex-wrap gap-1">
-      {proposal.tools.map((tool) => (
-        <Badge key={tool} variant="outline">
-          {CAPABILITIES.find((capability) => capability.tool === tool)?.label ??
-            tool}
-        </Badge>
-      ))}
       {proposal.mcpServers.map((server) => (
         <Badge key={server} variant="secondary">
           {serverNames.get(server) ?? server}
@@ -335,11 +328,7 @@ function BotRequestEditor({
         {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
       </div>
       <SheetFooter>
-        <Button
-          type="submit"
-          form={formId}
-          disabled={pending || fields.invalid}
-        >
+        <Button type="submit" form={formId} disabled={pending}>
           Approve
         </Button>
       </SheetFooter>

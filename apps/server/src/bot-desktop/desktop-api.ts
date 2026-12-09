@@ -14,12 +14,10 @@ import type { DesktopOpenError } from "../workspaces/workspace-errors";
 import { Conflict } from "../shared/errors";
 import { streamEvents } from "../shared/event-stream";
 import type { Runner } from "../shared/runner";
-import type { Agent } from "../contract/agents";
-import { usesDesktop } from "../contract/tools";
 
 const closeReasons = {
   DesktopNotConfigured: "This server has no bot desktop image",
-  DesktopNotEnabled: "This bot needs the desktop tool for its bot desktop",
+  DesktopNotEnabled: "The bot desktop is unavailable",
   DesktopNotRunning: "The bot desktop is not running",
   WorkspaceBootFailed: "The bot's workspace did not start",
   DesktopStartFailed: "The bot desktop did not start",
@@ -63,13 +61,12 @@ type DesktopRouteOptions = {
 };
 
 function desktopAccess({ service, workspaces }: DesktopRouteOptions) {
-  const hasBotDesktop = (agent: Pick<Agent, "tools">) =>
-    workspaces?.desktop === true && usesDesktop(agent);
+  const hasBotDesktop = workspaces?.desktop === true;
 
   const desktopAgent = (id: string) => {
     const agent = service.agent(id);
 
-    if (!hasBotDesktop(agent)) {
+    if (!hasBotDesktop) {
       throw new Conflict({ message: "This bot has no bot desktop" });
     }
 
@@ -118,8 +115,7 @@ function registerControlRoutes(
 
     return c.json(
       {
-        running:
-          hasBotDesktop(agent) && workspaces?.desktopRunning(agent.id) === true,
+        running: hasBotDesktop && workspaces?.desktopRunning(agent.id) === true,
       },
       200,
     );

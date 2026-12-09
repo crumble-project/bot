@@ -22,7 +22,6 @@ import { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "../bots/runtime";
 import { InvalidInput, Forbidden, NotFound, Conflict } from "../shared/errors";
 import type { AppError } from "../shared/errors";
-import { BOT_TOOL } from "../contract/tools";
 import { MAX_MESSAGE_CHARS, MAX_WAIT_SECONDS } from "../shared/limits";
 import { delegationStore } from "./delegation-store";
 
@@ -160,7 +159,7 @@ export class BotMessaging extends Context.Service<
       const source = Effect.fnUntraced(function* (sourceId: string) {
         const found = yield* bots.agent(sourceId);
 
-        if (!found.enabled || !found.tools.includes(BOT_TOOL.delegate)) {
+        if (!found.enabled) {
           return yield* Effect.fail(
             new Forbidden({
               message: "This bot has no permission to message other bots",

@@ -223,7 +223,7 @@ async function open(
     provider: "faux",
     model: "chat",
     enabled: true,
-    tools: ["desktop"],
+    tools: [],
     mcpServers: [],
     delegates: [],
     ...(desktopModel && { desktopModel }),
@@ -316,7 +316,9 @@ test("a desktop job operates the bot desktop and reports to the bot's chat", asy
 
   expect(offered.get("job")).toEqual(["computer_use", "skill", "library"]);
   expect(offered.get("bot")).toEqual([
-    "avatar",
+    "read_file",
+    "write_file",
+    "edit_file",
     "skill_manage",
     "library",
     "desktop",

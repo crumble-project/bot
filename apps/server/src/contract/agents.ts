@@ -55,7 +55,10 @@ export const agentInput = z.object({
   tools: z
     .array(z.string().min(1).max(MAX_TOOL_ID_CHARS))
     .max(MAX_BOT_TOOLS)
-    .default(["memory"]),
+    .default([])
+    .describe(
+      "Legacy field accepted for compatibility; does not control tool availability.",
+    ),
   mcpServers: z.array(z.uuid()).max(MAX_BOT_MCP_SERVERS).default([]),
   delegates: z.array(z.uuid()).max(30).default([]),
   inference: z

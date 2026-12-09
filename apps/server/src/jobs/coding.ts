@@ -17,7 +17,6 @@ import {
   SETSID_COMMAND,
   workspaceNotesSection,
 } from "./workspace-notes";
-import { BOT_TOOL } from "../contract/tools";
 
 const WORKSPACE_EXTENSION = "workspace";
 
@@ -199,7 +198,6 @@ export const codingPlugin = (
       ? [
           {
             kind: coding.kind,
-            enabled: (agent) => agent.tools.includes(BOT_TOOL.coding),
             extensions: (agent) => {
               const extensions =
                 built.get(agent.id) ??

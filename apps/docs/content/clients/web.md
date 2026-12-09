@@ -47,8 +47,8 @@ inside conversations, ask a bot. It
 
 When a bot needs a decision from you, it puts a card in the bot chat.
 
-A bot with **Create bots** asks for a new bot with a bot request card. Review
-the proposed identity, model, capabilities, and integrations. Select **Edit**
+Any bot can propose a new bot, but only you can approve its creation. Review
+the proposed identity, model, and integrations on the bot request card. Select **Edit**
 to change the proposal, then **Approve** or **Decline**. An approved bot is
 independent of the one that proposed it, and opens its own chat.
 

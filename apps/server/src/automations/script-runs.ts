@@ -33,7 +33,6 @@ import type { Workspaces } from "../workspaces/workspace";
 import { ScriptRunRepository } from "./script-run-repository";
 import { scriptEvent } from "../event-sources/event-payload";
 import type { ScriptEvent } from "../event-sources/event-payload";
-import { BOT_TOOL } from "../contract/tools";
 
 type Outcome = {
   status: Exclude<ScriptRun["status"], "running">;
@@ -244,8 +243,8 @@ export class ScriptRuns extends Context.Service<
 
           const agent = yield* agents.get(schedule.agentId);
 
-          if (!agent?.tools.includes(BOT_TOOL.coding)) {
-            return scriptNotStarted("coding is turned off for this bot");
+          if (!agent?.enabled) {
+            return scriptNotStarted("bot unavailable");
           }
 
           const release = workspaces.keepAwake(schedule.agentId);

@@ -98,7 +98,7 @@ function setup(
       join(dir, "agents"),
       runtimeCallbacks({
         models,
-        readMemory: () => "MEMORY-SECRET",
+        readProfileFile: () => "MEMORY-SECRET",
         extensions: async (agent) => [
           ...(await offers.forAgent(agent)),
           reactionExtension(),

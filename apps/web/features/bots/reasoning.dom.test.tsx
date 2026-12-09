@@ -155,6 +155,14 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
       configurable: true,
       value: window.getComputedStyle.bind(window),
     },
+    requestAnimationFrame: {
+      configurable: true,
+      value: window.requestAnimationFrame.bind(window),
+    },
+    cancelAnimationFrame: {
+      configurable: true,
+      value: window.cancelAnimationFrame.bind(window),
+    },
     IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
   });
   let attempts = 0;

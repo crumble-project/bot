@@ -1,6 +1,6 @@
 ---
 title: Bots
-description: What a bot is, and the capabilities you can turn on for each one.
+description: What bots can do and which features need configuration.
 sidebar:
   order: 1
 ---
@@ -11,15 +11,14 @@ Unlike a chat thread you throw away, a bot builds up memory and skills over
 time.
 
 Bots don't share much by default. Each one has its own chat, its own
-[workspace](/concepts/workspaces), and its own private memory and skills. What
-they can share, you turn on. If you edit a bot’s name, standing instructions,
+[workspace](/concepts/workspaces), and its own private memory and skills. If you edit a bot’s name, standing instructions,
 memory, or skills, its next chat turn uses the changes.
 
 ## Capabilities
 
-Capabilities decide what a bot is allowed to do. Every bot can run
-[automations](/concepts/schedules-and-integrations#automations) and run code in
-code mode. Turn on the rest per bot in its settings:
+Built-in capabilities are available to every bot. There are no per-bot capability switches.
+Every bot can run [automations](/concepts/schedules-and-integrations#automations) and use code mode.
+Some features need a configured provider, workspace, or integration:
 
 | Capability       | What the bot can do                                                     | Details                                                                           |
 | ---------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -31,7 +30,7 @@ code mode. Turn on the rest per bot in its settings:
 | **Web search**   | Search the web and read pages.                                          | [Web Search](/concepts/web-search)                                                |
 | **Create bots**  | Propose new bots, which you edit, approve, or decline in the bot chat.  | [Request Cards](/clients/web#request-cards)                                       |
 
-Coding and bot desktop also need a server that supports workspaces. See
+Coding and bot desktop need a server that supports workspaces. See
 [Set Up Workspaces](/self-hosting/workspaces).
 
 ## Visuals and Reactions

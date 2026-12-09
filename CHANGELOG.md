@@ -3,8 +3,11 @@
 ## Unreleased
 
 - Bot avatars support **Glass** alongside **Flat** and **Fluffy**. The API and web editor use the pinned avatar library's material catalog. Non-flat finishes show on animated web avatars at least 32 pixels wide; smaller avatars and static previews stay flat. The bot profile shows the avatar without an editor popover. Ask a bot in chat to update its own `avatar.json`.
-- Bot profiles are portable folders. Download a bot’s identity, memory, `avatar.json`, and bot-specific skills, edit them offline, then import the folder as a new bot or update the original. Existing bots keep their IDs. Back up the entire data directory before upgrading.
-- Open chats use current profile content on the next turn. The profile editor, folder update, and memory tool report conflicts instead of silently overwriting newer edits.
+- Bot profiles are portable folders. Download a bot’s `SOUL.md` (identity and instructions), `MEMORY.md`, `avatar.json`, and bot-specific skills, edit them offline, then import the folder as a new bot or update the original. Existing bots keep their IDs. Back up the entire data directory before upgrading.
+- **New bot** first asks whether to **Start from scratch** or **Import from folder**. An existing bot's **Bot actions** menu now lists only **Download profile**, **Update from folder**, **Duplicate**, and **Delete**.
+- Bots can read and edit their own `SOUL.md`, `MEMORY.md`, and `avatar.json` in chat.
+- Built-in capabilities are available to every bot without per-bot switches. Coding and desktop jobs need installation support, and integrations still need configuration. Bot requests still require your approval before a new bot is created.
+- Open chats use current profile content on the next turn. The profile editor, folder update, and bot profile file edits report conflicts instead of silently overwriting newer edits.
 
 - A bot that receives a Rescue task now works on it. `POST /v1/rescue/tasks/{gliaTaskId}/delegate` and `POST /v1/rescue-tasks/{id}/delegate` accept an optional `instruction` of up to 4000 characters, which Crumble posts to the bot's main chat; the web app's delegate sheet has an **Instruction** field. The bot drives the coding agent with the new `rescue_task` tool (`state`, `send`, `answer`, `abort`) and is told when the agent finishes, asks a question, or loses its connection, and when you take control back. See [Rescue](https://docs.crumbli.ng/concepts/rescue#what-the-bot-does-with-a-task).
 
