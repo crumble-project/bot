@@ -23,6 +23,7 @@ import { Effect } from "effect";
 import { z } from "zod";
 import type { BotTool } from "../bot-ports/conversation-kind";
 import { CHAT_STYLE } from "../bot-ports/conversation-kind";
+import { projectJobPage } from "../bots/job-history";
 import { clockInstructions, conversationPromptParts } from "../bots/prompts";
 import type {
   AgentRuntimeService,
@@ -77,6 +78,8 @@ import type {
   TranscriptPage,
 } from "../transcript/transcript";
 import { AbortTracker } from "./abort-tracker";
+import { AxonJobManager } from "./axon-jobs";
+import type { AxonJobRunner } from "./axon-jobs";
 import { startLocalSomaBridge } from "./local-soma-bridge";
 import type { LocalSomaBridge } from "./local-soma-bridge";
 import {
@@ -751,6 +754,7 @@ export class AxonAgentRuntime implements AgentRuntimeService {
   private readonly options: AxonAgentRuntimeOptions;
   private readonly skillReads = new SkillReads();
   private readonly abortTracker: AbortTracker;
+  private readonly jobManager: AxonJobManager;
   private readonly sessions = new Map<string, ActiveSessionEntry>();
   private readonly opening = new Map<string, Promise<ActiveSessionEntry>>();
   private readonly submissions = new Map<string, TrackedSubmission>();
@@ -769,6 +773,7 @@ export class AxonAgentRuntime implements AgentRuntimeService {
     this.callbacks = callbacks;
     this.options = options;
     this.abortTracker = new AbortTracker(this.axonRootDir);
+    this.jobManager = new AxonJobManager(this.axonRootDir);
   }
 
   validateFiles(agentId: string, ids: ReadonlyArray<string>) {
@@ -1743,38 +1748,92 @@ export class AxonAgentRuntime implements AgentRuntimeService {
     };
   }
 
-  async jobs(_agent: Agent, _kind: JobKindName) {
-    return [];
+  private jobRunner(): AxonJobRunner {
+    return {
+      runTurn: async (agent, conversationId, message) => {
+        const submissionId = await this.submit(agent, conversationId, message);
+        const settled = await this.wait(submissionId, agent);
+        const replies = await this.response(
+          agent,
+          conversationId,
+          submissionId,
+        );
+        return {
+          status: settled.status === "done" ? "done" : "unanswered",
+          replies,
+        };
+      },
+      abort: (agent, conversationId) => this.abort(agent, conversationId),
+    };
   }
 
-  async jobNeed(_agent: Agent): Promise<"question" | "working" | undefined> {
-    return undefined;
+  async jobs(agent: Agent, kind: JobKindName) {
+    return this.jobManager.list(agent.id, kind).map((job) => ({
+      name: job.name,
+      conversationId: job.conversationId,
+      status: job.status,
+      ...(job.model && { model: job.model }),
+      ...(job.question && {
+        question: {
+          id: job.question.id,
+          text: job.question.text,
+          askedAt: job.question.askedAt,
+          ...(job.question.options && { options: job.question.options }),
+          ...(job.question.multiple !== undefined && {
+            multiple: job.question.multiple,
+          }),
+        },
+      }),
+    }));
+  }
+
+  async jobNeed(agent: Agent): Promise<"question" | "working" | undefined> {
+    return this.jobManager.jobNeed(agent.id);
   }
 
   async answerJob(
-    _agent: Agent,
-    _kind: string,
-    _answer: { name: string; questionId: string; text: string; by?: string },
+    agent: Agent,
+    kind: string,
+    answer: { name: string; questionId: string; text: string; by?: string },
   ): Promise<boolean> {
-    return false;
+    if (kind !== "coding" && kind !== "desktop") {
+      return false;
+    }
+    return this.jobManager.answerJob(agent, kind, answer, this.jobRunner());
   }
 
   async turnWork(
-    _agent: Agent,
-    _submissionId: string,
+    agent: Agent,
+    submissionId: string,
   ): Promise<TurnWork | undefined> {
-    return undefined;
+    return this.jobManager.turnWork(agent.id, submissionId);
   }
 
   async jobHistory(
-    _agent: Agent,
+    agent: Agent,
     kind: JobKindName,
-    _name: string,
-    _options: HistoryOptions = {},
-  ): Promise<never> {
-    throw new NotFound({
-      message: `${jobKindTitle(JOB_KINDS[kind])} not found`,
+    name: string,
+    options: HistoryOptions = {},
+  ) {
+    const job = this.jobManager.find(agent.id, kind, name);
+    if (!job) {
+      throw new NotFound({
+        message: `${jobKindTitle(JOB_KINDS[kind])} not found`,
+      });
+    }
+
+    const page = await this.conversationHistory(agent, job.conversationId, {
+      ...options,
+      includeActiveAssistant: true,
     });
+
+    return projectJobPage(page, options.before, (before) =>
+      this.conversationHistory(agent, job.conversationId, {
+        limit: 200,
+        before,
+        includeActiveAssistant: true,
+      }),
+    );
   }
 
   async response(
