@@ -4,6 +4,7 @@ import { Context, Effect, Layer, Predicate, Semaphore } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import type {
   RescueArtifactSummary,
+  RescueBot,
   RescueCompleteTaskInput,
   RescueCompletedTask,
   RescueConnectionStatusView,
@@ -122,9 +123,15 @@ export class Rescue extends Context.Service<
   Rescue,
   {
     readonly authenticate: (token: string) => RescuePrincipal | null;
-    readonly issueConnectionToken: Effect.Effect<RescueConnectionToken>;
+    readonly issueConnectionToken: (
+      label: string,
+    ) => Effect.Effect<RescueConnectionToken>;
     readonly connectionStatus: Effect.Effect<RescueConnectionStatusView>;
-    readonly revokeConnection: Effect.Effect<void>;
+    readonly revokeConnection: (
+      connectionId: string,
+    ) => Effect.Effect<void, NotFound>;
+    readonly revokeAllConnections: Effect.Effect<void>;
+    readonly listBots: Effect.Effect<Array<RescueBot>>;
     readonly listTasks: Effect.Effect<Array<RescueTask>>;
     readonly createTask: (
       principal: RescuePrincipal,
@@ -199,21 +206,26 @@ export class Rescue extends Context.Service<
         const lock = yield* Semaphore.make(1);
         const pendingExecutions = new Map<string, "bot_workspace">();
 
-        const [storedConnection] = yield* db
+        const storedConnections = yield* db
           .select()
           .from(rescueConnections)
           .where(eq(rescueConnections.status, "active"))
-          .limit(1)
           .pipe(Effect.orDie);
 
-        let activeConnection: ActiveConnection | null = storedConnection
-          ? {
-              id: storedConnection.id,
-              hashHex: storedConnection.tokenHash,
-              hashBytes: Buffer.from(storedConnection.tokenHash, "hex"),
-              issuedAt: storedConnection.issuedAt,
-            }
-          : null;
+        const activeConnections = new Map<string, ActiveConnection>(
+          storedConnections.map((row) => [
+            row.id,
+            {
+              id: row.id,
+              hashHex: row.tokenHash,
+              hashBytes: Buffer.from(row.tokenHash, "hex"),
+              issuedAt: row.issuedAt,
+            },
+          ]),
+        );
+
+        const isActiveConnection = (connectionId: string | null) =>
+          connectionId !== null && activeConnections.has(connectionId);
 
         const storedTaskTokens = yield* db
           .select({
@@ -253,17 +265,15 @@ export class Rescue extends Context.Service<
         const authenticate = (token: string): RescuePrincipal | null => {
           const digest = sha256Digest(token);
           const hex = digest.toString("hex");
-          const current = activeConnection;
-          const connectionTarget = current ? current.hashBytes : ZERO_DIGEST;
-          const connectionMatched =
-            timingSafeEqual(digest, connectionTarget) && current !== null;
 
-          if (connectionMatched) {
-            return {
-              kind: "connection",
-              connectionId: current.id,
-              issuedAt: current.issuedAt,
-            };
+          for (const connection of activeConnections.values()) {
+            if (timingSafeEqual(digest, connection.hashBytes)) {
+              return {
+                kind: "connection",
+                connectionId: connection.id,
+                issuedAt: connection.issuedAt,
+              };
+            }
           }
 
           const uploadCandidate = uploadTokens.get(hex);
@@ -276,8 +286,7 @@ export class Rescue extends Context.Service<
 
           if (
             uploadMatched &&
-            current !== null &&
-            uploadCandidate.connectionId === current.id
+            isActiveConnection(uploadCandidate.connectionId)
           ) {
             return {
               kind: "upload",
@@ -297,8 +306,7 @@ export class Rescue extends Context.Service<
 
           if (
             controlMatched &&
-            current !== null &&
-            controlCandidate.connectionId === current.id
+            isActiveConnection(controlCandidate.connectionId)
           ) {
             return {
               kind: "control",
@@ -315,12 +323,12 @@ export class Rescue extends Context.Service<
           principal: RescuePrincipal,
           requiredScope: "connection" | { writeGliaTaskId: string },
         ) => {
-          if (activeConnection === null) {
+          if (!isActiveConnection(principal.connectionId)) {
             return false;
           }
 
           if (principal.kind === "connection") {
-            return principal.connectionId === activeConnection.id;
+            return true;
           }
 
           if (principal.kind === "control") {
@@ -331,68 +339,97 @@ export class Rescue extends Context.Service<
             return false;
           }
 
-          return (
-            principal.connectionId === activeConnection.id &&
-            principal.gliaTaskId === requiredScope.writeGliaTaskId
-          );
+          return principal.gliaTaskId === requiredScope.writeGliaTaskId;
         };
 
-        const issueConnectionToken = lock.withPermits(1)(
-          Effect.gen(function* () {
-            const now = yield* nowIso;
-            const connectionId = crypto.randomUUID();
-            const token = mintToken(accountId);
-            const tokenHash = sha256Hex(token);
+        const issueConnectionToken = Effect.fn("Rescue.issueConnectionToken")(
+          function* (label: string) {
+            return yield* lock.withPermits(1)(
+              Effect.gen(function* () {
+                const now = yield* nowIso;
+                const connectionId = crypto.randomUUID();
+                const token = mintToken(accountId);
+                const tokenHash = sha256Hex(token);
 
-            yield* Effect.gen(function* () {
-              yield* db
-                .update(rescueConnections)
-                .set({ status: "revoked", revokedAt: now })
-                .where(eq(rescueConnections.status, "active"));
+                yield* db
+                  .insert(rescueConnections)
+                  .values({
+                    id: connectionId,
+                    tokenHash,
+                    status: "active",
+                    label,
+                    issuedAt: now,
+                    revokedAt: null,
+                  })
+                  .pipe(Effect.orDie);
 
-              yield* db.insert(rescueConnections).values({
-                id: connectionId,
-                tokenHash,
-                status: "active",
-                issuedAt: now,
-                revokedAt: null,
-              });
-            }).pipe(atomic(db), Effect.orDie);
+                activeConnections.set(connectionId, {
+                  id: connectionId,
+                  hashHex: tokenHash,
+                  hashBytes: Buffer.from(tokenHash, "hex"),
+                  issuedAt: now,
+                });
 
-            const previousId = activeConnection?.id;
-
-            activeConnection = {
-              id: connectionId,
-              hashHex: tokenHash,
-              hashBytes: Buffer.from(tokenHash, "hex"),
-              issuedAt: now,
-            };
-
-            if (previousId) {
-              controlHub.closeForConnection(previousId);
-            }
-
-            return { token, connectionId, issuedAt: now };
-          }),
+                return { token, connectionId, issuedAt: now };
+              }),
+            );
+          },
         );
 
         const connectionStatus = Effect.gen(function* () {
-          const [row] = yield* db
+          const connections = yield* db
             .select({
               id: rescueConnections.id,
+              label: rescueConnections.label,
               issuedAt: rescueConnections.issuedAt,
             })
             .from(rescueConnections)
             .where(eq(rescueConnections.status, "active"))
-            .limit(1)
+            .orderBy(asc(rescueConnections.issuedAt), asc(rescueConnections.id))
             .pipe(Effect.orDie);
 
-          return row
-            ? { connected: true, connectionId: row.id, issuedAt: row.issuedAt }
-            : { connected: false, connectionId: null, issuedAt: null };
+          const newest = connections.at(-1);
+
+          return {
+            connected: newest !== undefined,
+            connectionId: newest?.id ?? null,
+            issuedAt: newest?.issuedAt ?? null,
+            connections,
+          };
         });
 
-        const revokeConnection = lock.withPermits(1)(
+        const revokeConnection = Effect.fn("Rescue.revokeConnection")(
+          function* (connectionId: string) {
+            return yield* lock.withPermits(1)(
+              Effect.gen(function* () {
+                const now = yield* nowIso;
+
+                const revoked = yield* db
+                  .update(rescueConnections)
+                  .set({ status: "revoked", revokedAt: now })
+                  .where(
+                    and(
+                      eq(rescueConnections.id, connectionId),
+                      eq(rescueConnections.status, "active"),
+                    ),
+                  )
+                  .returning({ id: rescueConnections.id })
+                  .pipe(Effect.orDie);
+
+                if (!revoked.length) {
+                  return yield* new NotFound({
+                    message: "Rescue connection not found",
+                  });
+                }
+
+                activeConnections.delete(connectionId);
+                controlHub.closeForConnection(connectionId);
+              }),
+            );
+          },
+        );
+
+        const revokeAllConnections = lock.withPermits(1)(
           Effect.gen(function* () {
             const now = yield* nowIso;
 
@@ -402,14 +439,24 @@ export class Rescue extends Context.Service<
               .where(eq(rescueConnections.status, "active"))
               .pipe(Effect.orDie);
 
-            const previousId = activeConnection?.id;
+            const previousIds = [...activeConnections.keys()];
 
-            activeConnection = null;
+            activeConnections.clear();
 
-            if (previousId) {
+            for (const previousId of previousIds) {
               controlHub.closeForConnection(previousId);
             }
           }),
+        );
+
+        const listBots = agents.list.pipe(
+          Effect.map((bots) =>
+            bots.map((bot): RescueBot => ({
+              id: bot.id,
+              name: bot.name,
+              enabled: bot.enabled,
+            })),
+          ),
         );
 
         const listTasks = Effect.gen(function* () {
@@ -446,7 +493,10 @@ export class Rescue extends Context.Service<
         ) {
           return yield* lock.withPermits(1)(
             Effect.gen(function* () {
-              if (!isPrincipalActive(principal, "connection")) {
+              if (
+                principal.kind !== "connection" ||
+                !isPrincipalActive(principal, "connection")
+              ) {
                 return null;
               }
 
@@ -468,7 +518,7 @@ export class Rescue extends Context.Service<
               const controlToken = mintToken(accountId);
               const uploadTokenHash = sha256Hex(uploadToken);
               const controlTokenHash = sha256Hex(controlToken);
-              const connectionId = activeConnection?.id ?? null;
+              const { connectionId } = principal;
 
               yield* db
                 .insert(rescueTasks)
@@ -1217,6 +1267,8 @@ export class Rescue extends Context.Service<
           issueConnectionToken,
           connectionStatus,
           revokeConnection,
+          revokeAllConnections,
+          listBots,
           listTasks,
           createTask,
           getTask,

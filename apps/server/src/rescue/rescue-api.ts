@@ -8,11 +8,16 @@ import { routes } from "../contract/api-contract";
 import {
   MAX_RESCUE_ARTIFACT_BYTES,
   rescueCompleteTaskInput,
+  rescueConnectionTokenInput,
 } from "../contract/rescue";
 import type { Register } from "../contract/route";
 import type { ControlTunnelSession, RescueControlHub } from "./control-hub";
 import { Rescue } from "./rescue";
-import type { RescuePrincipal } from "./rescue";
+import type {
+  RescueEpochConflict,
+  RescuePrincipal,
+  RescueSandboxLost,
+} from "./rescue";
 
 export const RESCUE_PREFIX = "/v1/rescue/";
 
@@ -102,14 +107,40 @@ const emptyStream = () =>
     },
   });
 
+const controlOutcome = <A, E, R>(
+  effect: Effect.Effect<A, E | RescueEpochConflict | RescueSandboxLost, R>,
+) =>
+  effect.pipe(
+    Effect.map((task) => ({ kind: "ok" as const, task })),
+    Effect.catchTag("RescueEpochConflict", (conflict) =>
+      Effect.succeed({ kind: "conflict" as const, conflict }),
+    ),
+    Effect.catchTag("RescueSandboxLost", () =>
+      Effect.succeed({ kind: "lost" as const }),
+    ),
+  );
+
 function registerOwnerRoutes(options: RescueRoutesOptions) {
   const { register } = options;
 
-  register(routes.issueRescueConnectionToken, function* (c) {
-    const rescue = yield* Rescue;
+  register(
+    routes.issueRescueConnectionToken,
+    function* (c) {
+      const raw = yield* Effect.promise(() => c.req.text());
 
-    return c.json(yield* rescue.issueConnectionToken, 200);
-  });
+      const input = rescueConnectionTokenInput.parse(
+        raw.trim() ? JSON.parse(raw) : {},
+      );
+
+      const rescue = yield* Rescue;
+
+      return c.json(
+        yield* rescue.issueConnectionToken(input.label?.trim() ?? ""),
+        200,
+      );
+    },
+    { parsesBody: true },
+  );
   register(routes.getRescueConnection, function* (c) {
     const rescue = yield* Rescue;
 
@@ -118,7 +149,14 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
   register(routes.revokeRescueConnection, function* (c) {
     const rescue = yield* Rescue;
 
-    yield* rescue.revokeConnection;
+    yield* rescue.revokeAllConnections;
+
+    return c.body(null, 204);
+  });
+  register(routes.revokeOneRescueConnection, function* (c) {
+    const rescue = yield* Rescue;
+
+    yield* rescue.revokeConnection(c.req.valid("param").id);
 
     return c.body(null, 204);
   });
@@ -130,17 +168,9 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
   register(routes.delegateRescueTask, function* (c) {
     const rescue = yield* Rescue;
 
-    const outcome = yield* rescue
-      .delegate(c.req.valid("param").id, c.req.valid("json"))
-      .pipe(
-        Effect.map((task) => ({ kind: "ok" as const, task })),
-        Effect.catchTag("RescueEpochConflict", (conflict) =>
-          Effect.succeed({ kind: "conflict" as const, conflict }),
-        ),
-        Effect.catchTag("RescueSandboxLost", () =>
-          Effect.succeed({ kind: "lost" as const }),
-        ),
-      );
+    const outcome = yield* controlOutcome(
+      rescue.delegate(c.req.valid("param").id, c.req.valid("json")),
+    );
 
     if (outcome.kind === "conflict") {
       return c.json(
@@ -162,17 +192,9 @@ function registerOwnerRoutes(options: RescueRoutesOptions) {
   register(routes.takeControlRescueTask, function* (c) {
     const rescue = yield* Rescue;
 
-    const outcome = yield* rescue
-      .takeControl(c.req.valid("param").id, c.req.valid("json"))
-      .pipe(
-        Effect.map((task) => ({ kind: "ok" as const, task })),
-        Effect.catchTag("RescueEpochConflict", (conflict) =>
-          Effect.succeed({ kind: "conflict" as const, conflict }),
-        ),
-        Effect.catchTag("RescueSandboxLost", () =>
-          Effect.succeed({ kind: "lost" as const }),
-        ),
-      );
+    const outcome = yield* controlOutcome(
+      rescue.takeControl(c.req.valid("param").id, c.req.valid("json")),
+    );
 
     if (outcome.kind === "conflict") {
       return c.json(
@@ -301,6 +323,86 @@ function registerScopedRoutes(options: RescueRoutesOptions) {
       },
       200,
     );
+  });
+
+  register(routes.listRescueBots, function* (c) {
+    if (requirePrincipal(c).kind !== "connection") {
+      return yield* Effect.die(tokenChanged());
+    }
+
+    const service = yield* Rescue;
+
+    return c.json({ bots: yield* service.listBots }, 200);
+  });
+
+  register(routes.delegateRescueTaskByGliaTaskId, function* (c) {
+    const principal = requirePrincipal(c);
+    const service = yield* Rescue;
+
+    const task =
+      principal.kind === "connection"
+        ? yield* service.getTask(principal, c.req.valid("param").gliaTaskId)
+        : null;
+
+    if (!task) {
+      return yield* Effect.die(tokenChanged());
+    }
+
+    const outcome = yield* controlOutcome(
+      service.delegate(task.id, c.req.valid("json")),
+    );
+
+    if (outcome.kind === "conflict") {
+      return c.json(
+        {
+          error: "epoch_conflict" as const,
+          driver: outcome.conflict.driver,
+          controlEpoch: outcome.conflict.controlEpoch,
+        },
+        409,
+      );
+    }
+
+    if (outcome.kind === "lost") {
+      return c.json({ error: "sandbox_lost" as const }, 503);
+    }
+
+    return c.json(outcome.task, 200);
+  });
+
+  register(routes.takeControlRescueTaskByGliaTaskId, function* (c) {
+    const principal = requirePrincipal(c);
+    const service = yield* Rescue;
+
+    const task =
+      principal.kind === "connection"
+        ? yield* service.getTask(principal, c.req.valid("param").gliaTaskId)
+        : null;
+
+    if (!task) {
+      return yield* Effect.die(tokenChanged());
+    }
+
+    const outcome = yield* controlOutcome(
+      service.takeControl(task.id, c.req.valid("json")),
+    );
+
+    if (outcome.kind === "conflict") {
+      return c.json(
+        {
+          error: "epoch_conflict" as const,
+          driver: outcome.conflict.driver,
+          controlEpoch: outcome.conflict.controlEpoch,
+        },
+        409,
+      );
+    }
+
+    if (outcome.kind === "lost") {
+      return c.json({ error: "sandbox_lost" as const }, 503);
+    }
+
+    return c.json(outcome.task, 200);
   });
 
   register(routes.createRescueTask, function* (c) {

@@ -15,6 +15,7 @@ import {
   MAX_RESCUE_ARTIFACT_BYTES,
   rescueArtifactNameSchema,
   rescueArtifactSummaryResponse,
+  rescueBotsResponse,
   rescueCompleteTaskResponse,
   rescueConnectionStatusResponse,
   rescueConnectionTokenResponse,
@@ -151,6 +152,7 @@ test.serial(
       connected: false,
       connectionId: null,
       issuedAt: null,
+      connections: [],
     });
 
     const issuedRes = await fetch(url("/v1/rescue-connection/token"), {
@@ -176,6 +178,9 @@ test.serial(
       connected: true,
       connectionId: first.connectionId,
       issuedAt: first.issuedAt,
+      connections: [
+        { id: first.connectionId, label: "", issuedAt: first.issuedAt },
+      ],
     });
 
     const db = new Database(
@@ -252,7 +257,7 @@ test.serial(
           headers: { authorization: `Bearer ${first.token}` },
         })
       ).status,
-    ).toBe(401);
+    ).toBe(200);
     expect(
       (
         await fetch(url("/v1/rescue/connection"), {
@@ -319,6 +324,7 @@ test.serial(
       connected: false,
       connectionId: null,
       issuedAt: null,
+      connections: [],
     });
 
     const dbAfterRevoke = new Database(
@@ -1215,6 +1221,423 @@ test.serial(
     );
 
     expect(missingTask.status).toBe(404);
+  },
+);
+
+async function connectedOwner(prefix: string) {
+  const dataDir = tempDir(`crumble-${prefix}-`);
+  const running = await startServer({ dataDir, port: 0 });
+  cleanups.push(() => running.close());
+
+  const url = (path: string) => new URL(path, running.server.url);
+  const owner = await signUp(running, prefix);
+  const jsonHeaders = { ...owner.headers, "content-type": "application/json" };
+
+  const issue = async (label?: string) => {
+    const response = await fetch(url("/v1/rescue-connection/token"), {
+      method: "POST",
+      headers: label === undefined ? owner.headers : jsonHeaders,
+      ...(label !== undefined && { body: JSON.stringify({ label }) }),
+    });
+
+    expect(response.status).toBe(200);
+
+    return rescueConnectionTokenResponse.parse(await response.json());
+  };
+
+  const createBot = async (name: string) =>
+    agentResponse.parse(
+      await (
+        await fetch(url("/v1/agents"), {
+          method: "POST",
+          headers: jsonHeaders,
+          body: JSON.stringify({ name }),
+        })
+      ).json(),
+    );
+
+  const createTask = async (token: string, gliaTaskId: string) =>
+    rescueCreateTaskResponse.parse(
+      await (
+        await fetch(url("/v1/rescue/tasks"), {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(sampleTaskInput(gliaTaskId)),
+        })
+      ).json(),
+    );
+
+  const scopedStatus = async (token: string) =>
+    (
+      await fetch(url("/v1/rescue/connection"), {
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).status;
+
+  const tokenPost = (token: string, path: string, body: object) =>
+    fetch(url(path), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+
+  return {
+    url,
+    owner,
+    jsonHeaders,
+    issue,
+    createBot,
+    createTask,
+    scopedStatus,
+    tokenPost,
+  };
+}
+
+test.serial(
+  "a connection token gets 401 on the session delegate route",
+  async () => {
+    const { issue, createBot, createTask, tokenPost } =
+      await connectedOwner("rescue-session-401");
+    const bot = await createBot("Ada");
+    const connection = await issue();
+    const created = await createTask(connection.token, "glia-session-401");
+
+    const delegated = await tokenPost(
+      connection.token,
+      `/v1/rescue-tasks/${created.id}/delegate`,
+      { botId: bot.id, expectedEpoch: 0 },
+    );
+
+    expect(delegated.status).toBe(401);
+
+    const taken = await tokenPost(
+      connection.token,
+      `/v1/rescue-tasks/${created.id}/take-control`,
+      { expectedEpoch: 0 },
+    );
+
+    expect(taken.status).toBe(401);
+  },
+);
+
+test.serial(
+  "issuing a second connection token keeps the first valid",
+  async () => {
+    const { url, owner, issue, scopedStatus, createTask } =
+      await connectedOwner("rescue-two-conn");
+    const first = await issue("laptop");
+    const second = await issue("desktop");
+
+    expect(second.connectionId).not.toBe(first.connectionId);
+    expect(await scopedStatus(first.token)).toBe(200);
+    expect(await scopedStatus(second.token)).toBe(200);
+
+    const status = rescueConnectionStatusResponse.parse(
+      await (
+        await fetch(url("/v1/rescue-connection"), { headers: owner.headers })
+      ).json(),
+    );
+
+    expect(status.connected).toBe(true);
+    expect(status.connections).toEqual([
+      { id: first.connectionId, label: "laptop", issuedAt: first.issuedAt },
+      { id: second.connectionId, label: "desktop", issuedAt: second.issuedAt },
+    ]);
+
+    const fromFirst = await createTask(first.token, "glia-from-first");
+    const fromSecond = await createTask(second.token, "glia-from-second");
+
+    const tasks = rescueTasksResponse.parse(
+      await (
+        await fetch(url("/v1/rescue-tasks"), { headers: owner.headers })
+      ).json(),
+    );
+
+    expect(
+      tasks.tasks.find((task) => task.id === fromFirst.id)?.connectionId,
+    ).toBe(first.connectionId);
+    expect(
+      tasks.tasks.find((task) => task.id === fromSecond.id)?.connectionId,
+    ).toBe(second.connectionId);
+  },
+);
+
+test.serial(
+  "a connection label is optional and limited in length",
+  async () => {
+    const { url, owner, jsonHeaders, issue } =
+      await connectedOwner("rescue-label");
+    const unlabeled = await issue();
+
+    const tooLong = await fetch(url("/v1/rescue-connection/token"), {
+      method: "POST",
+      headers: jsonHeaders,
+      body: JSON.stringify({ label: "x".repeat(101) }),
+    });
+
+    expect(tooLong.status).toBe(400);
+
+    const status = rescueConnectionStatusResponse.parse(
+      await (
+        await fetch(url("/v1/rescue-connection"), { headers: owner.headers })
+      ).json(),
+    );
+
+    expect(status.connections).toEqual([
+      { id: unlabeled.connectionId, label: "", issuedAt: unlabeled.issuedAt },
+    ]);
+  },
+);
+
+test.serial("revoking one connection leaves the other valid", async () => {
+  const { url, owner, issue, scopedStatus, createTask } =
+    await connectedOwner("rescue-revoke-one");
+  const first = await issue("laptop");
+  const second = await issue("desktop");
+  const fromFirst = await createTask(first.token, "glia-revoked-conn");
+  const fromSecond = await createTask(second.token, "glia-kept-conn");
+
+  const revoked = await fetch(
+    url(`/v1/rescue-connection/${first.connectionId}`),
+    { method: "DELETE", headers: owner.headers },
+  );
+
+  expect(revoked.status).toBe(204);
+  expect(await scopedStatus(first.token)).toBe(401);
+  expect(await scopedStatus(second.token)).toBe(200);
+
+  const uploadAfterRevoke = (gliaTaskId: string, token: string) =>
+    fetch(url(`/v1/rescue/tasks/${gliaTaskId}/artifacts/bundle`), {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}` },
+      body: "bytes",
+    });
+
+  expect(
+    (await uploadAfterRevoke("glia-revoked-conn", fromFirst.uploadToken))
+      .status,
+  ).toBe(401);
+  expect(
+    (await uploadAfterRevoke("glia-kept-conn", fromSecond.uploadToken)).status,
+  ).toBe(200);
+
+  const status = rescueConnectionStatusResponse.parse(
+    await (
+      await fetch(url("/v1/rescue-connection"), { headers: owner.headers })
+    ).json(),
+  );
+
+  expect(status).toEqual({
+    connected: true,
+    connectionId: second.connectionId,
+    issuedAt: second.issuedAt,
+    connections: [
+      { id: second.connectionId, label: "desktop", issuedAt: second.issuedAt },
+    ],
+  });
+
+  const again = await fetch(
+    url(`/v1/rescue-connection/${first.connectionId}`),
+    { method: "DELETE", headers: owner.headers },
+  );
+
+  expect(again.status).toBe(404);
+
+  const all = await fetch(url("/v1/rescue-connection"), {
+    method: "DELETE",
+    headers: owner.headers,
+  });
+
+  expect(all.status).toBe(204);
+  expect(await scopedStatus(second.token)).toBe(401);
+});
+
+test.serial("lists bots for a connection token", async () => {
+  const { url, jsonHeaders, issue, createBot } =
+    await connectedOwner("rescue-bots");
+  const ada = await createBot("Ada");
+  const bert = await createBot("Bert");
+
+  const paused = await fetch(url(`/v1/agents/${bert.id}`), {
+    method: "PATCH",
+    headers: jsonHeaders,
+    body: JSON.stringify({ enabled: false }),
+  });
+
+  expect(paused.status).toBe(200);
+
+  const connection = await issue();
+
+  const listed = await fetch(url("/v1/rescue/bots"), {
+    headers: { authorization: `Bearer ${connection.token}` },
+  });
+
+  expect(listed.status).toBe(200);
+  expect(listed.headers.get("cache-control")).toBe("no-store");
+
+  const body = (await listed.json()) as { bots: Array<{ id: string }> };
+
+  expect(body.bots.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual(
+    [
+      { id: ada.id, name: "Ada", enabled: true },
+      { id: bert.id, name: "Bert", enabled: false },
+    ].toSorted((a, b) => a.id.localeCompare(b.id)),
+  );
+  expect(rescueBotsResponse.parse(body).bots).toHaveLength(2);
+});
+
+test.serial("delegates by glia task id with a connection token", async () => {
+  const { issue, createBot, createTask, tokenPost } = await connectedOwner(
+    "rescue-token-delegate",
+  );
+  const bot = await createBot("Ada");
+  const connection = await issue();
+  const created = await createTask(connection.token, "glia-token-delegate");
+  const path = "/v1/rescue/tasks/glia-token-delegate/delegate";
+
+  const delegated = await tokenPost(connection.token, path, {
+    botId: bot.id,
+    expectedEpoch: 0,
+  });
+
+  expect(delegated.status).toBe(200);
+  expect(rescueDelegateResponse.parse(await delegated.json())).toEqual({
+    id: created.id,
+    driver: "bot",
+    botId: bot.id,
+    controlEpoch: 1,
+  });
+
+  const stale = await tokenPost(connection.token, path, {
+    botId: bot.id,
+    expectedEpoch: 0,
+  });
+
+  expect(stale.status).toBe(409);
+  expect(rescueEpochConflictResponse.parse(await stale.json())).toEqual({
+    error: "epoch_conflict",
+    driver: "bot",
+    controlEpoch: 1,
+  });
+
+  const unknownBot = await tokenPost(connection.token, path, {
+    botId: crypto.randomUUID(),
+    expectedEpoch: 1,
+  });
+
+  expect(unknownBot.status).toBe(400);
+
+  const missingTask = await tokenPost(
+    connection.token,
+    "/v1/rescue/tasks/glia-absent/delegate",
+    { botId: bot.id, expectedEpoch: 0 },
+  );
+
+  expect(missingTask.status).toBe(404);
+});
+
+test.serial("takes control by glia task id", async () => {
+  const { issue, createBot, createTask, tokenPost } =
+    await connectedOwner("rescue-token-take");
+  const bot = await createBot("Ada");
+  const connection = await issue();
+  const created = await createTask(connection.token, "glia-token-take");
+
+  await tokenPost(
+    connection.token,
+    "/v1/rescue/tasks/glia-token-take/delegate",
+    { botId: bot.id, expectedEpoch: 0 },
+  );
+
+  const path = "/v1/rescue/tasks/glia-token-take/take-control";
+  const stale = await tokenPost(connection.token, path, { expectedEpoch: 0 });
+
+  expect(stale.status).toBe(409);
+  expect(rescueEpochConflictResponse.parse(await stale.json())).toEqual({
+    error: "epoch_conflict",
+    driver: "bot",
+    controlEpoch: 1,
+  });
+
+  const taken = await tokenPost(connection.token, path, { expectedEpoch: 1 });
+
+  expect(taken.status).toBe(200);
+  expect(rescueTakeControlResponse.parse(await taken.json())).toEqual({
+    id: created.id,
+    driver: "user",
+    controlEpoch: 2,
+  });
+
+  const missingTask = await tokenPost(
+    connection.token,
+    "/v1/rescue/tasks/glia-absent/take-control",
+    { expectedEpoch: 0 },
+  );
+
+  expect(missingTask.status).toBe(404);
+});
+
+test.serial(
+  "an upload or control token gets 401 on the bot list and token control routes",
+  async () => {
+    const { url, owner, issue, createBot, createTask, tokenPost } =
+      await connectedOwner("rescue-token-scope");
+    const bot = await createBot("Ada");
+    const connection = await issue();
+    const created = await createTask(connection.token, "glia-token-scope");
+
+    for (const token of [
+      created.uploadToken,
+      created.controlToken,
+      `${owner.userId}.${"x".repeat(43)}`,
+    ]) {
+      const bots = await fetch(url("/v1/rescue/bots"), {
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      expect(bots.status).toBe(401);
+      expect(await bots.json()).toEqual({ error: "Rescue token required" });
+      expect(
+        (
+          await tokenPost(token, "/v1/rescue/tasks/glia-token-scope/delegate", {
+            botId: bot.id,
+            expectedEpoch: 0,
+          })
+        ).status,
+      ).toBe(401);
+      expect(
+        (
+          await tokenPost(
+            token,
+            "/v1/rescue/tasks/glia-token-scope/take-control",
+            { expectedEpoch: 0 },
+          )
+        ).status,
+      ).toBe(401);
+    }
+
+    const sessionOnly = await fetch(url("/v1/rescue/bots"), {
+      headers: owner.headers,
+    });
+
+    expect(sessionOnly.status).toBe(401);
+
+    const task = rescueTaskResponse.parse(
+      await (
+        await fetch(url("/v1/rescue/tasks/glia-token-scope"), {
+          headers: { authorization: `Bearer ${connection.token}` },
+        })
+      ).json(),
+    );
+
+    expect(task.driver).toBe("user");
+    expect(task.controlEpoch).toBe(0);
   },
 );
 

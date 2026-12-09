@@ -70,9 +70,11 @@ import {
 import {
   rescueArtifactParams,
   rescueArtifactSummaryResponse,
+  rescueBotsResponse,
   rescueCompleteTaskInput,
   rescueCompleteTaskResponse,
   rescueConnectionStatusResponse,
+  rescueConnectionTokenInput,
   rescueConnectionTokenResponse,
   rescueContinueInWorkspaceInput,
   rescueContinueInWorkspaceResponse,
@@ -504,14 +506,25 @@ export const routes = {
     path: "/v1/rescue-connection/token",
     operationId: "issueRescueConnectionToken",
     description:
-      "Issues a rescue connection token for Glia, replacing any earlier active connection.",
+      "Issues a rescue connection token for Glia on one computer, with an optional label such as its host name. Earlier connections stay active.",
+    request: {
+      body: {
+        required: false,
+        content: {
+          "application/json": {
+            schema: rescueConnectionTokenInput,
+          },
+        },
+      },
+    },
     responses: { 200: json(rescueConnectionTokenResponse) },
   }),
   getRescueConnection: define({
     method: "get",
     path: "/v1/rescue-connection",
     operationId: "getRescueConnection",
-    description: "Returns the account's active rescue connection status.",
+    description:
+      "Returns the account's active rescue connections. connectionId and issuedAt describe the newest one.",
     responses: { 200: json(rescueConnectionStatusResponse) },
   }),
   revokeRescueConnection: define({
@@ -519,7 +532,16 @@ export const routes = {
     path: "/v1/rescue-connection",
     operationId: "revokeRescueConnection",
     description:
-      "Revokes the active rescue connection while preserving saved rescue tasks and artifacts.",
+      "Revokes every active rescue connection while preserving saved rescue tasks and artifacts.",
+    responses: { 204: empty },
+  }),
+  revokeOneRescueConnection: define({
+    method: "delete",
+    path: "/v1/rescue-connection/{id}",
+    operationId: "revokeOneRescueConnection",
+    description:
+      "Revokes one rescue connection and leaves the account's other connections active.",
+    request: { params: id },
     responses: { 204: empty },
   }),
   listRescueTasks: define({
@@ -581,6 +603,46 @@ export const routes = {
     operationId: "getScopedRescueConnection",
     description: "Verifies the active Glia rescue connection token.",
     responses: { 200: json(rescueScopedConnectionResponse) },
+  }),
+  listRescueBots: defineRescue({
+    method: "get",
+    path: "/v1/rescue/bots",
+    operationId: "listRescueBots",
+    description:
+      "Lists the account's bots by ID, name, and enabled state for a connection token.",
+    responses: { 200: json(rescueBotsResponse) },
+  }),
+  delegateRescueTaskByGliaTaskId: defineRescue({
+    method: "post",
+    path: "/v1/rescue/tasks/{gliaTaskId}/delegate",
+    operationId: "delegateRescueTaskByGliaTaskId",
+    description:
+      "Transfers control of a rescued task to a bot using CAS, for a connection token.",
+    request: {
+      params: rescueGliaTaskParams,
+      body: body(rescueDelegateInput),
+    },
+    responses: {
+      200: json(rescueDelegateResponse),
+      409: json(rescueEpochConflictResponse, "Epoch conflict"),
+      503: json(rescueSandboxLostResponse, "Sandbox control tunnel lost"),
+    },
+  }),
+  takeControlRescueTaskByGliaTaskId: defineRescue({
+    method: "post",
+    path: "/v1/rescue/tasks/{gliaTaskId}/take-control",
+    operationId: "takeControlRescueTaskByGliaTaskId",
+    description:
+      "Takes control of a rescued task back for the user using CAS, for a connection token.",
+    request: {
+      params: rescueGliaTaskParams,
+      body: body(rescueTakeControlInput),
+    },
+    responses: {
+      200: json(rescueTakeControlResponse),
+      409: json(rescueEpochConflictResponse, "Epoch conflict"),
+      503: json(rescueSandboxLostResponse, "Sandbox control tunnel lost"),
+    },
   }),
   createRescueTask: defineRescue({
     method: "post",

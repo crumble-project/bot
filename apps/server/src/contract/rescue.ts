@@ -12,6 +12,8 @@ export const RESCUE_DRIVERS = ["user", "bot"] as const;
 
 export const MAX_RESCUE_ARTIFACT_BYTES = 256 * 1024 * 1024;
 
+export const MAX_RESCUE_CONNECTION_LABEL_LENGTH = 100;
+
 export type RescueConnectionStatus =
   (typeof RESCUE_CONNECTION_STATUSES)[number];
 
@@ -62,13 +64,43 @@ export const rescueConnectionTokenResponse = z
   })
   .openapi("RescueConnectionToken");
 
+export const rescueConnectionTokenInput = z
+  .object({
+    label: z.string().max(MAX_RESCUE_CONNECTION_LABEL_LENGTH).optional(),
+  })
+  .strict();
+
+export const rescueConnectionSummaryResponse = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    issuedAt: z.string(),
+  })
+  .openapi("RescueConnection");
+
 export const rescueConnectionStatusResponse = z
   .object({
     connected: z.boolean(),
     connectionId: z.string().nullable(),
     issuedAt: z.string().nullable(),
+    connections: z.array(rescueConnectionSummaryResponse),
   })
   .openapi("RescueConnectionStatus");
+
+export const rescueBotsResponse = z
+  .object({
+    bots: z.array(
+      z
+        .object({
+          id: z.string(),
+          name: z.string(),
+          enabled: z.boolean(),
+        })
+        .strict()
+        .openapi("RescueBot"),
+    ),
+  })
+  .openapi("RescueBots");
 
 export const rescueScopedConnectionResponse = z
   .object({
@@ -251,6 +283,8 @@ export type RescueConnectionToken = z.infer<
 export type RescueConnectionStatusView = z.infer<
   typeof rescueConnectionStatusResponse
 >;
+
+export type RescueBot = z.infer<typeof rescueBotsResponse>["bots"][number];
 
 export type RescueCreateTaskInput = z.infer<typeof rescueCreateTaskInput>;
 
