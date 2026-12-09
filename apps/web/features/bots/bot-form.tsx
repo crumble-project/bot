@@ -8,6 +8,7 @@ import { FieldError } from "@/components/ui/field";
 import { agentPath, invalidateBots } from "./api";
 import type { Bot, BotInput } from "./api";
 import { BotFields, useBotFields } from "./bot-fields";
+import { ProfileFolderActions } from "./profile-folder-actions";
 import { call, HttpError, queryClient, send } from "@/lib/api";
 import type { RequestBody } from "@/lib/api";
 import { ConfirmDeleteContent, Page } from "@/components/page";
@@ -228,6 +229,7 @@ function BotFormDraft({ bot: currentBot }: { bot: Bot | undefined }) {
             : save.error.message}
         </FieldError>
       )}
+      <ProfileFolderActions bot={bot} />
       <BotManagementActions bot={bot} duplicate={duplicate} remove={remove} />
     </Page>
   );

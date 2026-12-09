@@ -87,7 +87,7 @@ function quoted(value: string): string {
   );
 }
 
-function soul(profile: BotProfile): string {
+export function formatProfileSoul(profile: BotProfile): string {
   return `---\nversion: 1\nname: ${quoted(profile.name)}\ndescription: ${quoted(profile.description)}\n---\n${profile.instructions}`;
 }
 
@@ -96,10 +96,19 @@ function readProfileText(root: string, id: string): Omit<BotProfile, "avatar"> {
   if (!existingDirectory(directory)) {
     throw new Error(`Missing bot profile: ${id}`);
   }
-  const text = readText(join(directory, "SOUL.md"));
+  return parseProfileText(
+    readText(join(directory, "SOUL.md")),
+    readText(join(directory, "MEMORY.md")),
+  );
+}
+
+export function parseProfileText(
+  text: string,
+  memory: string,
+): Omit<BotProfile, "avatar"> {
   const match = /^---\r?\n([\s\S]*?\r?\n)---\r?\n/.exec(text);
   if (!match?.[1]) {
-    throw new Error(`Missing SOUL.md frontmatter: ${id}`);
+    throw new Error("Missing SOUL.md frontmatter");
   }
   const metadata = Bun.YAML.parse(match[1]);
   if (
@@ -112,13 +121,13 @@ function readProfileText(root: string, id: string): Omit<BotProfile, "avatar"> {
     !("description" in metadata) ||
     typeof metadata.description !== "string"
   ) {
-    throw new Error(`Invalid SOUL.md frontmatter: ${id}`);
+    throw new Error("Invalid SOUL.md frontmatter");
   }
   return {
     name: metadata.name,
     description: metadata.description,
     instructions: text.slice(match[0].length),
-    memory: readText(join(directory, "MEMORY.md")),
+    memory,
   };
 }
 
@@ -238,7 +247,9 @@ export function initializeProfile(
   }
   const temporary = mkdtempSync(join(root, ".profile-"));
   try {
-    writeFileSync(join(temporary, "SOUL.md"), soul(profile), { flag: "wx" });
+    writeFileSync(join(temporary, "SOUL.md"), formatProfileSoul(profile), {
+      flag: "wx",
+    });
     writeFileSync(join(temporary, "MEMORY.md"), profile.memory, { flag: "wx" });
     writeFileSync(
       join(temporary, "avatar.json"),
@@ -316,7 +327,7 @@ export function updateProfile(
     next.description !== current.description ||
     next.instructions !== current.instructions
   ) {
-    replaceText(join(directory, "SOUL.md"), soul(next));
+    replaceText(join(directory, "SOUL.md"), formatProfileSoul(next));
   }
   if (next.memory !== current.memory) {
     replaceText(join(directory, "MEMORY.md"), next.memory);

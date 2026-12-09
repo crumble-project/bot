@@ -84,6 +84,23 @@ function read(directoryPath: string): SkillInput {
     }
   }
   const source = text(join(directoryPath, "SKILL.md"));
+  const references = join(directoryPath, "references");
+  const entries = directory(references) ? readdirSync(references) : [];
+  if (entries.length > MAX_SKILL_DOCUMENTS) {
+    throw new Error("Too many skill documents");
+  }
+  const documents = entries.sort().map((entry) => {
+    const path = `references/${entry}`;
+    skillDocumentInput.shape.path.parse(path);
+    return { path, content: text(join(references, entry)) };
+  });
+  return parseSkillText(source, documents);
+}
+
+export function parseSkillText(
+  source: string,
+  documents: SkillInput["documents"],
+): SkillInput {
   const match = /^---\r?\n([\s\S]*?\r?\n)---\r?\n/.exec(source);
   if (!match?.[1]) {
     throw new Error("Missing SKILL.md frontmatter");
@@ -99,16 +116,6 @@ function read(directoryPath: string): SkillInput {
   ) {
     throw new Error("Invalid SKILL.md metadata");
   }
-  const references = join(directoryPath, "references");
-  const entries = directory(references) ? readdirSync(references) : [];
-  if (entries.length > MAX_SKILL_DOCUMENTS) {
-    throw new Error("Too many skill documents");
-  }
-  const documents = entries.sort().map((entry) => {
-    const path = `references/${entry}`;
-    skillDocumentInput.shape.path.parse(path);
-    return { path, content: text(join(references, entry)) };
-  });
   return validated({
     name: metadata.name,
     description: metadata.description,
@@ -138,6 +145,10 @@ function quoted(value: string): string {
     (character) =>
       `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
   );
+}
+
+export function formatSkillText(input: SkillInput): string {
+  return `---\nname: ${quoted(input.name)}\ndescription: ${quoted(input.description)}\n---\n${input.instructions}`;
 }
 
 function syncPath(path: string, isDirectory = false): void {
@@ -182,11 +193,9 @@ function stage(location: Paths, input: SkillInput): string {
   mkdirSync(location.parent, { recursive: true });
   const temporary = mkdtempSync(join(location.parent, ".skill-"));
   try {
-    writeFileSync(
-      join(temporary, "SKILL.md"),
-      `---\nname: ${quoted(input.name)}\ndescription: ${quoted(input.description)}\n---\n${input.instructions}`,
-      { flag: "wx" },
-    );
+    writeFileSync(join(temporary, "SKILL.md"), formatSkillText(input), {
+      flag: "wx",
+    });
     if (input.documents.length) {
       mkdirSync(join(temporary, "references"));
     }

@@ -2,15 +2,8 @@
 
 ## Unreleased
 
-- Bot-specific skills now live in `skills/` inside each bot’s profile folder. You can read or edit each `SKILL.md` and its Markdown references offline. Existing skills keep their IDs.
-
-- Bot avatars now live in `avatar.json` beside `SOUL.md` and `MEMORY.md`. Existing avatar designs migrate automatically.
-
-- Chat turns use one snapshot for the bot’s identity, instructions, and memory. The web profile editor and the bot’s memory tool now report a conflict rather than overwriting a newer profile.
-
-- Bot names, descriptions, standing instructions, and memory now live in `SOUL.md` and `MEMORY.md` under each account’s `profiles/` directory. Existing bots migrate on startup without changing IDs. Back up the entire data directory before upgrading.
-
-- Axon chats now use the current bot name, standing instructions, memory, and skill list on each turn instead of retaining a copy from when the chat opened.
+- Bot profiles are portable folders. Download a bot’s identity, memory, `avatar.json`, and bot-specific skills, edit them offline, then import the folder as a new bot or update the original. Existing bots keep their IDs. Back up the entire data directory before upgrading.
+- Open chats use current profile content on the next turn. The profile editor, folder update, and memory tool report conflicts instead of silently overwriting newer edits.
 
 - A bot that receives a Rescue task now works on it. `POST /v1/rescue/tasks/{gliaTaskId}/delegate` and `POST /v1/rescue-tasks/{id}/delegate` accept an optional `instruction` of up to 4000 characters, which Crumble posts to the bot's main chat; the web app's delegate sheet has an **Instruction** field. The bot drives the coding agent with the new `rescue_task` tool (`state`, `send`, `answer`, `abort`) and is told when the agent finishes, asks a question, or loses its connection, and when you take control back. See [Rescue](https://docs.crumbli.ng/concepts/rescue#what-the-bot-does-with-a-task).
 
