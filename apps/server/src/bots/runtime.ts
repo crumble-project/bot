@@ -173,6 +173,7 @@ type HarnessRecord = {
   harness: Harness;
   models: Models;
   choices: { agent: Agent };
+  snapshots: Map<ConversationId, Agent>;
   memory: BotTool;
   skill: BotTool;
   skillManage: BotTool;
@@ -521,11 +522,12 @@ class PiAgentRuntime {
     });
   }
 
-  private toolExtensions(agent: Agent) {
+  private toolExtensions(agent: Agent, snapshots: Map<ConversationId, Agent>) {
     const { tool: memory, extension: memoryTools } = memoryExtension(
       agent,
       this.callbacks,
       this.callbacks.currentAgent,
+      (conversationId) => snapshots.get(conversationId) ?? agent,
     );
 
     const { skill, skillManage } = this.skillTools(agent);
@@ -575,7 +577,7 @@ class PiAgentRuntime {
             return jobKnowledge(
               current.instructions,
               await this.availableSkills(current),
-              await this.callbacks.readMemory(current.id),
+              current.memory,
             );
           },
         },
@@ -610,7 +612,8 @@ class PiAgentRuntime {
     storage: Parameters<typeof Harness.open>[0],
   ): Promise<HarnessRecord> {
     const { models } = this.callbacks;
-    const tools = this.toolExtensions(agent);
+    const snapshots = new Map<ConversationId, Agent>();
+    const tools = this.toolExtensions(agent, snapshots);
     const { registry } = tools;
 
     const kinds = this.callbacks.conversationKinds();
@@ -645,6 +648,7 @@ class PiAgentRuntime {
 
     return {
       ...tools,
+      snapshots,
       harness,
       models,
       choices,
@@ -740,7 +744,7 @@ class PiAgentRuntime {
     if (!conversation) {
       throw new Error("Conversation not found");
     }
-    const memory = await this.callbacks.readMemory(agent.id);
+    record.snapshots.set(localId, agent);
     const clock = clockInstructions(this.callbacks.ownerTimezone);
 
     await conversation.configure(
@@ -753,7 +757,7 @@ class PiAgentRuntime {
         instructions: conversationInstructions(
           agent,
           skills,
-          memory,
+          agent.memory,
           style.prompt ?? {},
           clock,
         ),
@@ -1548,8 +1552,19 @@ export class BotRuntime extends Context.Service<BotRuntime, AgentRuntime>()(
                 .get(agentId)
                 .pipe(Effect.map((agent) => agent?.memory ?? "")),
             ),
-          writeMemory: (agentId, content) =>
-            Effect.runPromise(agents.setMemory(agentId, content)),
+          writeMemory: async (agentId, content, expectedProfileRevision) => {
+            const result = await Effect.runPromise(
+              agents.setMemory(agentId, content, expectedProfileRevision).pipe(
+                Effect.match({
+                  onFailure: (error) => ({ error }),
+                  onSuccess: () => ({}),
+                }),
+              ),
+            );
+            if ("error" in result) {
+              throw result.error;
+            }
+          },
         };
 
         const mode = resolveRuntimeMode(process.env);

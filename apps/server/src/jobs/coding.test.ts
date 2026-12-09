@@ -200,7 +200,12 @@ function script(
   };
 }
 
-function setup(dir: string, tools: string[] = ["coding"], instructions = "") {
+function setup(
+  dir: string,
+  tools: string[] = ["coding"],
+  instructions = "",
+  memory = "",
+) {
   const store = new Store(dir);
   cleanups.push(() => store.close());
 
@@ -209,6 +214,7 @@ function setup(dir: string, tools: string[] = ["coding"], instructions = "") {
       name: "Builder",
       description: "",
       instructions,
+      memory,
       provider: "faux",
       model: "chat",
       enabled: true,
@@ -418,7 +424,12 @@ test("a coding job starts with its bot's memory, skills, and latest chat, and no
   const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const workspace = join(dir, "workspace");
-  const { agent } = setup(dir, ["coding"], "Write commit messages in English.");
+  const { agent } = setup(
+    dir,
+    ["coding"],
+    "Write commit messages in English.",
+    "- The owner deploys with Fly.io.\n- The team uses pnpm.",
+  );
   await Bun.write(join(workspace, ".keep"), "");
   const offered = new Map<"bot" | "job", string[]>();
   const sections = new Map<"bot" | "job", Record<string, string | null>>();
@@ -452,8 +463,6 @@ test("a coding job starts with its bot's memory, skills, and latest chat, and no
     steps,
     agent,
     {
-      readMemory: () =>
-        "- The owner deploys with Fly.io.\n- The team uses pnpm.",
       skillLibrary: learnedSkills(used),
     },
   );

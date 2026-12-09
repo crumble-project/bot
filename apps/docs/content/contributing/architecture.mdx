@@ -16,7 +16,8 @@ flowchart TD
   Auth --> Tenant["Private user runtime<br/>app/tenant.ts"]
   Tenant --> API["Hono HTTP and SSE API<br/>/v1"]
   API --> Services["Effect services<br/>Bots, BotRuntime, BotSkills, Scheduler"]
-  Services --> Product["Product SQLite<br/>store.sqlite via Drizzle<br/>agents, skills, memories,<br/>schedules, credentials, changes"]
+  Services --> Product["Product SQLite<br/>store.sqlite via Drizzle<br/>bot settings, skills,<br/>schedules, credentials, changes"]
+  Services --> Profiles["Profile folders<br/>bot identity, instructions, memory"]
   Services --> Pi["Pi Durable SQLite stores<br/>per-bot transcripts,<br/>coding and desktop jobs, reviews"]
   Pi --> Workspaces["MachineWorkspaces<br/>Microsandbox microVM or Railway sandbox,<br/>credential proxy and Xvnc"]
 ```
@@ -33,6 +34,15 @@ CRUMBLE_DATA_DIR/
     └── USER_ID/
         ├── .secret.key      or .secret.key.wrapped with a master key
         ├── store.sqlite     product store
+        ├── profiles/
+        │   └── BOT_ID/
+        │       ├── SOUL.md
+        │       ├── MEMORY.md
+        │       ├── avatar.json
+        │       └── skills/
+        │           └── SKILL_ID/
+        │               ├── SKILL.md
+        │               └── references/
         ├── push.sqlite      push store
         └── agents/
             └── BOT_ID.sqlite    one Pi Durable store per bot
@@ -62,13 +72,13 @@ map to HTTP status codes at the Hono boundary.
 
 ### Product Store and Pi Durable
 
-The two stores split along one line: the product store holds what you
-configure, and Pi Durable holds what happens.
+The profile folder holds identity, memory, the avatar definition, and bot-specific skills. The product database holds host configuration, and Pi Durable holds conversation history.
 
-| Store               | File                     | Holds                                                                                                                       |
-| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Product SQLite      | `store.sqlite`           | Agent profiles, memories, skill packages, `learned_changes`, schedules, MCP servers, and encrypted credentials.             |
-| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding and desktop job conversations, and post-turn reviews. |
+| Store               | File                     | Holds                                                                                                                                                                                                                           |
+| ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. `skills/` holds bot-specific instructions and references. |
+| Product SQLite      | `store.sqlite`           | Bot settings, skill IDs and lifecycle metadata, shared skill records, `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                                     |
+| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding and desktop job conversations, and post-turn reviews.                                                                                                     |
 
 ### Plugins
 

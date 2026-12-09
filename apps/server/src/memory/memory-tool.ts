@@ -1,12 +1,19 @@
 import { Type } from "@earendil-works/pi-ai";
+import { Schema } from "effect";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import type { ConversationId } from "@earendil-works/pi-durable";
+import { ProfileConflict, profileRevision } from "../bot-store/profile-folder";
 import { BOT_TOOL, MEMORY_TOOL_NAME } from "../contract/tools";
 import type { Agent } from "../contract/agents";
 import { MAX_MEMORY_CHARS } from "../shared/limits";
 
 export type MemoryStore = {
   readMemory: (agentId: string) => string | Promise<string>;
-  writeMemory: (agentId: string, content: string) => void | Promise<void>;
+  writeMemory: (
+    agentId: string,
+    content: string,
+    expectedProfileRevision?: string,
+  ) => void | Promise<void>;
 };
 
 export type MemoryMatch = {
@@ -71,6 +78,7 @@ async function runMemoryAction(
   store: MemoryStore,
   agentId: string,
   args: MemoryArgs,
+  save: (content: string) => Promise<void>,
 ) {
   if (args.action === "read") {
     return { content: await store.readMemory(agentId) };
@@ -102,7 +110,7 @@ async function runMemoryAction(
       );
     }
 
-    await store.writeMemory(agentId, next);
+    await save(next);
 
     return { saved: true as const };
   }
@@ -113,7 +121,7 @@ async function runMemoryAction(
     throw new Error(`Memory note cannot exceed ${MAX_MEMORY_CHARS} characters`);
   }
 
-  await store.writeMemory(agentId, next);
+  await save(next);
 
   return { saved: true as const };
 }
@@ -122,7 +130,9 @@ export function memoryExtension(
   agent: Agent,
   store: MemoryStore,
   current: (agent: Agent) => Agent | null,
+  turnAgent: (conversationId: ConversationId) => Agent = () => agent,
 ) {
+  const revisions = new WeakMap<Agent, string>();
   const tool = defineTool({
     name: MEMORY_TOOL_NAME,
     description:
@@ -138,9 +148,35 @@ export function memoryExtension(
       content: Type.Optional(Type.String({ maxLength: MAX_MEMORY_CHARS })),
     }),
     replay: "unsafe",
-    execute: async (args) => {
-      assertMemoryEnabled(current(agent));
-      const result = await runMemoryAction(store, agent.id, args);
+    execute: async (args, api) => {
+      const snapshot = turnAgent(api.conversationId);
+      assertMemoryEnabled(current(snapshot));
+      const result = await runMemoryAction(
+        store,
+        snapshot.id,
+        args,
+        async (content) => {
+          const expected =
+            revisions.get(snapshot) ??
+            snapshot.profileRevision ??
+            profileRevision(snapshot);
+          try {
+            await store.writeMemory(snapshot.id, content, expected);
+          } catch (error) {
+            if (Schema.is(ProfileConflict)(error)) {
+              throw new Error(
+                `Memory was not saved because this bot's profile changed during the turn. Read the current profile and reconcile this draft before retrying in a new turn. Draft memory (JSON): ${JSON.stringify(content)}`,
+                { cause: error },
+              );
+            }
+            throw error;
+          }
+          revisions.set(
+            snapshot,
+            profileRevision({ ...snapshot, memory: content }),
+          );
+        },
+      );
 
       return { output: [{ type: "text", text: JSON.stringify(result) }] };
     },

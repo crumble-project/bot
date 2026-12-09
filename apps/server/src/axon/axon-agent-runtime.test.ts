@@ -17,6 +17,8 @@ import type { ConversationId, EntryId } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Effect } from "effect";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import { startScriptedSomaServer } from "../../test/support/scripted-soma";
+import type { AvailableSkill } from "../skills/skill-library";
 import { resolveRuntimeMode } from "../bots/runtime";
 import { agentInput } from "../contract/agents";
 import type { Agent } from "../contract/agents";
@@ -190,6 +192,123 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
     await runtime.close();
     expect(runtime.activeSessionCount()).toBe(0);
   });
+
+  test.each(["replaced", "cleared"] as const)(
+    "refreshes the Soma prompt in an open chat when memory and skills are %s",
+    async (change) => {
+      const original = makeAgent({
+        name: "Copper Finch",
+        instructions: "Write in copper ink.",
+        model: "local/m",
+        memory: "The workshop opens at sunrise.",
+      });
+      const edited = {
+        ...original,
+        name: "Silver Wren",
+        instructions: "Write in silver ink.",
+      };
+      const oldMemory = "The workshop opens at sunrise.";
+      const newMemory = "The workshop opens at noon.";
+      const skill = (name: string): AvailableSkill => ({
+        id: name,
+        name,
+        scope: "own",
+        description: "",
+        instructions: "Check the workshop.",
+        documents: [],
+      });
+      const oldSkill = skill("copper-inventory");
+      const newSkill = skill("silver-inventory");
+      let profile = original;
+      let skills = [oldSkill];
+      const callbacks = runtimeCallbacks();
+      const prompts: string[] = [];
+      const token = "profile-test-token";
+      using soma = startScriptedSomaServer({
+        token,
+        onStream: ({ system }) => prompts.push(system),
+        replies: [
+          { blocks: [{ type: "text", text: "First reply" }] },
+          { blocks: [{ type: "text", text: "Second reply" }] },
+        ],
+      });
+      const runtime = trackRuntime(
+        new AxonAgentRuntime(
+          makeTempDir("crumble-axon-profile-"),
+          {
+            ...callbacks,
+            currentAgent: () => profile,
+            readMemory: () => {
+              throw new Error(
+                "Prompt configuration must use the admitted profile",
+              );
+            },
+            skillLibrary: {
+              ...callbacks.skillLibrary,
+              available: () => Effect.succeed(skills),
+            },
+          },
+          {
+            axonBin,
+            backend: {
+              kind: "soma",
+              soma: { endpoint: soma.url, token },
+              models: ["local/m"],
+              defaultModel: "local/m",
+              defaultThinking: "off",
+            },
+          },
+        ),
+      );
+      const conversation = await runtime.openChat({
+        ...original,
+        name: "Stale bootstrap bot",
+        instructions: "Stale bootstrap instructions.",
+        memory: "Stale bootstrap memory.",
+      });
+      async function turn(message: string) {
+        const submission = await runtime.submit(profile, conversation, message);
+        expect((await runtime.wait(submission, profile)).status).toBe("done");
+      }
+      await turn("First turn");
+      profile = {
+        ...edited,
+        memory: change === "cleared" ? "" : newMemory,
+      };
+      skills = change === "cleared" ? [] : [newSkill];
+      await turn("Second turn");
+
+      expect(prompts).toHaveLength(2);
+      function expectOnce(prompt: string, marker: string) {
+        expect(prompt.split(marker).length - 1, marker).toBe(1);
+      }
+      const [before, after] = prompts as [string, string];
+      expect(before).not.toContain("Stale bootstrap");
+      for (const marker of [
+        `You are ${original.name}`,
+        original.instructions,
+        oldMemory,
+        oldSkill.name,
+      ]) {
+        expectOnce(before, marker);
+      }
+      for (const marker of [
+        original.name,
+        original.instructions,
+        oldMemory,
+        oldSkill.name,
+      ]) {
+        expect(after).not.toContain(marker);
+      }
+      for (const marker of [
+        `You are ${edited.name}`,
+        edited.instructions,
+        ...(change === "replaced" ? [newMemory, newSkill.name] : []),
+      ]) {
+        expectOnce(after, marker);
+      }
+    },
+  );
 
   test("abort stops an in-flight turn and prevents auto-continue on resume", async () => {
     const dataDir = makeTempDir("crumble-axon-abort-");

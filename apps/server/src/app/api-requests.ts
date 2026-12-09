@@ -4,6 +4,7 @@ import type { OpenAPIHono, RouteConfig, RouteHandler } from "@hono/zod-openapi";
 import { Effect, Predicate } from "effect";
 import type { z } from "zod";
 import { routes } from "../contract/api-contract";
+import { MAX_AGENT_FOLDER_JSON_BYTES } from "../contract/agent-folder";
 import type {
   EffectRouteHandler,
   PlainRegister,
@@ -140,10 +141,20 @@ export const limitBodies = <E extends Env>(app: OpenAPIHono<E>) => {
 
   const messageBodyLimit = bodyLimit({ maxSize: MAX_MESSAGE_BODY });
   const defaultBodyLimit = bodyLimit({ maxSize: 1024 * 1024 });
+  const folderBodyLimit = bodyLimit({ maxSize: MAX_AGENT_FOLDER_JSON_BYTES });
 
   app.use("*", (c: Context<E, "*", object>, next) => {
     if (c.req.path.startsWith(RESCUE_PREFIX)) {
       return next();
+    }
+
+    if (
+      (c.req.method === "POST" &&
+        c.req.path === routes.importAgentFolder.getRoutingPath()) ||
+      (c.req.method === "PUT" &&
+        /^\/v1\/agents\/[^/]+\/folder$/.test(c.req.path))
+    ) {
+      return folderBodyLimit(c, next);
     }
 
     if (

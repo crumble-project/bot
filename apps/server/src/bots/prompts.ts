@@ -128,6 +128,49 @@ export function jobKnowledge(
   return text || undefined;
 }
 
+const joinInstructions = (parts: Array<string>) =>
+  parts.filter((part) => part.trim()).join("\n\n");
+
+export function conversationPromptParts(
+  agent: Agent,
+  skills: Array<AvailableSkill>,
+  memory: string,
+  prompt: ConversationPrompt,
+  clock: string,
+) {
+  const standing = prompt.standing?.(agent);
+  const clockSection = { name: "clock", text: clock };
+  if (prompt.bare) {
+    return {
+      system: "",
+      sections: [
+        { name: "soul", text: joinInstructions(standing ?? []) },
+        clockSection,
+      ],
+    };
+  }
+  const note = memory.trim();
+  const system = joinInstructions([
+    ...(standing ? [] : [VOICE_GUIDANCE, CONTEXT_GUIDANCE]),
+    prompt.addition ?? "",
+    prompt.skillWriting === false ? "" : SKILL_WRITING_GUIDANCE,
+    MEMORY_GUIDANCE,
+  ]);
+  const sections = [
+    {
+      name: "soul",
+      text: joinInstructions([
+        identity(agent.name),
+        ...(standing ?? [agent.instructions]),
+      ]),
+    },
+    { name: "skills", text: skillIndex(skills) },
+    { name: "memory", text: note ? `Persistent memory:\n${note}` : "" },
+    clockSection,
+  ];
+  return { system, sections };
+}
+
 export function conversationInstructions(
   agent: Agent,
   skills: Array<AvailableSkill>,
@@ -135,28 +178,12 @@ export function conversationInstructions(
   prompt: ConversationPrompt,
   clock: string,
 ) {
-  if (prompt.bare) {
-    return [...(prompt.standing?.(agent) ?? []), clock]
-      .filter((part) => part.trim())
-      .join("\n\n");
-  }
-
-  const note = memory.trim();
-
-  return [
-    identity(agent.name),
-    ...(prompt.standing?.(agent) ?? [
-      VOICE_GUIDANCE,
-      agent.instructions,
-      CONTEXT_GUIDANCE,
-    ]),
-    prompt.addition ?? "",
-    skillIndex(skills),
-    prompt.skillWriting === false ? "" : SKILL_WRITING_GUIDANCE,
-    MEMORY_GUIDANCE,
-    `Persistent memory:\n${note}`,
+  const { system, sections } = conversationPromptParts(
+    agent,
+    skills,
+    memory,
+    prompt,
     clock,
-  ]
-    .filter((part) => part.trim())
-    .join("\n\n");
+  );
+  return joinInstructions([system, ...sections.map((section) => section.text)]);
 }

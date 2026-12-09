@@ -1,12 +1,12 @@
 import { Context, Effect, Layer } from "effect";
 import type { ChangeBy } from "../shared/domain";
 import type { LearnedChange } from "../contract/skills";
-import { ProductDatabase } from "../shared/product-database";
 import {
   isSkillSnapshot,
   LearnedChangeRepository,
 } from "../learned-changes/learned-change-repository";
 import { SkillRepository } from "../skills/skill-repository";
+import { required } from "../shared/required";
 
 export class ChangeReverter extends Context.Service<
   ChangeReverter,
@@ -20,7 +20,6 @@ export class ChangeReverter extends Context.Service<
   static readonly layer = Layer.effect(
     ChangeReverter,
     Effect.gen(function* () {
-      const db = yield* ProductDatabase;
       const changes = yield* LearnedChangeRepository;
       const skills = yield* SkillRepository;
 
@@ -34,14 +33,14 @@ export class ChangeReverter extends Context.Service<
           return null;
         }
 
-        return yield* db.transaction(() =>
+        return yield* skills.transaction(
           Effect.gen(function* () {
             const current = yield* skills.get(change.targetId);
             const before = isSkillSnapshot(change.before)
               ? change.before
               : null;
 
-            if (current) {
+            if (current && !before) {
               yield* skills.discard(change.targetId);
             }
 
@@ -59,7 +58,9 @@ export class ChangeReverter extends Context.Service<
               change.id,
             );
 
-            return revertId ? yield* changes.get(revertId) : null;
+            return yield* changes.get(
+              required(revertId, "The revert was not recorded"),
+            );
           }),
         );
       }, Effect.orDie);

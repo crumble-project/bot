@@ -5,8 +5,8 @@ import type { BotAvatarDefinition } from "@crumble/server/contract/avatar";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { agentPath, botsQuery, invalidateBots } from "@/features/bots/api";
-import type { Bot, BotInput } from "@/features/bots/api";
-import { send } from "@/lib/api";
+import type { Bot } from "@/features/bots/api";
+import { call, HttpError } from "@/lib/api";
 import { STATES } from "open-bot-avatar";
 import { BotAvatar } from "@/components/bot-avatar";
 import { AvatarEditor } from "./avatar-editor";
@@ -14,21 +14,30 @@ import { AvatarEditor } from "./avatar-editor";
 function useAvatarDraft() {
   const { data: bots = [] } = useQuery(botsQuery);
   const [selected, setSelected] = useState("");
+  const [profileRevision, setProfileRevision] = useState<string>();
 
   const [value, setValue] = useState(() => defaultAvatarDefinition("crumble"));
 
   const save = useMutation({
     mutationFn: () =>
-      send<"updateAgent">(agentPath(selected), "PATCH", {
+      call("updateAgent", agentPath(selected), "PATCH", {
         avatar: value,
-      } satisfies Partial<BotInput>),
-    onSuccess: invalidateBots,
+        ...(profileRevision !== undefined && {
+          expectedProfileRevision: profileRevision,
+        }),
+      }),
+    onSuccess: async (saved) => {
+      setProfileRevision(saved?.profileRevision ?? profileRevision);
+      await invalidateBots();
+    },
+    retry: false,
   });
 
   const select = (id: string) => {
     const bot = bots.find((each) => each.id === id);
 
     setSelected(id);
+    setProfileRevision(bot?.profileRevision);
 
     if (bot) {
       setValue(bot.avatar);
@@ -118,7 +127,9 @@ export function AvatarsPage() {
         </fieldset>
         {save.isError && (
           <p role="alert" className="text-sm text-destructive">
-            {save.error.message}
+            {save.error instanceof HttpError && save.error.status === 409
+              ? "This bot's profile changed since you selected it. Your unsaved avatar is still here. Copy its definition before selecting the bot again, then review the latest avatar and reapply your changes."
+              : save.error.message}
           </p>
         )}
         {save.isSuccess && <p role="status">Avatar saved.</p>}

@@ -19,6 +19,26 @@ its instructions pay off for months.
 
 The bot's chat opens. Say hello.
 
+## Move a bot profile
+
+In the bot’s settings, select **Download profile (.tar)** and extract the archive. Open
+`SOUL.md` in a text editor to change the bot’s identity or instructions.
+The folder also includes `MEMORY.md`, `avatar.json`, and the bot’s own skills
+and their references. You can read these files without Crumble.
+
+- To create a separate bot, select **Import folder as new bot** and choose the extracted directory.
+  The bot starts disabled. Review its settings and capabilities before enabling it.
+- To replace the original bot’s profile, keep `revision.txt` unchanged and
+  select **Update from folder** in that bot’s settings. Choose the extracted directory and confirm with **Replace profile**. This replaces its own
+  skills, including removing any you deleted from the folder. Its chat and host
+  settings stay in place.
+- If Crumble reports a conflict, keep your edited folder. Download the latest
+  version, compare the two, and apply your edits to the new download.
+
+The archive excludes credentials, capability grants, schedules, and chat
+history. Before sharing it, check the text and references for sensitive
+information you or the bot may have written there.
+
 ## Customize an avatar
 
 In the bot's settings, click its avatar to open the editor. Choose a shape from
@@ -32,6 +52,8 @@ Android apps, stay flat.
 To design a shape, open **Generate** and enter a description. Click
 **Copy generation prompt**, give the prompt to any bot or model, then paste its
 JSON response into **Import**. The copied prompt includes your description.
+For self-hosted bots, the editor saves the avatar in `avatar.json` in the [profile folder](/contributing/architecture#on-disk). It contains the same shape, colors, and optional material as the API’s `avatar` field.
+
 Crumble doesn't call a model from the avatar editor. A bot can also suggest its
 own definition in chat for you to import.
 
