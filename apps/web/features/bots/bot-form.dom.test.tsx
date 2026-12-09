@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-router";
 import { Window } from "happy-dom";
 import { act } from "react";
-import { SidebarProvider } from "@/components/ui/sidebar";
 import { agentFixture } from "@/test/agent-fixture";
 import { settle, waitFor, waitForIdle } from "@/test/wait-for";
 import type { Bot } from "./api";
@@ -40,9 +39,21 @@ async function render(bot: Bot) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
   const requests: Array<z.infer<typeof requestBody>> = [];
+  const folderRequests: Array<{ path: string; method: string; body: unknown }> =
+    [];
   const fetch = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (init?.method === "PUT" || input === "/v1/agents/import") {
+          folderRequests.push({
+            path: String(input),
+            method: init?.method ?? "GET",
+            body: JSON.parse(String(init?.body)),
+          });
+          return init?.method === "PUT"
+            ? Response.json({ error: "Profile conflict" }, { status: 409 })
+            : Response.json({ id: "imported" });
+        }
         if (init?.method === "PATCH") {
           requests.push(requestBody.parse(JSON.parse(String(init.body))));
           return Response.json({ error: "Profile conflict" }, { status: 409 });
@@ -66,6 +77,7 @@ async function render(bot: Bot) {
   });
   const router = createRouter({ routeTree: createRootRoute() });
   const { createRoot } = await import("react-dom/client");
+  const { SidebarProvider } = await import("@/components/ui/sidebar");
   const { BotForm } = await import("./bot-form");
   const container = document.createElement("div");
   document.body.append(container);
@@ -94,7 +106,50 @@ async function render(bot: Bot) {
   return {
     container,
     requests,
+    folderRequests,
     rerender,
+    chooseFolder: async (label: string) => {
+      const button = [...container.querySelectorAll("button")].find(
+        (item) => item.textContent === label,
+      )!;
+      await act(async () => button.click());
+      const input = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Profile folder"]',
+      )!;
+      Object.defineProperty(input, "files", {
+        configurable: true,
+        value: [
+          {
+            name: "revision.txt",
+            webkitRelativePath: "ROOT/revision.txt",
+            size: 9,
+            text: async () => "original\n",
+          },
+          {
+            name: "profile.json",
+            webkitRelativePath: "ROOT/profile.json",
+            size: 2,
+            text: async () => "{}",
+          },
+        ],
+      });
+      await act(async () =>
+        input.dispatchEvent(new Event("change", { bubbles: true })),
+      );
+      await settle();
+    },
+    replace: async () => {
+      const button = [...document.querySelectorAll("button")].find(
+        (item) => item.textContent === "Replace profile",
+      )!;
+      await act(async () => button.click());
+      await waitFor(() => folderRequests.length > 0);
+      await waitFor(
+        () =>
+          document.body.textContent?.includes("Nothing was replaced") === true,
+      );
+      await settle();
+    },
     editMemory: async (value: string) => {
       const input =
         container.querySelector<HTMLTextAreaElement>("#bot-form-memory")!;
@@ -187,6 +242,75 @@ test("a conflict retains the draft and explains reconciliation without retrying 
       { memory: "Keep my unsaved memory", expectedProfileRevision: "original" },
       { memory: "Keep my unsaved memory", expectedProfileRevision: "original" },
     ]);
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("folder replacement requires confirmation and retains the revision and form draft on conflict", async () => {
+  const view = await render(
+    agentFixture({ id: "bot", name: "Bot", profileRevision: "original" }),
+  );
+  try {
+    await view.editMemory("Unrelated draft");
+    await view.chooseFolder("Update from folder");
+    await waitFor(
+      () =>
+        document.body.textContent?.includes("Replace Bot's profile?") === true,
+    );
+    expect(view.folderRequests).toEqual([]);
+    expect(document.body.textContent).toContain("its own skills");
+    await view.replace();
+    expect(view.folderRequests).toEqual([
+      {
+        path: "/v1/agents/bot/folder",
+        method: "PUT",
+        body: {
+          files: [
+            { path: "revision.txt", content: "original\n" },
+            { path: "profile.json", content: "{}" },
+          ],
+        },
+      },
+    ]);
+    expect(
+      view.container.querySelector<HTMLTextAreaElement>("#bot-form-memory")!
+        .value,
+    ).toBe("Unrelated draft");
+    expect(document.body.textContent).toContain("Download a fresh folder");
+  } finally {
+    await view.cleanup();
+  }
+});
+
+test("importing a folder creates a separate bot without navigating away from the draft", async () => {
+  const view = await render(agentFixture({ id: "bot", name: "Bot" }));
+  try {
+    await view.editMemory("Keep editing here");
+    await view.chooseFolder("Import folder as new bot");
+    await waitFor(
+      () =>
+        view.container.textContent?.includes("Imported as a new bot") === true,
+    );
+    expect(view.folderRequests).toEqual([
+      {
+        path: "/v1/agents/import",
+        method: "POST",
+        body: {
+          files: [
+            { path: "revision.txt", content: "original\n" },
+            { path: "profile.json", content: "{}" },
+          ],
+        },
+      },
+    ]);
+    expect(
+      view.container.querySelector<HTMLTextAreaElement>("#bot-form-memory")!
+        .value,
+    ).toBe("Keep editing here");
+    expect(
+      view.container.querySelector('a[href="/bots/imported"]'),
+    ).not.toBeNull();
   } finally {
     await view.cleanup();
   }
