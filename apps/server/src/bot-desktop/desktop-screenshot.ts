@@ -16,7 +16,7 @@ import { sh } from "./computer-use-driver";
 import type { DesktopFillRepository } from "./desktop-fill-repository";
 import { desktopFillsAccess } from "./desktop-fill-repository";
 import { runnerOf } from "../shared/runner";
-import { DESKTOP_SCREENSHOT_TOOL_NAME, usesDesktop } from "../contract/tools";
+import { DESKTOP_SCREENSHOT_TOOL_NAME } from "../contract/tools";
 
 const MIME_TYPE = "image/jpeg";
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -173,7 +173,7 @@ export const desktopScreenshotTools = Layer.effectDiscard(
     yield* (yield* BotExtensions).register(
       ExtensionPosition.desktopScreenshot,
       (agent) =>
-        usesDesktop(agent)
+        workspaces?.desktop
           ? [
               desktopScreenshotExtension(
                 agent.id,

@@ -318,11 +318,11 @@
         "properties": {
           "coding": {
             "type": "boolean",
-            "description": "Whether bots can be given the coding tool on this server."
+            "description": "Whether this server supports coding workspaces."
           },
           "desktop": {
             "type": "boolean",
-            "description": "Whether bots can be given the desktop tool, and with it a bot desktop, on this server."
+            "description": "Whether this server supports bot desktops."
           },
           "jobKinds": {
             "type": "array",
@@ -1590,7 +1590,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The bot's tools; always includes `schedule` and `codemode`."
+            "description": "Legacy field; does not control tool availability."
           },
           "mcpServers": {
             "type": "array",
@@ -1603,7 +1603,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Every other bot; with `delegate` in `tools` this bot may message any of them. The server ignores it in input."
+            "description": "Other bots in this account. The server ignores this field in input."
           },
           "inference": {
             "type": "object",
@@ -2907,9 +2907,8 @@
                   "maxLength": 200
                 },
                 "maxItems": 100,
-                "default": [
-                  "memory"
-                ]
+                "default": [],
+                "description": "Legacy field accepted for compatibility; does not control tool availability."
               },
               "mcpServers": {
                 "type": "array",
@@ -14121,9 +14120,8 @@
                       "maxLength": 200
                     },
                     "maxItems": 100,
-                    "default": [
-                      "memory"
-                    ]
+                    "default": [],
+                    "description": "Legacy field accepted for compatibility; does not control tool availability."
                   },
                   "mcpServers": {
                     "type": "array",
@@ -14299,7 +14297,7 @@
     "/v1/agents/import": {
       "post": {
         "operationId": "importAgentFolder",
-        "description": "Imports a portable folder as a disabled bot without user-granted tools. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
+        "description": "Imports a portable folder as a disabled bot. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
         "security": [
           {
             "BearerAuth": []
@@ -18670,9 +18668,8 @@
                           "maxLength": 200
                         },
                         "maxItems": 100,
-                        "default": [
-                          "memory"
-                        ]
+                        "default": [],
+                        "description": "Legacy field accepted for compatibility; does not control tool availability."
                       },
                       "mcpServers": {
                         "type": "array",

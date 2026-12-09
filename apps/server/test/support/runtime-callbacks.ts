@@ -9,8 +9,8 @@ import type { Library } from "../../src/files/library";
 const unsupported = () =>
   Effect.die(new Error("no skill library in this test"));
 
-const noMemoryStore = () => {
-  throw new Error("no memory store in this test");
+const noProfileStore = () => {
+  throw new Error("no profile store in this test");
 };
 
 const noSkills: BotSkills["Service"] = {
@@ -42,11 +42,8 @@ export const runtimeCallbacks = (
   models: hostModels(undefined, []),
   currentAgent: (agent) => agent,
   ownerTimezone: () => {},
-  readMemory: () => "",
-  writeMemory: noMemoryStore,
-  writeAvatar: () => {
-    throw new Error("no avatar store in this test");
-  },
+  readProfileFile: noProfileStore,
+  writeProfile: noProfileStore,
   skillLibrary: noSkills,
   library: noLibrary,
   validateFiles: (_agentId, ids) =>

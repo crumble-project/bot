@@ -132,6 +132,10 @@ const exaProvider = (
   key: Effect.Effect<string | undefined, SecretUnavailable>,
 ): WebSearchProvider => ({
   id: "exa",
+  available: key.pipe(
+    Effect.map(Boolean),
+    Effect.orElseSucceed(() => false),
+  ),
   search: (query) =>
     withKey(
       key,

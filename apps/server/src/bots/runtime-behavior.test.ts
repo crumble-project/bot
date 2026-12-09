@@ -119,7 +119,7 @@ function setup(options: Partial<RuntimeCallbacks> = {}, slow = false) {
   return { runtime, faux };
 }
 
-test("chat offers and executes its own avatar tool with codemode enabled and no optional grants", async () => {
+test("chat updates avatar.json through write_file with codemode enabled", async () => {
   const directory = mkdtempSync(join(tmpdir(), "crumble-avatar-runtime-"));
   directories.push(directory);
   const store = new Store(directory);
@@ -130,8 +130,8 @@ test("chat offers and executes its own avatar tool with codemode enabled and no 
   const offered: string[] = [];
   const { runtime, faux } = setup({
     currentAgent: (snapshot) => store.getAgent(snapshot.id),
-    writeAvatar: (id, avatar, expected) =>
-      store.runtime.runPromise(repo.update(id, { avatar }, expected)),
+    writeProfile: (id, patch, expected) =>
+      store.runtime.runPromise(repo.update(id, patch, expected)),
     extensions: () => [
       defineExtension({
         name: "codemode",
@@ -157,9 +157,9 @@ test("chat offers and executes its own avatar tool with codemode enabled and no 
         ),
       );
       return fauxAssistantMessage(
-        fauxToolCall("avatar", {
-          action: "update",
-          avatar: { color: "#123456" },
+        fauxToolCall("write_file", {
+          path: "avatar.json",
+          content: JSON.stringify({ ...agent.avatar, color: "#123456" }),
         }),
         { stopReason: "toolUse" },
       );
@@ -177,7 +177,11 @@ test("chat offers and executes its own avatar tool with codemode enabled and no 
         )
       ).status,
     ).toBe("done");
-    expect(offered).toContain("avatar");
+    expect(offered).toEqual(
+      expect.arrayContaining(["read_file", "write_file", "edit_file"]),
+    );
+    expect(offered).not.toContain("memory");
+    expect(offered).not.toContain("avatar");
     expect(
       readProfile(join(directory, "profiles"), agent.id).avatar.color,
     ).toBe("#123456");
@@ -254,7 +258,7 @@ test.each(["replaced", "cleared"] as const)(
   "an open chat uses the admitted identity, instructions and %s memory from its first turn",
   async (change) => {
     const { runtime, faux } = setup({
-      readMemory: () => "unrelated store revision",
+      readProfileFile: () => "unrelated store revision",
     });
     const initial = {
       ...makeAgent(),
@@ -316,7 +320,7 @@ test("profile edits, skills and memory reach the next request without leaking be
   >();
 
   const { runtime, faux } = setup({
-    readMemory: () => {
+    readProfileFile: () => {
       throw new Error("Prompt configuration must use the admitted profile");
     },
     skillLibrary: fakeLibrary((agent) =>

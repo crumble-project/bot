@@ -213,8 +213,11 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
             {
               type: "tool_call",
               callId: "avatar-edit",
-              name: "avatar",
-              args: { action: "update", avatar: { color: "#123456" } },
+              name: "write_file",
+              args: {
+                path: "avatar.json",
+                content: JSON.stringify({ ...agent.avatar, color: "#123456" }),
+              },
             },
           ],
         },
@@ -226,8 +229,8 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
         directory,
         runtimeCallbacks({
           currentAgent: (snapshot) => store.getAgent(snapshot.id),
-          writeAvatar: (id, avatar, expected) =>
-            store.runtime.runPromise(repo.update(id, { avatar }, expected)),
+          writeProfile: (id, patch, expected) =>
+            store.runtime.runPromise(repo.update(id, patch, expected)),
         }),
         {
           axonBin,
@@ -305,7 +308,7 @@ describe.skipIf(!canRunAxon)("AxonAgentRuntime with real axon binary", () => {
           {
             ...callbacks,
             currentAgent: () => profile,
-            readMemory: () => {
+            readProfileFile: () => {
               throw new Error(
                 "Prompt configuration must use the admitted profile",
               );

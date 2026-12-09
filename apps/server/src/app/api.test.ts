@@ -376,7 +376,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect((await cleared.json()).desktopModel).toBeUndefined();
   });
 
-  test("gaining or losing the desktop tool restarts the bot's workspace", async () => {
+  test("legacy tool updates do not restart the bot's workspace", async () => {
     const { store, runtime } = setup();
     const service = standaloneBots(store, runtime);
 
@@ -411,11 +411,11 @@ describe("HTTP API for bots, chats, and activity", () => {
         body: JSON.stringify({ tools }),
       });
 
-    await patch(["desktop"]);
+    expect((await patch(["desktop"])).status).toBe(200);
     await patch(["desktop", "memory"]);
     await patch(["memory"]);
 
-    expect(restarted).toEqual([agent.id, agent.id]);
+    expect(restarted).toEqual([]);
   });
 
   test("lists a bot's desktop jobs", async () => {
@@ -1536,7 +1536,7 @@ describe("HTTP API for script tasks and schedules", () => {
 
 describe("bot desktop control and viewer", () => {
   function desktopApp(
-    tools = ["desktop"],
+    tools: string[] = [],
     workspace: Partial<Workspaces> = {},
   ) {
     const { store, runtime } = setup();
@@ -1600,8 +1600,8 @@ describe("bot desktop control and viewer", () => {
     expect(await back.json()).toMatchObject({ holder: "bot", changes: 2 });
   });
 
-  test("a bot without its bot desktop cannot be controlled or watched", async () => {
-    const { app, agent } = desktopApp([]);
+  test("without install desktop support a bot cannot be controlled or watched", async () => {
+    const { app, agent } = desktopApp([], { desktop: false });
 
     const put = await req(app, `/v1/agents/${agent.id}/desktop/control`, {
       method: "PUT",
@@ -1660,7 +1660,10 @@ describe("bot desktop control and viewer", () => {
 
     expect(await (await req(app, url)).json()).toEqual({ running: true });
 
-    const plain = desktopApp([], { desktopRunning: () => true });
+    const plain = desktopApp([], {
+      desktop: false,
+      desktopRunning: () => true,
+    });
 
     expect(
       await (

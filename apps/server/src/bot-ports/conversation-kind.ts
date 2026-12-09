@@ -11,12 +11,10 @@ import { inChat } from "../shared/chat-only";
 export type BotTool = ReturnType<typeof defineTool>;
 
 export type ConversationParts = {
-  memory: Array<BotTool>;
-  avatar: BotTool;
+  files: Array<BotTool>;
   skill: Array<BotTool>;
   skillManage: BotTool;
   library: BotTool;
-  memoryExtension: Extension;
   skillExtension: Extension;
   libraryExtension: Extension;
   offered: Array<Extension>;
@@ -51,8 +49,7 @@ export const chatTools = (
   extensions: Array<Extension>,
   own: Array<BotTool> = [],
 ) => [
-  ...parts.memory,
-  parts.avatar,
+  ...parts.files,
   ...parts.skill,
   parts.skillManage,
   parts.library,

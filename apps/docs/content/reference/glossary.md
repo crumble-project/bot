@@ -153,7 +153,7 @@ Avoid: Task, scheduled task, routine, cron job.
 
 ### Script automation
 
-An automation that runs a shell command in its bot's workspace instead of sending a prompt to the bot chat. Only a bot with coding jobs has script automations, and only for itself.
+An automation that runs a shell command in its bot's workspace instead of sending a prompt to the bot chat. Script automations require a configured coding workspace. A bot can create them only for itself.
 
 Avoid: Script task, cron job, routine, script job.
 
@@ -171,7 +171,7 @@ Avoid: Webhook, hook, trigger.
 
 ### Workspace
 
-A bot's persistent files, on a disk only that bot and its jobs can reach. A bot with coding reads, edits, and runs commands there itself, in its bot chat, and its jobs work there too. The machine running them starts and stops as needed.
+A bot's persistent files, on a disk only that bot and its jobs can reach. When workspaces are configured, a bot reads, edits, and runs commands there itself, in its bot chat, and its jobs work there too. The machine running them starts and stops as needed.
 
 Avoid: Sandbox, container, VM (in product language).
 

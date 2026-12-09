@@ -3,7 +3,6 @@ import type { chatSnapshotResponse } from "../contract/api-responses";
 import {
   HISTORY_READ_TOOL_NAME,
   HISTORY_SEARCH_TOOL_NAME,
-  MEMORY_TOOL_NAME,
   WEB_EXTRACT_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
 } from "../contract/tools";
@@ -49,7 +48,13 @@ export function workingOf(
     return "searching";
   }
 
-  if (calls.some((call) => call.name === MEMORY_TOOL_NAME)) {
+  if (
+    calls.some(
+      (call) =>
+        (call.name === "write_file" || call.name === "edit_file") &&
+        call.arguments["path"] === "MEMORY.md",
+    )
+  ) {
     return "remembering";
   }
 

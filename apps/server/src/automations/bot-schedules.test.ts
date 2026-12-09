@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Forbidden } from "../shared/errors";
 import { Effect } from "effect";
 import type { Workspaces } from "../workspaces/workspace";
 import { scheduleExtension } from "./bot-schedules";
@@ -74,7 +73,7 @@ function setup(backend?: Workspaces) {
 const later = () => new Date(Date.now() + 60_000).toISOString();
 
 describe("bot schedules", () => {
-  test("script tasks need coding jobs and cannot target another bot, even with messaging", () => {
+  test("bots can run scripts only in their own workspace", () => {
     const { store, schedules } = setup(workspaces);
     const plain = store.createAgent(input("Plain", ["schedule"]), uuid(1));
 
@@ -90,9 +89,7 @@ describe("bot schedules", () => {
       runAt: later(),
     };
 
-    expect(() => schedules.create(plain.id, draft)).toThrow(
-      "Script automations need coding jobs",
-    );
+    expect(schedules.create(plain.id, draft).agentId).toBe(plain.id);
     expect(() =>
       schedules.create(coder.id, { ...draft, agentId: plain.id }),
     ).toThrow("You can only give yourself a script automation");
@@ -132,12 +129,12 @@ describe("bot schedules", () => {
       runAt: later(),
     });
 
-    expect(() =>
+    expect(
       schedules.update(plain.id, task.id, {
         kind: "script",
         command: "echo ok",
       }),
-    ).toThrow("Script automations need coding jobs");
+    ).toMatchObject({ kind: "script" });
 
     const delegated = schedules.create(coder.id, {
       name: "Check",
@@ -298,7 +295,7 @@ describe("bot schedules", () => {
     store.close();
   });
 
-  test("targets another bot only with messaging and hides everyone else's tasks", () => {
+  test("bots can schedule for other bots but cannot change unrelated tasks", () => {
     const { store, schedules } = setup();
     const target = store.createAgent(input("Target", ["schedule"]), uuid(2));
 
@@ -322,19 +319,14 @@ describe("bot schedules", () => {
     expect(schedules.list(source.id).map((item) => item.id)).toEqual([task.id]);
     expect(schedules.list(other.id)).toEqual([]);
 
-    expect(() =>
+    expect(
       schedules.create(other.id, {
         agentId: target.id,
-        name: "Nope",
-        prompt: "x",
+        name: "Another",
+        prompt: "Check",
         runAt: later(),
-      }),
-    ).toThrow(
-      new Forbidden({
-        message:
-          "You can schedule an automation for yourself, or for a bot you are allowed to message",
-      }),
-    );
+      }).agentId,
+    ).toBe(target.id);
     expect(() =>
       schedules.update(other.id, task.id, { name: "Stolen" }),
     ).toThrow(/Automation not found/);

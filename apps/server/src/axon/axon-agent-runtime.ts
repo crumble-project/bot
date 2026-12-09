@@ -36,13 +36,11 @@ import type {
 import { unreadableImages } from "../bots/runtime";
 import type { Agent } from "../contract/agents";
 import type { transcriptBlock } from "../contract/api-responses";
-import { BOT_TOOL } from "../contract/tools";
 import { libraryExtension } from "../files/library-tool";
 import { modelBlocks } from "../files/message-files";
 import type { MessageFile, ResolvedFile } from "../files/message-files";
 import type { TurnWork } from "../jobs/jobs";
-import { memoryExtension } from "../memory/memory-tool";
-import { avatarExtension } from "../bots/avatar-tool";
+import { profileFileTools } from "../bots/profile-file-tools";
 import { SOMA_TOKEN_ENV, SOMA_URL_ENV } from "../providers/soma/client";
 import type { defineAnchorTask } from "../shared/anchor-task";
 import { readsImages } from "../shared/attachment-rules";
@@ -270,13 +268,6 @@ function assertImageSupport(
   if (blocks.some((item) => item.type === "image") && !readsImages(model)) {
     throw new InvalidInput({ message: unreadableImages(agent) });
   }
-}
-
-function isCodingBot(agent: Agent): boolean {
-  return (
-    agent.tools.includes(BOT_TOOL.coding) ||
-    agent.tools.includes(BOT_TOOL.desktop)
-  );
 }
 
 function toJsonParameters(
@@ -906,22 +897,7 @@ export class AxonAgentRuntime implements AgentRuntime {
       return current;
     };
 
-    const { tool: avatar } = avatarExtension(
-      agent,
-      this.callbacks,
-      this.callbacks.currentAgent,
-    );
-    const tools: Array<BotTool> = [avatar];
-
-    if (agent.tools.includes(BOT_TOOL.memory)) {
-      const { tool: memory } = memoryExtension(
-        agent,
-        this.callbacks,
-        this.callbacks.currentAgent,
-        () => agent,
-      );
-      tools.push(memory);
-    }
+    const tools: Array<BotTool> = profileFileTools(agent, this.callbacks);
 
     if (hasSkills) {
       tools.push(
@@ -950,7 +926,9 @@ export class AxonAgentRuntime implements AgentRuntime {
       agent,
       library: this.callbacks.library,
       libraries: () => [{ kind: "bot", agentId: agent.id }],
-      workspace: isCodingBot(agent),
+      workspace:
+        this.options.workspaces !== undefined ||
+        this.resolveGuest(agent) !== undefined,
     });
     for (const tool of library.tools ?? []) {
       tools.push(tool);
@@ -1068,7 +1046,8 @@ export class AxonAgentRuntime implements AgentRuntime {
       );
       const mcp = await this.resolveMcpConfig(agent);
       const guest = this.resolveGuest(agent);
-      const coding = isCodingBot(agent) && guest === undefined;
+      const coding =
+        this.options.workspaces !== undefined && guest === undefined;
       const hasGuest = guest !== undefined || coding;
 
       const session = await AxonConversationSession.open({

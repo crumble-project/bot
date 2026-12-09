@@ -5,9 +5,7 @@ sidebar:
   order: 10
 ---
 
-A bot with the **Web search** capability can search the web and read pages, in
-bot chats. New bots created in the web app have it on by
-default. Existing bots keep their current settings.
+Every bot can search the web and read pages in its chat. By default, bots use the account’s web search provider.
 
 ## Providers
 
@@ -44,8 +42,3 @@ asking a bot to search for anything sensitive.**
 
 Parallel issues a session ID, which the server keeps in memory and uses to
 associate a bot's searches with one another.
-
-## Turning Web Search Off
-
-Turn off **Web search** in a bot's settings, and the bot stops searching the
-web and reading pages.

@@ -18,7 +18,7 @@ import { InvalidInput, Forbidden, NotFound, Conflict } from "../shared/errors";
 import { isAppError } from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import { toolOutput } from "../shared/tool-output";
-import { BOT_TOOL, SCHEDULE_TOOL_NAME } from "../contract/tools";
+import { SCHEDULE_TOOL_NAME } from "../contract/tools";
 import {
   DEFAULT_SCHEDULE_TIMEOUT_SECONDS,
   DEFAULT_SCHEDULE_TIMEZONE,
@@ -207,7 +207,7 @@ export class BotSchedules extends Context.Service<
       const source = Effect.fnUntraced(function* (id: string) {
         const agent = yield* agents.get(id);
 
-        if (!agent?.enabled || !agent.tools.includes(BOT_TOOL.schedule)) {
+        if (!agent?.enabled) {
           return yield* Effect.fail(
             new Forbidden({ message: "Scheduling is turned off for this bot" }),
           );
@@ -222,13 +222,7 @@ export class BotSchedules extends Context.Service<
       ) {
         const id = agentId?.trim() || from.id;
 
-        if (
-          id !== from.id &&
-          !(
-            from.tools.includes(BOT_TOOL.delegate) &&
-            from.delegates.includes(id)
-          )
-        ) {
+        if (id !== from.id && !from.delegates.includes(id)) {
           return yield* Effect.fail(
             new Forbidden({
               message:
@@ -530,7 +524,7 @@ export function scheduleExtension(
 
   return defineExtension({
     name: "schedule",
-    tools: agent.tools.includes(BOT_TOOL.schedule) ? [schedule] : [],
+    tools: [schedule],
   });
 }
 

@@ -13,7 +13,6 @@ import { AgentRepository } from "../bot-store/agent-repository";
 import { checkBotChoices } from "./bot-choices";
 import { duplicateAgent } from "./agent-duplicate";
 import type { BotsAccess } from "./bots";
-import { usesDesktop } from "../contract/tools";
 import type { Workspaces } from "../workspaces/workspace";
 
 type AgentRoutesOptions = {
@@ -113,10 +112,6 @@ const registerAgentDefinitionRoutes = (options: AgentRoutesOptions) => {
 
     if (!input.enabled && old.enabled) {
       yield* Effect.promise(() => service.stopAgent(old.id));
-    }
-
-    if (options.workspaces && usesDesktop(old) !== usesDesktop(input)) {
-      yield* options.workspaces.restart(old.id);
     }
 
     return c.json(updated, 200);

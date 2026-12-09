@@ -18,8 +18,7 @@ The server has to support workspaces before bots can use them. See
 
 ## Working in the Workspace
 
-A bot with **Coding** works in its workspace itself, the way a coding agent
-does: it reads and edits files and runs shell commands right in the bot chat. You see each step as tool activity in the transcript.
+When workspaces are configured, a bot can read and edit files and run shell commands directly in its chat. You see each step as tool activity in the transcript.
 Chatting alone never starts the machine; the first command does.
 
 ## Jobs
@@ -30,10 +29,10 @@ The job runs in the background, and its answer comes back to the chat.
 
 There are two kinds of job:
 
-| Job             | What it does                                                     | Needs           |
-| --------------- | ---------------------------------------------------------------- | --------------- |
-| **Coding job**  | Edits files and runs shell commands in the background.           | **Coding**      |
-| **Desktop job** | Uses a graphical desktop with Chromium, a mouse, and a keyboard. | **Bot desktop** |
+| Job             | What it does                                                     | Needs                   |
+| --------------- | ---------------------------------------------------------------- | ----------------------- |
+| **Coding job**  | Edits files and runs shell commands in the background.           | Coding workspace image  |
+| **Desktop job** | Uses a graphical desktop with Chromium, a mouse, and a keyboard. | Desktop workspace image |
 
 You don't pick the kind. Ask in plain language, such as "Clone my site's
 repository and fix the broken link on the about page," and the bot decides.

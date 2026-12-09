@@ -75,11 +75,10 @@ export const healthResponse = z
 export const capabilitiesResponse = z
   .object({
     coding: z.boolean().openapi({
-      description: "Whether bots can be given the coding tool on this server.",
+      description: "Whether this server supports coding workspaces.",
     }),
     desktop: z.boolean().openapi({
-      description:
-        "Whether bots can be given the desktop tool, and with it a bot desktop, on this server.",
+      description: "Whether this server supports bot desktops.",
     }),
     jobKinds: z.array(z.string()).openapi({
       description:
@@ -105,13 +104,12 @@ export const agentResponse = z
     webSearchProvider: z.enum(WEB_SEARCH_PROVIDER_IDS).nullable().optional(),
     enabled: z.boolean(),
     tools: strings.openapi({
-      description:
-        "The bot's tools; always includes `schedule` and `codemode`.",
+      description: "Legacy field; does not control tool availability.",
     }),
     mcpServers: strings,
     delegates: strings.openapi({
       description:
-        "Every other bot; with `delegate` in `tools` this bot may message any of them. The server ignores it in input.",
+        "Other bots in this account. The server ignores this field in input.",
     }),
     inference: inference.optional(),
     desktopModel: z

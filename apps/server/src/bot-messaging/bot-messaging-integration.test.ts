@@ -520,13 +520,13 @@ test("a job's question goes to the bot that delegated its task, whose answer res
   }
 }, 20_000);
 
-test("a job's question stays with the owner once the delegating bot may no longer message other bots", async () => {
+test("a job's question stays with the owner when the delegating bot is disabled", async () => {
   let ask!: () => void;
   const world = await delegatedBuild(new Promise((resolve) => (ask = resolve)));
 
   try {
     const { store, service } = world;
-    store.updateAgent(MAGNUM, { tools: [] });
+    store.updateAgent(MAGNUM, { enabled: false });
     ask();
 
     const card = async () =>

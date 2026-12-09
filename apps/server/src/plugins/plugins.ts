@@ -24,7 +24,6 @@ export type ProviderContribution = {
 
 export type JobKindContribution = {
   kind: string;
-  enabled: (agent: Agent) => boolean;
   extensions: (agent: Agent) => JobExtensions;
   env: (
     agentId: string,
@@ -127,9 +126,7 @@ export const jobExtensions = (
   kinds: ReadonlyArray<JobKindContribution>,
   agent: Agent,
 ): JobExtensions => {
-  const enabled = kinds.flatMap((kind) =>
-    kind.enabled(agent) ? [kind.extensions(agent)] : [],
-  );
+  const enabled = kinds.map((kind) => kind.extensions(agent));
 
   return {
     chat: enabled.flatMap((extensions) => extensions.chat),
@@ -151,9 +148,7 @@ export async function conversationEnv(
     }
   }
 
-  return kinds
-    .find((kind) => kind.botEnv && kind.enabled(agent))
-    ?.botEnv?.(agent.id);
+  return kinds.find((kind) => kind.botEnv)?.botEnv?.(agent.id);
 }
 
 export class Plugins extends Context.Service<

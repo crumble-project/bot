@@ -11,8 +11,7 @@ you use the bot, and you can see and undo every change to either.
 ## Memory
 
 Each bot has a markdown memory note that holds facts that matter across
-conversations, like your preferences or a project's details. A bot needs the
-**Memory** capability to update its note itself.
+conversations, like your preferences or a project's details. Every bot can update its own note.
 
 View and edit a bot's memory note on the bot's profile page. If you self-host,
 `MEMORY.md` contains that same note in the bot’s [profile folder](/contributing/architecture#on-disk).
@@ -30,7 +29,10 @@ description: A garden journal assistant
 Keep planting dates and observations separate from recommendations.
 ```
 
-You can edit these files with a text editor. Keep the bot ID as the folder
+In chat, you can ask the bot to read or edit its own `SOUL.md`, `MEMORY.md`, or `avatar.json`.
+For example, ask it to add a standing instruction to `SOUL.md` or remember a preference in `MEMORY.md`.
+
+You can also edit these files with a text editor. Keep the bot ID as the folder
 name. Avoid simultaneous edits with a text editor: external editors don’t check
 for conflicts before writing.
 

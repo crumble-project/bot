@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { inertCredentials } from "../../test/support/job-wiring";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Effect } from "effect";
@@ -234,7 +234,7 @@ function open(
   steps: FauxResponseFactory,
   agent: Agent,
   callbacks: Partial<
-    Pick<RuntimeCallbacks, "readMemory" | "skillLibrary" | "library">
+    Pick<RuntimeCallbacks, "readProfileFile" | "skillLibrary" | "library">
   > = {},
   plugin = codingPlugin(workspaces, () => 900_000, inertCredentials),
 ) {
@@ -249,6 +249,7 @@ function open(
     dir,
     runtimeCallbacks({
       ...callbacks,
+      workspaceAvailable: true,
       models,
       extensions: (current) => jobExtensions(kinds, current).chat,
       jobExtensions: (current) => jobExtensions(kinds, current).job,
@@ -316,7 +317,9 @@ test("a coding job works in the workspace and reports to the bot's chat once", a
   });
 
   expect(offered.get("bot")).toEqual([
-    "avatar",
+    "read_file",
+    "write_file",
+    "edit_file",
     "skill_manage",
     "library",
     "read",
@@ -550,7 +553,7 @@ test("only starting a job shows its card in the chat", async () => {
   ]);
 });
 
-test("a bot without the coding tool is offered none", async () => {
+test("a legacy bot with an empty tools list can use the configured workspace", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bot-coding-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const { agent } = setup(dir, []);
@@ -578,9 +581,7 @@ test("a bot without the coding tool is offered none", async () => {
     ),
   );
 
-  expect(offered.get("bot")).toEqual(["avatar", "skill_manage", "library"]);
-  expect(workspaces.envs).toBe(0);
-  expect(existsSync(join(dir, "workspace"))).toBe(false);
+  expect(offered.get("bot")).toContain("coding");
 });
 
 function directScript(
@@ -655,7 +656,9 @@ test("the bot works in its workspace itself, in its chat", async () => {
   expect(readFileSync(join(workspace, "direct.txt"), "utf8")).toBe("direct");
   expect(workspaces.synced).toEqual([agent.id]);
   expect(offered.at(-1)).toEqual([
-    "avatar",
+    "read_file",
+    "write_file",
+    "edit_file",
     "skill_manage",
     "library",
     "read",

@@ -940,7 +940,7 @@ export const routes = {
     path: "/v1/agents/import",
     operationId: "importAgentFolder",
     description:
-      "Imports a portable folder as a disabled bot without user-granted tools. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
+      "Imports a portable folder as a disabled bot. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
     request: { body: body(agentFolderInput) },
     responses: { 201: json(agentResponse) },
   }),

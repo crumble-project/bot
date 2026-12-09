@@ -29,7 +29,7 @@ const input = (name: string, delegates: string[] = [], enabled = true) => ({
   provider: "openai" as const,
   model: "gpt-4.1",
   enabled,
-  tools: ["delegate"],
+  tools: [],
   skills: [],
   mcpServers: [],
   delegates,
@@ -255,7 +255,7 @@ test("result waits for completion and rejects revoked or foreign receipts", asyn
     error: null,
     response: [`answer:submission:delegate:${ids.source}:ask-2`],
   });
-  store.updateAgent(ids.source, { tools: [] });
+  store.updateAgent(ids.source, { enabled: false });
   await expect(messaging.result(ids.source, sent.executionId)).rejects.toThrow(
     /receipt|permission|revoked|turned off/i,
   );

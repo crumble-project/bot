@@ -88,7 +88,7 @@ describe("AgentRuntime", () => {
       dir.trim(),
       runtimeCallbacks({
         models,
-        readMemory: async () => "unrelated store revision",
+        readProfileFile: () => "unrelated store revision",
       }),
     );
 

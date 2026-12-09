@@ -2,6 +2,10 @@
 
 `bot` generates the HTTP and server-sent event (SSE) specifications from its Zod route and response schemas. A running server serves the same document at `GET /openapi.json` without authentication; client integrations should read it there or from `openapi/`. The OpenAPI `info.version` is a required document field, not a release identifier. Nothing enforces compatibility: coordinate breaking changes with the client repositories by hand.
 
+## Bot tool availability
+
+The bot `tools` array is accepted for compatibility with older clients. An empty array no longer disables memory, web search, messaging, or jobs. Availability depends on the installation, provider configuration, and conversation context. Creating another bot still requires approval; credential and integration assignments remain separate.
+
 ## Exported artifacts
 
 ```bash

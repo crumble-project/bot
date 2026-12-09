@@ -16,7 +16,7 @@ import type { Schedule } from "@/features/automations/api";
 import { LiveBotAvatar } from "./avatar";
 import { DesktopPreview } from "@/features/bot-desktop/desktop";
 import { finished } from "@/features/automations/timing";
-import { BOT_TOOL } from "@crumble/server/contract/tools";
+import { capabilitiesQuery } from "@/features/bots/api";
 import { RecentFiles } from "@/features/library/recent";
 
 function Automation({ schedule }: { schedule: Schedule }) {
@@ -86,6 +86,7 @@ function AutomationList({
 
 function DetailsBody({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const schedules = useQuery(schedulesQuery);
+  const capabilities = useQuery(capabilitiesQuery);
 
   const automations =
     schedules.data?.filter(
@@ -95,7 +96,7 @@ function DetailsBody({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   return (
     <div className="flex flex-col gap-4 p-4">
       <ProfileSummary bot={bot} onClose={onClose} />
-      {bot.tools.includes(BOT_TOOL.desktop) && (
+      {capabilities.data?.desktop && (
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-medium text-muted-foreground">Desktop</h2>
           <DesktopPreview key={bot.id} botId={bot.id} />

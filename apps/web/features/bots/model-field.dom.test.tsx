@@ -116,7 +116,12 @@ test("model dropdown preserves a saved model until a catalogue option is chosen"
       container.querySelector<HTMLFormElement>("form")?.requestSubmit(),
     );
     return z
-      .object({ provider: z.string(), model: z.string(), name: z.string() })
+      .object({
+        provider: z.string(),
+        model: z.string(),
+        name: z.string(),
+        tools: z.never().optional(),
+      })
       .parse(
         JSON.parse(container.querySelector("output")?.textContent ?? "null"),
       );
