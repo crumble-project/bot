@@ -41,7 +41,7 @@ import {
   registerBotSkillRoutes,
   registerSkillRoutes,
 } from "../skills/skills-api";
-import { pluginJobKinds, pluginProviders, Plugins } from "../plugins/plugins";
+import { pluginProviders, Plugins } from "../plugins/plugins";
 import { BotWorkspaces } from "../workspaces/workspace";
 import { registerWebSearchRoutes } from "../web-search/web-search-api";
 import { registerGatewayRoutes } from "../message-gateway/gateway-api";
@@ -104,7 +104,7 @@ function apiContext(
     run: core,
     workspaces: Context.get(services, BotWorkspaces),
     plugins,
-    jobKinds: pluginJobKinds(plugins).map((kind) => kind.kind),
+    jobKinds: [],
     requiresBaseUrl: new Set(
       pluginProviders(plugins).flatMap(({ provider, requiresBaseUrl }) =>
         requiresBaseUrl ? [provider.id] : [],

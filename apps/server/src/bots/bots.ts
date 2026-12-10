@@ -112,13 +112,21 @@ export class Bots extends Context.Service<
     readonly jobs: (
       agentId: string,
       kind: JobKindName,
-    ) => Effect.Effect<Page<"jobs">, AppError>;
+    ) => Effect.Effect<Array<never>, AppError>;
     readonly jobHistory: (
       agentId: string,
       kind: JobKindName,
       name: string,
       options: PageOptions,
-    ) => Effect.Effect<Page<"jobHistory">, AppError>;
+    ) => Effect.Effect<
+      {
+        messages: Array<ReferencedMessage>;
+        items: Array<never>;
+        hasMore: boolean;
+        oldestEntryId: string | null;
+      },
+      AppError
+    >;
     readonly answerJob: (
       agentId: string,
       kind: string,

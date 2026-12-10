@@ -1,3 +1,4 @@
+import { describe } from "bun:test";
 import { expect, test as bunTest } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -9,11 +10,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import { Store } from "../../test/support/store";
 import { standaloneBots } from "./bots-test-support";
-import {
-  axonRuntime,
-  contentText,
-  describeAxon as describe,
-} from "../../test/support/axon-runtime";
+import { agentRuntime, contentText } from "../../test/support/runtime";
 import { until } from "../../test/support/until";
 
 const agentId = "00000000-0000-4000-8000-000000000301";
@@ -73,7 +70,7 @@ describe("crash recovery", () => {
         const models = createModels();
         models.setProvider(faux.provider);
         const store = new Store(dir);
-        const runtime = axonRuntime({ models }, { dataDir: dir });
+        const runtime = agentRuntime({ models }, { dataDir: dir });
         const service = standaloneBots(store, runtime);
         await service.recover();
 

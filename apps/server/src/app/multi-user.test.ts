@@ -5,10 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { error } from "../contract/route";
 import { openWebSocket } from "../shared/web-socket";
-import {
-  canRunAxon,
-  scriptedSomaServer,
-} from "../../test/support/axon-runtime";
+import { scriptedSomaServer } from "../../test/support/runtime";
 import { startServer as startIdentityServer } from "./server";
 
 const startServer = (options: Parameters<typeof startIdentityServer>[0]) =>
@@ -66,7 +63,7 @@ function json(headers: Record<string, string>) {
   return { ...headers, "content-type": "application/json" };
 }
 
-test.serial.skipIf(!canRunAxon)(
+test.serial(
   "users have isolated bots, memories, provider credentials, and SSE streams",
   async () => {
     using soma = scriptedSomaServer({ env: false });

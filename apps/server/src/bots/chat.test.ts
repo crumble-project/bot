@@ -1,3 +1,4 @@
+import { test, describe } from "bun:test";
 import { afterEach, expect, test as bunTest } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -29,12 +30,7 @@ import { ScriptRunRepository } from "../automations/script-run-repository";
 import { SCRIPT_RUN_STATUSES } from "../shared/domain";
 import { ScheduleRepository } from "../automations/schedule-repository";
 import { scheduleInput } from "../contract/schedules";
-import {
-  axonRuntime,
-  contentText,
-  axonTest as test,
-  describeAxon as describe,
-} from "../../test/support/axon-runtime";
+import { agentRuntime, contentText } from "../../test/support/runtime";
 import { until } from "../../test/support/until";
 import { ProductDatabase } from "../shared/product-database";
 import { executions } from "../bot-store/schema.executions";
@@ -79,7 +75,7 @@ function open(
 
   const service = standaloneBots(
     store,
-    axonRuntime(
+    agentRuntime(
       {
         models,
         library,
@@ -241,15 +237,12 @@ describe("continuous bot chat", () => {
     expect(transcript.at(-1)?.role).toBe("event");
   });
 
-  bunTest.todo(
-    "shows the compaction summary in the compaction entry",
-    async () => {
-      const { transcript } = await compactedChat();
-      expect(transcript.at(-1)?.content).toBe(
-        "The conversation history before this point was compacted into the following summary:\n\n<summary>\nSummary of earlier work\n</summary>",
-      );
-    },
-  );
+  bunTest("shows the compaction summary in the compaction entry", async () => {
+    const { transcript } = await compactedChat();
+    expect(transcript.at(-1)?.content).toBe(
+      "The conversation history before this point was compacted into the following summary:\n\n<summary>\nSummary of earlier work\n</summary>",
+    );
+  });
 
   test("pages older history without splitting or repeating entries", async () => {
     const { service, agent } = setup(
@@ -342,7 +335,7 @@ describe("continuous bot chat", () => {
     expect(shown.replyPreview).toBe("x".repeat(240));
     await expect(
       service.sendChat(agent.id, "bad", uuid(4), "other-agent:1"),
-    ).rejects.toThrow("Reply target not found");
+    ).rejects.toThrow("different agent");
     await service.close();
   });
 
@@ -981,15 +974,16 @@ describe("library files", () => {
 
       await settle(service, execution.id);
       expect(seen[0]).toEqual([
+        { type: "text", text: `[message ${uuid(1)}]\nwhat is this?` },
         {
           type: "text",
-          text: [
-            `[message ${uuid(1)}]\nwhat is this?`,
-            `File "dot.png" (id: ${image.file.id}). ${DESCRIPTION_HINT}`,
-            `File "notes.txt" (id: ${text.file.id}). ${DESCRIPTION_HINT}\n<attachment name="notes.txt">\nBuy oat milk\n</attachment>`,
-          ].join("\n\n"),
+          text: `File "dot.png" (id: ${image.file.id}). ${DESCRIPTION_HINT}`,
         },
         { type: "image", data: png, mimeType: "image/png" },
+        {
+          type: "text",
+          text: `File "notes.txt" (id: ${text.file.id}). ${DESCRIPTION_HINT}\n<attachment name="notes.txt">\nBuy oat milk\n</attachment>`,
+        },
       ]);
       expect(store.executionAttachments(execution.id)).toEqual([]);
 

@@ -106,9 +106,10 @@ export function CredentialsSettings({
         searchLabel: "Search credentials",
         newLabel: "New credential",
         pillsLabel: "Whose credentials",
-        empty: "None yet. The bot asks for one when a coding job needs it.",
+        empty:
+          "None yet. The bot asks for one when a workspace command needs it.",
         noMatch: "No credentials match your search.",
-        note: `Coding jobs get a placeholder for each credential; the value only goes to its hosts. Uses are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
+        note: `Workspace commands get a placeholder for each credential; the value only goes to its hosts. Uses are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
         deleteDescription:
           "Requests with its placeholder stop working at once, and its uses are deleted. This cannot be undone.",
       }}

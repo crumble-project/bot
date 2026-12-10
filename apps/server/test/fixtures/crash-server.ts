@@ -2,8 +2,7 @@ import { createModels } from "@earendil-works/pi-ai";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { Store } from "../support/store";
-import { AxonAgentRuntime } from "../../src/axon/axon-agent-runtime";
-import { resolveRealAxonBin } from "../support/axon-bin";
+import { AgentRuntime } from "../../src/bots/runtime";
 import { standaloneBots } from "../../src/bots/bots-test-support";
 import { runtimeCallbacks } from "../support/runtime-callbacks";
 
@@ -41,10 +40,7 @@ const agent = store.createAgent(
   "00000000-0000-4000-8000-000000000301",
 );
 
-const runtime = new AxonAgentRuntime(dir, runtimeCallbacks({ models }), {
-  axonBin: resolveRealAxonBin().axonBin,
-  cwd: dir,
-});
+const runtime = new AgentRuntime(dir, runtimeCallbacks({ models }));
 const service = standaloneBots(store, runtime);
 const conversation = await service.chat(agent.id);
 

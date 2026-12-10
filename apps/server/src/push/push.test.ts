@@ -39,7 +39,7 @@ import {
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { AgentRuntimeService } from "../bots/runtime";
-import { axonRuntime, axonTest } from "../../test/support/axon-runtime";
+import { agentRuntime } from "../../test/support/runtime";
 import {
   credentialExtension,
   credentialsAccess,
@@ -1027,210 +1027,205 @@ test("keeps chat attention ownership atomic and account-scoped", async () => {
   await b.runtime.dispose();
 });
 
-axonTest(
-  "acknowledges exact reply surfaces before enqueue and after restart",
-  async () => {
-    const dir = tempDir("crumble-push-surfaces-");
-    const sent: string[] = [];
-    const openPush = () =>
-      ManagedRuntime.make(
-        Push.layerNoDeps.pipe(
-          Layer.provide(
-            fcmOnly({
-              send: (_device, event) =>
-                Effect.sync(() => {
-                  sent.push(event.eventId);
-                  return "delivered" as const;
-                }),
-            }),
-          ),
-          Layer.provideMerge(PushRepository.layerNoDeps),
-          Layer.provideMerge(coreLayer(dir)),
-          Layer.provideMerge(TestClock.layer()),
+test("acknowledges exact reply surfaces before enqueue and after restart", async () => {
+  const dir = tempDir("crumble-push-surfaces-");
+  const sent: string[] = [];
+  const openPush = () =>
+    ManagedRuntime.make(
+      Push.layerNoDeps.pipe(
+        Layer.provide(
+          fcmOnly({
+            send: (_device, event) =>
+              Effect.sync(() => {
+                sent.push(event.eventId);
+                return "delivered" as const;
+              }),
+          }),
         ),
-      );
-    const push = openPush();
-    await push.runPromise(Effect.void);
-    const store = new Store(push);
-    const faux = fauxProvider({
-      provider: "faux",
-      models: [{ id: "chat", input: ["text"] }],
-    });
-    const answer = "bounded answer ".repeat(100);
-    const requests = [
-      { tool: "request_credential", name: "ACME_TOKEN", waiting: "credential" },
-      { tool: "request_login", name: "acme-login", waiting: "login" },
-    ] as const;
-    faux.setResponses([
-      fauxAssistantMessage(answer),
-      ...requests.flatMap(({ tool, name }) => [
-        fauxAssistantMessage(
-          fauxToolCall(tool, { name, hosts: ["acme.com"], reason: "Needed" }),
-          { stopReason: "toolUse" },
-        ),
-        fauxAssistantMessage(`Please provide ${name}.`),
-      ]),
-      fauxAssistantMessage("another answer"),
-    ]);
-    const models = createModels();
-    models.setProvider(faux.provider);
-    const service = standaloneBots(
-      store,
-      axonRuntime({
-        models,
-        extensions: (owner) => [
-          credentialExtension(owner.id, credentialsAccess(store.runtime)),
-          loginExtension(owner.id, loginsAccess(store.runtime)),
-        ],
-      }),
-    );
-    const agent = store.createAgent({
-      name: "Bot",
-      description: "",
-      instructions: "Answer",
-      provider: "faux",
-      model: "chat",
-      enabled: true,
-      tools: [],
-      mcpServers: [],
-      delegates: [],
-    });
-    const chat = { kind: "bot" as const, id: agent.id };
-    const activities: ReplyActivity[] = [];
-    service.onActivity((activity) => {
-      if (activity.type === "reply") activities.push(activity);
-    });
-    await push.runPromise(
-      PushRepository.use((repo) => repo.upsertDevice(id(), android("token"))),
-    );
-    const first = await service.sendChat(agent.id, "question", id());
-    await until(() =>
-      activities.some((activity) => activity.executionId === first.id),
-    );
-    const firstActivity = activities.find(
-      (activity) => activity.executionId === first.id,
-    )!;
-    const history = await service.history(agent.id, { limit: 200 });
-    const answerMessage = history.messages.find(
-      (message) => message.content === answer,
-    )!;
-    expect(answerMessage.replyReferences).toEqual([
-      { eventId: first.id, surface: { kind: "text" } },
-    ]);
-    expect(firstActivity.entryId).toBe(answerMessage.entryId);
-    expect(firstActivity.preview.length).toBeLessThan(answer.length);
-    expect(answer.startsWith(firstActivity.preview)).toBe(true);
-    expect(
-      (await service.chatSnapshot(agent.id)).messages.find(
-        (message) => message.id === answerMessage.id,
-      )?.replyReferences,
-    ).toEqual(answerMessage.replyReferences);
-    await push.runPromise(
-      ChatAttention.use((attention) => attention.seen(chat, [first.id])),
-    );
-    await push.runPromise(Push.use((p) => p.enqueue(firstActivity)));
-    const suppressed: ReplyActivity[] = [firstActivity];
-    for (const request of requests) {
-      const execution = await service.sendChat(
-        agent.id,
-        `Request ${request.name}`,
-        id(),
-      );
-      await until(() =>
-        activities.some((activity) => activity.executionId === execution.id),
-      );
-      const activity = activities.find(
-        (item) => item.executionId === execution.id,
-      )!;
-      expect(activity.waitingFor).toBe(request.waiting);
-      const messages = (await service.history(agent.id, { limit: 200 }))
-        .messages;
-      const card = messages.findLast(
-        (message) => message.toolName === request.tool,
-      )!;
-      const text = messages.findLast(
-        (message) => message.content === `Please provide ${request.name}.`,
-      )!;
-      expect(card.toolCallId).toBeTruthy();
-      if (!card.toolCallId) throw new Error("Request card has no tool call ID");
-      expect(card.replyReferences).toEqual([
-        {
-          eventId: execution.id,
-          surface: { kind: "tool-card", toolCallId: card.toolCallId },
-        },
-      ]);
-      expect(text.replyReferences).toEqual([]);
-      await push.runPromise(
-        ChatAttention.use((attention) => attention.seen(chat, [execution.id])),
-      );
-      await push.runPromise(Push.use((p) => p.enqueue(activity)));
-      suppressed.push(activity);
-    }
-    const jobId = `desktop-report:${id()}`;
-    await service.announceJobAnswer({
-      agentId: agent.id,
-      kind: "desktop",
-      name: "report",
-      entryId: answerMessage.entryId,
-      preview: "bounded answer",
-      eventId: jobId,
-    });
-    const jobActivity = activities.find((item) => item.executionId === jobId)!;
-    expect(jobActivity).toBeDefined();
-    const jobHistory = (await service.history(agent.id, { limit: 200 }))
-      .messages;
-    expect(
-      jobHistory.find((message) => message.id === `${answerMessage.entryId}:0`)
-        ?.replyReferences,
-    ).toContainEqual({ eventId: jobId, surface: { kind: "text" } });
-    expect(
-      jobHistory
-        .filter((message) => message.id !== `${answerMessage.entryId}:0`)
-        .flatMap((message) => message.replyReferences)
-        .some((reference) => reference.eventId === jobId),
-    ).toBe(false);
-    await push.runPromise(
-      ChatAttention.use((attention) => attention.seen(chat, [jobId])),
-    );
-    await push.runPromise(Push.use((p) => p.enqueue(jobActivity)));
-    suppressed.push(jobActivity);
-    const second = await service.sendChat(agent.id, "another question", id());
-    await until(() =>
-      activities.some((activity) => activity.executionId === second.id),
-    );
-    const secondActivity = activities.find(
-      (activity) => activity.executionId === second.id,
-    )!;
-    const secondMessage = (
-      await service.history(agent.id, { limit: 200 })
-    ).messages.find((message) => message.content === "another answer")!;
-    expect(secondMessage.replyReferences).toEqual([
-      { eventId: second.id, surface: { kind: "text" } },
-    ]);
-    await push.runPromise(
-      ChatAttention.use((attention) =>
-        attention.seen(
-          chat,
-          suppressed.map((activity) => activity.executionId),
-        ),
+        Layer.provideMerge(PushRepository.layerNoDeps),
+        Layer.provideMerge(coreLayer(dir)),
+        Layer.provideMerge(TestClock.layer()),
       ),
     );
-    await service.close();
-    await push.dispose();
-    const reopened = openPush();
-    await reopened.runPromise(
-      Effect.gen(function* () {
-        const p = yield* Push;
-        for (const activity of suppressed) yield* p.enqueue(activity);
-        yield* p.enqueue(secondActivity);
-        yield* TestClock.adjust(3000);
-        yield* p.drain;
-      }),
+  const push = openPush();
+  await push.runPromise(Effect.void);
+  const store = new Store(push);
+  const faux = fauxProvider({
+    provider: "faux",
+    models: [{ id: "chat", input: ["text"] }],
+  });
+  const answer = "bounded answer ".repeat(100);
+  const requests = [
+    { tool: "request_credential", name: "ACME_TOKEN", waiting: "credential" },
+    { tool: "request_login", name: "acme-login", waiting: "login" },
+  ] as const;
+  faux.setResponses([
+    fauxAssistantMessage(answer),
+    ...requests.flatMap(({ tool, name }) => [
+      fauxAssistantMessage(
+        fauxToolCall(tool, { name, hosts: ["acme.com"], reason: "Needed" }),
+        { stopReason: "toolUse" },
+      ),
+      fauxAssistantMessage(`Please provide ${name}.`),
+    ]),
+    fauxAssistantMessage("another answer"),
+  ]);
+  const models = createModels();
+  models.setProvider(faux.provider);
+  const service = standaloneBots(
+    store,
+    agentRuntime({
+      models,
+      extensions: (owner) => [
+        credentialExtension(owner.id, credentialsAccess(store.runtime)),
+        loginExtension(owner.id, loginsAccess(store.runtime)),
+      ],
+    }),
+  );
+  const agent = store.createAgent({
+    name: "Bot",
+    description: "",
+    instructions: "Answer",
+    provider: "faux",
+    model: "chat",
+    enabled: true,
+    tools: [],
+    mcpServers: [],
+    delegates: [],
+  });
+  const chat = { kind: "bot" as const, id: agent.id };
+  const activities: ReplyActivity[] = [];
+  service.onActivity((activity) => {
+    if (activity.type === "reply") activities.push(activity);
+  });
+  await push.runPromise(
+    PushRepository.use((repo) => repo.upsertDevice(id(), android("token"))),
+  );
+  const first = await service.sendChat(agent.id, "question", id());
+  await until(() =>
+    activities.some((activity) => activity.executionId === first.id),
+  );
+  const firstActivity = activities.find(
+    (activity) => activity.executionId === first.id,
+  )!;
+  const history = await service.history(agent.id, { limit: 200 });
+  const answerMessage = history.messages.find(
+    (message) => message.content === answer,
+  )!;
+  expect(answerMessage.replyReferences).toEqual([
+    { eventId: first.id, surface: { kind: "text" } },
+  ]);
+  expect(firstActivity.entryId).toBe(answerMessage.entryId);
+  expect(firstActivity.preview.length).toBeLessThan(answer.length);
+  expect(answer.startsWith(firstActivity.preview)).toBe(true);
+  expect(
+    (await service.chatSnapshot(agent.id)).messages.find(
+      (message) => message.id === answerMessage.id,
+    )?.replyReferences,
+  ).toEqual(answerMessage.replyReferences);
+  await push.runPromise(
+    ChatAttention.use((attention) => attention.seen(chat, [first.id])),
+  );
+  await push.runPromise(Push.use((p) => p.enqueue(firstActivity)));
+  const suppressed: ReplyActivity[] = [firstActivity];
+  for (const request of requests) {
+    const execution = await service.sendChat(
+      agent.id,
+      `Request ${request.name}`,
+      id(),
     );
-    expect(sent).toEqual([second.id]);
-    await reopened.dispose();
-  },
-);
+    await until(() =>
+      activities.some((activity) => activity.executionId === execution.id),
+    );
+    const activity = activities.find(
+      (item) => item.executionId === execution.id,
+    )!;
+    expect(activity.waitingFor).toBe(request.waiting);
+    const messages = (await service.history(agent.id, { limit: 200 })).messages;
+    const card = messages.findLast(
+      (message) => message.toolName === request.tool,
+    )!;
+    const text = messages.findLast(
+      (message) => message.content === `Please provide ${request.name}.`,
+    )!;
+    expect(card.toolCallId).toBeTruthy();
+    if (!card.toolCallId) throw new Error("Request card has no tool call ID");
+    expect(card.replyReferences).toEqual([
+      {
+        eventId: execution.id,
+        surface: { kind: "tool-card", toolCallId: card.toolCallId },
+      },
+    ]);
+    expect(text.replyReferences).toEqual([]);
+    await push.runPromise(
+      ChatAttention.use((attention) => attention.seen(chat, [execution.id])),
+    );
+    await push.runPromise(Push.use((p) => p.enqueue(activity)));
+    suppressed.push(activity);
+  }
+  const jobId = `desktop-report:${id()}`;
+  await service.announceJobAnswer({
+    agentId: agent.id,
+    kind: "desktop",
+    name: "report",
+    entryId: answerMessage.entryId,
+    preview: "bounded answer",
+    eventId: jobId,
+  });
+  const jobActivity = activities.find((item) => item.executionId === jobId)!;
+  expect(jobActivity).toBeDefined();
+  const jobHistory = (await service.history(agent.id, { limit: 200 })).messages;
+  expect(
+    jobHistory.find((message) => message.id === `${answerMessage.entryId}:0`)
+      ?.replyReferences,
+  ).toContainEqual({ eventId: jobId, surface: { kind: "text" } });
+  expect(
+    jobHistory
+      .filter((message) => message.id !== `${answerMessage.entryId}:0`)
+      .flatMap((message) => message.replyReferences)
+      .some((reference) => reference.eventId === jobId),
+  ).toBe(false);
+  await push.runPromise(
+    ChatAttention.use((attention) => attention.seen(chat, [jobId])),
+  );
+  await push.runPromise(Push.use((p) => p.enqueue(jobActivity)));
+  suppressed.push(jobActivity);
+  const second = await service.sendChat(agent.id, "another question", id());
+  await until(() =>
+    activities.some((activity) => activity.executionId === second.id),
+  );
+  const secondActivity = activities.find(
+    (activity) => activity.executionId === second.id,
+  )!;
+  const secondMessage = (
+    await service.history(agent.id, { limit: 200 })
+  ).messages.find((message) => message.content === "another answer")!;
+  expect(secondMessage.replyReferences).toEqual([
+    { eventId: second.id, surface: { kind: "text" } },
+  ]);
+  await push.runPromise(
+    ChatAttention.use((attention) =>
+      attention.seen(
+        chat,
+        suppressed.map((activity) => activity.executionId),
+      ),
+    ),
+  );
+  await service.close();
+  await push.dispose();
+  const reopened = openPush();
+  await reopened.runPromise(
+    Effect.gen(function* () {
+      const p = yield* Push;
+      for (const activity of suppressed) yield* p.enqueue(activity);
+      yield* p.enqueue(secondActivity);
+      yield* TestClock.adjust(3000);
+      yield* p.drain;
+    }),
+  );
+  expect(sent).toEqual([second.id]);
+  await reopened.dispose();
+});
 
 test("a reply to a job report keeps its job name on the stream and in push payloads", () => {
   const event = canonicalReplyEvent(

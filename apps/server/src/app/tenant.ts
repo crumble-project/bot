@@ -31,7 +31,6 @@ import { McpServers } from "../integrations/mcp-servers";
 import type { ClientDocument } from "../integrations/mcp-oauth";
 import { coordinationTools } from "../bot-messaging/coordination";
 import { displayTools } from "../display/display";
-import { desktopControlAccess } from "../bot-desktop/desktop-control";
 import { ViewerTickets } from "../bot-desktop/desktop-viewer";
 import type { Workspaces } from "../workspaces/workspace";
 import { acquireWorkspaces } from "../workspaces/machine-workspaces";
@@ -41,18 +40,14 @@ import { PushTransports } from "../push/push-transports";
 import { ChatAttention } from "../push/chat-attention";
 import { ProviderModels, accountModels } from "../providers/providers";
 import { ProviderSignIns } from "../providers/provider-auth";
-import { credentialsAccess } from "../credentials/credentials";
-import { loginsAccess } from "../logins/logins";
-import { desktopFillsAccess } from "../bot-desktop/desktop-fill-repository";
 import { credentialInterception } from "../credentials/credential-interception";
+import { credentialsAccess } from "../credentials/credentials";
 import { coreLayer } from "./core-layer";
 import type { CoreServices } from "./core-layer";
 import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
-import { jobAnswers, jobNeeds, jobQuestions, jobTools } from "./job-wiring";
+import { workspaceTools } from "../workspaces/workspace-tools";
 import {
-  jobExtensions,
-  pluginJobKinds,
   pluginProviders,
   Plugins,
   pluginWorkspaces,
@@ -160,19 +155,9 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   const plugins = Layer.effect(
     Plugins,
     Effect.gen(function* () {
-      const run = runnerOf(yield* Effect.context<CoreServices>());
-
       const installed = builtinPlugins({
-        dataDir,
         secret: secretText(yield* Secrets),
         env: options.emulate ? {} : process.env,
-        workspaces: yield* BotWorkspaces,
-        desktopControl: desktopControlAccess(run),
-        credentials: credentialsAccess(run),
-        logins: {
-          access: loginsAccess(run),
-          fills: (agentId) => desktopFillsAccess(run, agentId),
-        },
       });
 
       assertVendorIds(
@@ -205,10 +190,14 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const runtime = Layer.unwrap(
     Effect.gen(function* () {
-      const jobKinds = pluginJobKinds(yield* Plugins);
+      const workspaces = yield* BotWorkspaces;
+      const credentials = credentialsAccess(
+        runnerOf(yield* Effect.context<CoreServices>()),
+      );
 
       return BotRuntime.layer(join(dataDir, "agents"), {
-        jobExtensions: (agent) => jobExtensions(jobKinds, agent).job,
+        workspaceAvailable: workspaces !== undefined,
+        env: (agent) => workspaces?.env(agent.id, credentials.env(agent.id)),
       });
     }),
   );
@@ -259,10 +248,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   );
 
   const leaves = Layer.mergeAll(
-    jobAnswers,
-    jobNeeds,
-    jobQuestions,
-    jobTools,
+    workspaceTools,
     coordinationTools,
     scheduleTools,
     eventPayloadTools,

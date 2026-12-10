@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -8,10 +8,7 @@ import {
   fauxProvider,
 } from "@earendil-works/pi-ai/providers/faux";
 import type { AgentRuntimeService } from "../bots/runtime";
-import {
-  axonRuntime,
-  describeAxon as describe,
-} from "../../test/support/axon-runtime";
+import { agentRuntime } from "../../test/support/runtime";
 import { Store } from "../../test/support/store";
 import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
@@ -60,7 +57,7 @@ describe("HTTP/runtime persistence", () => {
         delegates: [],
       });
 
-      const runtime = axonRuntime({ models }, { dataDir: dir });
+      const runtime = agentRuntime({ models }, { dataDir: dir });
       const app = makeApp(store, runtime);
 
       const headers = {
@@ -93,7 +90,7 @@ describe("HTTP/runtime persistence", () => {
 
       const reopenedStore = new Store(dir);
 
-      const reopenedRuntime = axonRuntime({ models }, { dataDir: dir });
+      const reopenedRuntime = agentRuntime({ models }, { dataDir: dir });
 
       const reopenedApp = makeApp(reopenedStore, reopenedRuntime);
 

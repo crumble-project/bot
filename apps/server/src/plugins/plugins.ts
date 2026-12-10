@@ -1,6 +1,4 @@
 import type { Provider } from "@earendil-works/pi-ai";
-import type { Extension } from "@earendil-works/pi-durable";
-import type { Agent } from "../contract/agents";
 import { Context } from "effect";
 import { PLUGIN_CONTRIBUTIONS } from "../contract/plugins";
 import type { ChatAdapter } from "../message-gateway/adapter";
@@ -12,16 +10,6 @@ import type { ClosableWorkspaces } from "../workspaces/workspace";
 export type ProviderContribution = {
   provider: Provider;
   requiresBaseUrl?: boolean;
-};
-
-export type JobExtensions = {
-  chat: Array<Extension>;
-  job: Array<Extension>;
-};
-
-export type JobKindContribution = {
-  kind: string;
-  extensions: (agent: Agent) => JobExtensions;
 };
 
 export type WorkspaceBackend = (
@@ -87,7 +75,7 @@ export type PluginSetting = {
 export type CrumblePlugin = {
   id: string;
   providers?: Array<ProviderContribution>;
-  jobKinds?: Array<JobKindContribution>;
+  jobKinds?: Array<{ kind: string }>;
   webSearchProviders?: Array<WebSearchProvider>;
   settings?: Array<PluginSetting>;
   chatAdapters?: Array<ChatAdapter>;
@@ -99,27 +87,12 @@ export const pluginContributions = (plugin: CrumblePlugin) =>
 export const pluginProviders = (plugins: ReadonlyArray<CrumblePlugin>) =>
   plugins.flatMap((plugin) => plugin.providers ?? []);
 
-export const pluginJobKinds = (plugins: ReadonlyArray<CrumblePlugin>) =>
-  plugins.flatMap((plugin) => plugin.jobKinds ?? []);
-
 export const pluginWebSearchProviders = (
   plugins: ReadonlyArray<CrumblePlugin>,
 ) => plugins.flatMap((plugin) => plugin.webSearchProviders ?? []);
 
 export const pluginChatAdapters = (plugins: ReadonlyArray<CrumblePlugin>) =>
   plugins.flatMap((plugin) => plugin.chatAdapters ?? []);
-
-export const jobExtensions = (
-  kinds: ReadonlyArray<JobKindContribution>,
-  agent: Agent,
-): JobExtensions => {
-  const enabled = kinds.map((kind) => kind.extensions(agent));
-
-  return {
-    chat: enabled.flatMap((extensions) => extensions.chat),
-    job: enabled.flatMap((extensions) => extensions.job),
-  };
-};
 
 export class Plugins extends Context.Service<
   Plugins,

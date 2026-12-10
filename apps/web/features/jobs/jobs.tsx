@@ -371,7 +371,7 @@ function JobPanelHeader({
   botId: string;
   job: JobRef;
   current: Job | undefined;
-  working: boolean;
+  working: boolean | undefined;
   onClose: () => void;
 }) {
   return (
@@ -412,7 +412,7 @@ export function JobPanel({
 }) {
   const jobs = useJobs(botId, job.kind);
   const current = jobs.data?.find((each) => each.name === job.name);
-  const working = current?.status === "working";
+  const working = current ? current.status === "working" : undefined;
   const { history, items } = useJobHistory(botId, job, current?.status);
 
   return (
@@ -440,7 +440,7 @@ export function JobPanel({
         history={history}
         items={items}
         label={JOB_KINDS[job.kind].label.toLowerCase()}
-        working={working}
+        working={working === true}
       />
     </aside>
   );

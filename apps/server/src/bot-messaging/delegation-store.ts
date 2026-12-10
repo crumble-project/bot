@@ -1,11 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { ProductDatabase } from "../shared/product-database";
-import {
-  botMessageRequests,
-  delegationReceipts,
-  relayedJobQuestions,
-} from "./schema";
+import { botMessageRequests, delegationReceipts } from "./schema";
 
 export const delegationStore = Effect.gen(function* () {
   const db = yield* ProductDatabase;
@@ -34,23 +30,6 @@ export const delegationStore = Effect.gen(function* () {
         .insert(delegationReceipts)
         .values(row)
         .onConflictDoNothing()
-        .pipe(Effect.orDie),
-    question: Effect.fnUntraced(function* (questionId: string) {
-      const [row] = yield* db
-        .select()
-        .from(relayedJobQuestions)
-        .where(eq(relayedJobQuestions.questionId, questionId));
-
-      return row;
-    }, Effect.orDie),
-    saveQuestion: (row: typeof relayedJobQuestions.$inferInsert) =>
-      db
-        .insert(relayedJobQuestions)
-        .values(row)
-        .onConflictDoUpdate({
-          target: relayedJobQuestions.questionId,
-          set: row,
-        })
         .pipe(Effect.orDie),
   };
 });

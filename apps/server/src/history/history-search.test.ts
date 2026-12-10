@@ -405,101 +405,74 @@ test("rejects invalid arguments, missing chats, and malformed source cursors", a
   }
 });
 
-test("search and read support tool activity and job transcript scopes", async () => {
-  const jobMessages = [
-    ownerMessage("bot-a", 1, "Investigate inventory pricing", 1000),
-    message("bot-a", 2, 0, {
-      kind: ASSISTANT_ENTRY,
-      role: "assistant",
-      content: "",
-      blocks: [
-        {
-          type: "toolCall",
-          id: "tc-1",
-          name: "bash",
-          arguments: {
-            command: "sqlite3 store.db 'SELECT prc_v2 FROM items_g2'",
-          },
-        },
+test("search and read include chat tool activity only when requested", async () => {
+  const engine = new HistorySearch(
+    sourceOf({
+      id: "bot-a",
+      name: "Ada",
+      messages: [
+        ownerMessage("bot-a", 1, "Investigate inventory pricing", 1000),
+        message("bot-a", 2, 0, {
+          kind: ASSISTANT_ENTRY,
+          role: "assistant",
+          content: "",
+          blocks: [
+            {
+              type: "toolCall",
+              id: "tc-1",
+              name: "bash",
+              arguments: {
+                command: "sqlite3 store.db 'SELECT prc_v2 FROM items_g2'",
+              },
+            },
+          ],
+          timestamp: 1500,
+        }),
+        message("bot-a", 3, 0, {
+          kind: "pi.message",
+          role: "toolResult",
+          toolName: "bash",
+          content: "items_g2 uses prc_v2 in cents after migration",
+          timestamp: 2000,
+        }),
       ],
-      timestamp: 1500,
     }),
-    message("bot-a", 3, 0, {
-      kind: "pi.message",
-      role: "toolResult",
-      toolName: "bash",
-      content: "items_g2 uses prc_v2 in cents after migration",
-      timestamp: 2000,
-    }),
-  ];
-
-  const engine = new HistorySearch({
-    async chat() {
-      return { id: "bot-a", name: "Ada" };
-    },
-    async page() {
-      return {
-        messages: [
-          ownerMessage("bot-a", 1, "Check the pricing job", 500),
-          message("bot-a", 2, 0, {
-            kind: "pi.message",
-            role: "toolResult",
-            toolName: "bash",
-            content: "chat_tool_sentinel",
-            timestamp: 600,
-          }),
-        ],
-        hasMore: false,
-        oldestEntryId: "bot-a:1",
-      };
-    },
-    async jobs() {
-      return [{ id: "coding:pricing", kind: "coding", name: "pricing" }];
-    },
-    async jobPage() {
-      return {
-        messages: jobMessages,
-        hasMore: false,
-        oldestEntryId: "bot-a:1",
-      };
-    },
-  });
+  );
 
   try {
-    const defaultChat = await engine.search(context, {
-      query: "chat_tool_sentinel",
-    });
-    expect(defaultChat.matches).toHaveLength(0);
+    const hidden = await engine.search(context, { query: "prc_v2 items_g2" });
+    expect(hidden.matches).toEqual([]);
 
-    const chatWithTools = await engine.search(context, {
-      query: "chat_tool_sentinel",
-      includeTools: true,
-    });
-    expect(chatWithTools.matches).toHaveLength(1);
-    expect(chatWithTools.matches[0]).toMatchObject({
-      stream: "chat",
-      entry: 2,
-      isTool: true,
-    });
-
-    const jobMatch = await engine.search(context, {
+    const visible = await engine.search(context, {
       query: "prc_v2 items_g2",
-      scope: "jobs",
-    });
-    expect(jobMatch.matches.length).toBeGreaterThanOrEqual(1);
-    expect(jobMatch.matches[0]!.stream).toBe("coding:pricing");
-    expect(jobMatch.matches[0]!.isTool).toBe(true);
-
-    const jobRead = await engine.read(context, {
-      stream: "coding:pricing",
-      around: 2,
       includeTools: true,
     });
-    expect(jobRead.stream).toBe("coding:pricing");
-    expect(jobRead.omittedToolActivity).toBe(false);
+    expect(visible.matches).toHaveLength(2);
     expect(
-      jobRead.messages.some((m) => m.isTool && m.text.includes("prc_v2")),
+      visible.matches.every((match) => match.stream === "chat" && match.isTool),
     ).toBe(true);
+
+    const read = await engine.read(context, { around: 2, includeTools: true });
+    expect(read.omittedToolActivity).toBe(false);
+    expect(
+      read.messages.filter((item) => item.isTool).map((item) => item.text),
+    ).toEqual([
+      expect.stringContaining("SELECT prc_v2 FROM items_g2"),
+      expect.stringContaining("in cents after migration"),
+    ]);
+  } finally {
+    engine.close();
+  }
+});
+
+test("read refuses streams outside the bot chat", async () => {
+  const engine = new HistorySearch(
+    sourceOf({ id: "bot-a", name: "Ada", messages: [] }),
+  );
+  try {
+    await expect(
+      engine.read(context, { stream: "coding:pricing" }),
+    ).rejects.toThrow("not found");
   } finally {
     engine.close();
   }

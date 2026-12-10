@@ -1,6 +1,7 @@
 import type { EntryRecord } from "@earendil-works/pi-durable";
 import { z } from "zod";
 import { botCommunication } from "../contract/api-responses";
+import { ATTACHMENT_KINDS } from "../shared/attachment-rules";
 import { fallingBackTo } from "../shared/fallback-schema";
 
 export const MESSAGE_ENTRY = "crumble.message";
@@ -52,6 +53,13 @@ export const messageOrigin = z
     return origin;
   });
 
+export const attachmentInfo = z.object({
+  name: z.string(),
+  mimeType: z.string(),
+  size: z.number(),
+  kind: z.enum(ATTACHMENT_KINDS),
+});
+
 export const jobQuestionData = z.object({
   id: z.string(),
   kind: z.string(),
@@ -66,6 +74,23 @@ export const botMessage = z.object({
   content: z.string(),
   timestamp: fallingBackTo(z.number().optional(), undefined),
   communication: botCommunication,
+});
+
+export const messageFile = z.union([
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    mimeType: z.string(),
+    size: z.number(),
+  }),
+  z.object({ id: z.string(), deleted: z.literal(true) }),
+]);
+
+export const inputMetadata = z.object({
+  text: fallingBackTo(z.string().optional(), undefined),
+  replyTo: fallingBackTo(z.string().optional(), undefined),
+  requestId: fallingBackTo(z.string().optional(), undefined),
+  replyPreview: fallingBackTo(z.string().optional(), undefined),
 });
 
 export function contentText(content: ModelContent | undefined): string {

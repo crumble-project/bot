@@ -1,5 +1,7 @@
 import { Type } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
+import { defineTool, LiveDoc } from "@earendil-works/pi-durable";
+import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord/context";
 import { Schema } from "effect";
 import { skillNameKey } from "./skill-repository";
 import type { SkillDocument } from "./skill-repository";
@@ -20,6 +22,20 @@ export type AvailableSkill = {
 };
 
 export type SkillToolContext = ChangeContext & { runKey: string | null };
+
+export async function skillToolContext(
+  api: ToolExecutionApi,
+  callContext: Context,
+): Promise<SkillToolContext> {
+  const live = await api.snapshot(LiveDoc, api.conversationId, callContext);
+
+  return {
+    submissionIds: (live?.run?.inputs ?? []).map(String),
+    runKey: live?.run
+      ? `${String(api.conversationId)}:${live.run.inputs.map(String).join(",")}`
+      : null,
+  };
+}
 
 export class SkillToolError extends Schema.TaggedError<SkillToolError>()(
   "SkillToolError",
@@ -124,7 +140,7 @@ export function skillIndex(skills: Array<AvailableSkill>) {
 export type SkillToolCallbacks = {
   skills: () => Array<AvailableSkill> | Promise<Array<AvailableSkill>>;
   used?: (skill: AvailableSkill, runKey: string | null) => void | Promise<void>;
-  context: () => SkillToolContext | Promise<SkillToolContext>;
+  context?: () => SkillToolContext | Promise<SkillToolContext>;
 };
 
 const skillToolParameters = Type.Object({
@@ -160,9 +176,10 @@ export function skillTool(callbacks: SkillToolCallbacks) {
     parameters: skillToolParameters,
     callers: ["model"],
     replay: "safe",
-    execute: async (args) => {
+    execute: async (args, api, callContext) => {
       const skills = await callbacks.skills();
-      const { runKey } = await callbacks.context();
+      const { runKey } = await (callbacks.context?.() ??
+        skillToolContext(api, callContext));
 
       if (args.action === "list") {
         return text(

@@ -3,7 +3,7 @@ import {
   withAbortSignal,
 } from "@earendil-works/chord/context";
 import type { Context as PiContext } from "@earendil-works/chord/context";
-import { Clock, Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option } from "effect";
 import { activeExecution } from "../shared/domain";
 import { required } from "../shared/required";
 import type { Execution } from "../shared/domain";
@@ -12,12 +12,10 @@ import { appErrors, pi } from "../shared/app-errors";
 import {
   botMessageRequest,
   delegationRequest,
-  jobQuestionRequest,
   parseRequestId,
 } from "../shared/request-ids";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { Bots } from "../bots/bots";
-import type { JobAsked, TurnWork } from "../jobs/job-types";
 import { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "../bots/runtime";
 import { InvalidInput, Forbidden, NotFound, Conflict } from "../shared/errors";
@@ -36,10 +34,6 @@ type DelegationResult = Receipt & {
   error: string | null;
   response: Array<string>;
 };
-
-type JobQuestionAnswered = { agentId: string; agent: string; job: string };
-
-const JOB_POLL_MS = 500;
 
 const normalize = (text: string) => text.normalize("NFKC").toLowerCase();
 
@@ -69,33 +63,6 @@ const sendableText = (input: {
   }
 
   return Effect.succeed(message);
-};
-
-const jobQuestionText = (asked: JobAsked, assignee: string) => {
-  const { question } = asked;
-
-  const options = question.options
-    ? `\nOptions: ${question.options.join("; ")}${question.multiple ? " (several may apply)" : ""}`
-    : "";
-
-  return `The ${asked.label} "${asked.name}", working on the task you delegated to me, asks:\n\n${question.text}${options}\n\nIf your brief or what you know settles it, answer with answer_job_question (questionId "${question.id}"). If only the owner can decide, don't guess: tell the owner, who can answer it in ${assignee}'s chat.`;
-};
-
-type Outcome = Pick<Execution, "status" | "error">;
-
-const outcomeOf = (
-  execution: Execution,
-  work: TurnWork | undefined,
-): Outcome => {
-  if (work?.open) {
-    return { status: "running", error: execution.error };
-  }
-
-  if (work?.error !== undefined) {
-    return { status: "failed", error: work.error };
-  }
-
-  return { status: execution.status, error: execution.error };
 };
 
 const closingText = (
@@ -138,13 +105,6 @@ export class BotMessaging extends Context.Service<
       executionId: string,
       options?: { waitMs?: number; context?: PiContext },
     ) => Effect.Effect<DelegationResult, AppError>;
-    readonly relayQuestion: (
-      asked: JobAsked,
-    ) => Effect.Effect<boolean, AppError>;
-    readonly answerQuestion: (
-      sourceId: string,
-      input: { questionId: string; answer: string },
-    ) => Effect.Effect<JobQuestionAnswered, AppError>;
   }
 >()("crumble/bot-messaging/BotMessaging") {
   static readonly layer = Layer.effect(
@@ -277,16 +237,6 @@ export class BotMessaging extends Context.Service<
         );
       });
 
-      const jobsOf = (answering: Agent, execution: Execution) => {
-        const { submissionId } = execution;
-
-        return execution.status === "done" && submissionId
-          ? pi(() => runtime.turnWork(answering, submissionId)).pipe(
-              Effect.map(Option.some),
-            )
-          : Effect.succeed(Option.none<TurnWork>());
-      };
-
       const awaitTurn = (
         execution: Execution,
         submissionId: string,
@@ -314,43 +264,12 @@ export class BotMessaging extends Context.Service<
           ),
         );
 
-      const awaitJobs = Effect.fnUntraced(function* (
-        answering: Agent,
-        execution: Execution,
-        deadline: number,
-        context: PiContext,
-      ) {
-        let work = Option.getOrUndefined(yield* jobsOf(answering, execution));
-
-        while (work?.open) {
-          const left = deadline - (yield* Clock.currentTimeMillis);
-
-          if (left <= 0) {
-            break;
-          }
-          yield* Effect.sleep(Math.min(JOB_POLL_MS, left));
-          yield* checkAborted(context);
-          work = Option.getOrUndefined(yield* jobsOf(answering, execution));
-        }
-
-        return work;
-      });
-
       const turnResponse = (
         answering: Agent,
         { status, submissionId, conversationId }: Execution,
-        reports: Array<string>,
       ): Effect.Effect<Array<string>, AppError> =>
         status === "done" && submissionId
-          ? pi(async () =>
-              (
-                await Promise.all(
-                  [submissionId, ...reports].map((id) =>
-                    runtime.response(answering, conversationId, id),
-                  ),
-                )
-              ).flat(),
-            )
+          ? pi(() => runtime.response(answering, conversationId, submissionId))
           : Effect.succeed([]);
 
       const reserveTarget = Effect.fnUntraced(function* (
@@ -482,23 +401,10 @@ export class BotMessaging extends Context.Service<
             Math.max(0, options.waitMs ?? 0),
           );
 
-          const deadline = (yield* Clock.currentTimeMillis) + waitMs;
           const execution = yield* waitedFor(sourceId, first, waitMs, context);
           const answering = yield* bots.agent(execution.agentId);
-
-          const work = yield* awaitJobs(
-            answering,
-            execution,
-            deadline,
-            context,
-          );
-
-          const { status, error } = outcomeOf(execution, work);
-
-          const response =
-            status === "running"
-              ? []
-              : yield* turnResponse(answering, execution, work?.reports ?? []);
+          const { status, error } = execution;
+          const response = yield* turnResponse(answering, execution);
 
           yield* exchange(sourceId, executionId);
 
@@ -519,87 +425,6 @@ export class BotMessaging extends Context.Service<
             error,
             response,
           };
-        }),
-        relayQuestion: Effect.fn("BotMessaging.relayQuestion")(function* (
-          asked: JobAsked,
-        ) {
-          const found = yield* Effect.forEach(asked.turn, (id) =>
-            executions.findBySubmission(asked.agentId, id),
-          );
-
-          const delegation = found.find(
-            (execution) =>
-              execution &&
-              parseRequestId(execution.requestId).kind === "delegate",
-          );
-
-          if (!delegation) {
-            return false;
-          }
-
-          const saved = yield* delegations.receipt(delegation.id);
-
-          if (saved?.targetAgentId !== asked.agentId) {
-            return false;
-          }
-
-          const permitted = yield* Effect.option(
-            Effect.gen(function* () {
-              const reporter = yield* source(saved.sourceAgentId);
-              const assignee = yield* bots.agent(asked.agentId);
-              yield* authorize(reporter, assignee);
-
-              return { reporter, assignee };
-            }),
-          );
-
-          if (Option.isNone(permitted)) {
-            return false;
-          }
-          const { reporter, assignee } = permitted.value;
-
-          yield* delegations.saveQuestion({
-            questionId: asked.question.id,
-            reporterAgentId: reporter.id,
-            assigneeAgentId: assignee.id,
-            kind: asked.kind,
-            job: asked.name,
-          });
-          const chat = yield* bots.chat(reporter.id);
-
-          yield* bots.send(
-            chat.id,
-            jobQuestionText(asked, assignee.name),
-            jobQuestionRequest(assignee.id, asked.question.id),
-          );
-
-          return true;
-        }),
-        answerQuestion: Effect.fn("BotMessaging.answerQuestion")(function* (
-          sourceId: string,
-          input: { questionId: string; answer: string },
-        ) {
-          const from = yield* source(sourceId);
-
-          const saved = yield* delegations.question(input.questionId);
-
-          if (saved?.reporterAgentId !== from.id) {
-            return yield* Effect.fail(
-              new NotFound({ message: "Job question not found" }),
-            );
-          }
-
-          const assignee = yield* bots.agent(saved.assigneeAgentId);
-          yield* authorize(from, assignee);
-
-          yield* bots.answerJob(assignee.id, saved.kind, {
-            name: saved.job,
-            questionId: input.questionId,
-            text: input.answer,
-            by: `${from.name}, the bot that delegated your task,`,
-          });
-
-          return { agentId: assignee.id, agent: assignee.name, job: saved.job };
         }),
       });
     }),
