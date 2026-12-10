@@ -1,8 +1,16 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { makeStationGit } from "./station-git";
 import type { StationPublishInput } from "./station-git";
@@ -33,8 +41,16 @@ const git = async (cwd: string, ...args: Array<string>) =>
     )
   ).stdout.trim();
 const fixture = async () => {
-  const root = await mkdtemp(join(process.cwd(), ".station-test-"));
-  cleanups.push(() => rm(root, { force: true, recursive: true }));
+  const root = await mkdtemp(join(tmpdir(), "station-test-"));
+  cleanups.push(async () => {
+    try {
+      expect(
+        (await readdir(root)).filter((name) => name.startsWith("git-")),
+      ).toEqual([]);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  });
   const source = join(root, "source");
   await mkdir(source);
   await git(source, "init", "-b", "main");
@@ -138,6 +154,58 @@ const fixture = async () => {
     options,
   };
 };
+
+test.each(["success", "clone failure", "snapshot failure"])(
+  "default snapshot scratch stays in OS temporary storage and is removed after %s",
+  async (outcome) => {
+    const f = await fixture();
+    const temporary = join(f.root, "os-tmp");
+    const working = join(f.root, "working");
+    await mkdir(temporary);
+    await mkdir(working, { mode: 0o555 });
+    const script = `
+      import { readdirSync } from "node:fs";
+      import { tmpdir } from "node:os";
+      import { makeStationGit } from ${JSON.stringify(new URL("./station-git.ts", import.meta.url).href)};
+      let allocated = [];
+      const publisher = makeStationGit({
+        machine: async () => ({ token: "fixture-token", name: "Fixture", email: "fixture@example.test" }),
+        identity: async () => { throw new Error("Must use machine"); },
+        remote: () => {
+          allocated = readdirSync(tmpdir());
+          return ${JSON.stringify(outcome === "clone failure" ? join(f.root, "missing.git") : f.bare)};
+        },
+      });
+      let base, error;
+      try {
+        ({ base } = await publisher.snapshot({ agentId: "bot", repository: "owner/repo", ref: ${JSON.stringify(outcome === "snapshot failure" ? "missing" : "main")} }));
+      } catch (cause) {
+        error = String(cause);
+      }
+      console.log(JSON.stringify({ allocated, remaining: readdirSync(tmpdir()), base, error }));
+    `;
+    const { stdout } = await execute(process.execPath, ["-e", script], {
+      cwd: working,
+      env: {
+        ...process.env,
+        TMPDIR: temporary,
+        TMP: temporary,
+        TEMP: temporary,
+      },
+    });
+    const result = JSON.parse(stdout);
+    expect(result.allocated).toHaveLength(1);
+    expect(result.remaining).toEqual([]);
+    if (outcome === "success") {
+      expect(result.base).toBe(f.base);
+      expect(result.error).toBeUndefined();
+    } else {
+      expect(result.error).toContain(
+        outcome === "clone failure" ? "clone" : "rev-parse",
+      );
+    }
+  },
+);
 
 test("snapshot bundles the exact branch tip without credentials", async () => {
   const f = await fixture();
