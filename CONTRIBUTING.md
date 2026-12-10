@@ -68,7 +68,7 @@ You need:
 
 - **Bun:** the exact version in [`.bun-version`](.bun-version). Git hooks and CI enforce it.
 - **Bot chat:** runs in-process on Pi. No separate agent binary or runtime selector is required. Coding jobs also run in-process on Pi and need only a workspace. Desktop jobs are unavailable; keep their existing API contracts.
-- **Workspaces (optional):** Apple silicon on macOS or `/dev/kvm` on Linux for Microsandbox workspaces, or a Railway token and environment ID for Railway sandboxes.
+- **Workspaces (optional):** Apple silicon on macOS or `/dev/kvm` on Linux for Microsandbox workspaces.
 
 To start the server:
 
@@ -131,7 +131,7 @@ bun run check        # Lint, format check, typecheck, OpenAPI drift, and unit te
 
 Replace `TEST_FILE` with the path to the test file.
 
-A bug fix needs a test that fails before the fix and passes after it. Tests that need a VM or a Railway sandbox are skipped unless their environment is set up, so a skipped test doesn't mean that your change passed it.
+A bug fix needs a test that fails before the fix and passes after it. Tests that need a VM are skipped unless their environment is set up, so a skipped test doesn't mean that your change passed it.
 
 `apps/docs` and `apps/site` have their own lockfiles, so install their dependencies before you check them:
 

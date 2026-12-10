@@ -24,7 +24,6 @@ import {
   envWords,
 } from "../../workspace-image/guest";
 import { axonGuestPath } from "./machine-workspaces";
-import { BASE_RECIPE, DESKTOP_RECIPE } from "./railway/railway-workspaces";
 
 const dockerfile = readFileSync(
   path.join(import.meta.dir, "../../workspace-image/Dockerfile"),
@@ -133,24 +132,6 @@ describe("the desktop start script matches the guest manifest", () => {
       "rm -f /workspace/.desktop/chromium/DevToolsActivePort",
     );
     expect(chromiumDesktop).toContain("--remote-debugging-port=0");
-  });
-});
-
-describe("Railway's recipes match the guest manifest", () => {
-  test("they install the manifest's packages", () => {
-    expect(BASE_RECIPE.packages).toEqual(BASE_PACKAGES);
-    expect(DESKTOP_RECIPE.packages).toEqual([
-      ...BASE_PACKAGES,
-      ...DESKTOP_PACKAGES,
-    ]);
-  });
-
-  test("they install gh and the git template, which every job's git config names", () => {
-    const steps = BASE_RECIPE.steps.join("\n");
-
-    expect(steps).toContain(`/usr/local/bin/gh`);
-    expect(steps).toContain(GH.sha256.amd64);
-    expect(steps).toContain(`${GIT_TEMPLATE_DIR}/hooks/prepare-commit-msg`);
   });
 });
 

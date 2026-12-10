@@ -4,8 +4,6 @@ export const WORKSPACE_PATH = "/workspace";
 
 export const GUEST_FILES = "/opt/crumble";
 
-export const GUEST_HELPERS = "/usr/local/lib/crumble";
-
 export const GIT_TEMPLATE_DIR = `${GUEST_FILES}/git-template`;
 
 export const DESKTOP_START = `${GUEST_FILES}/desktop-start.sh`;
@@ -32,8 +30,6 @@ export const GUEST_CA_PATH =
 export const GUEST_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
 
 export const DESKTOP_SOURCES = path.join(import.meta.dir, "desktop");
-
-export const GIT_TEMPLATE_SOURCES = path.join(import.meta.dir, "git-template");
 
 export const BASE_PACKAGES = [
   "bash",

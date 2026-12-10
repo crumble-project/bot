@@ -40,7 +40,6 @@
     "open-bot-avatar": "file:../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz",
     "otpauth": "^9.6.0",
     "pele": "1.9.0",
-    "railway": "3.16.0",
     "reflect-metadata": "^0.2.2",
     "unpdf": "2.1.0",
     "zod": "4.6.7"

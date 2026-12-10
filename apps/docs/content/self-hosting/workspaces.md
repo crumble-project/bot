@@ -1,21 +1,18 @@
 ---
 title: Set Up Workspaces
-description: Run bot workspaces on Microsandbox on your own hardware, or on Railway.
+description: Run bot workspaces on Microsandbox on your own hardware.
 sidebar:
   order: 2
 ---
 
 > Desktop jobs are unavailable. Configuring a desktop image doesn't enable them.
 
-Bots use direct tools and run coding jobs in [workspaces](/concepts/workspaces),
-and the backend you pick decides whose hardware they run on.
+Bots use direct tools and run coding jobs in [workspaces](/concepts/workspaces).
+Each workspace is a Microsandbox microVM on the
+server's own hardware, one per bot. The server needs Apple silicon on macOS, or
+`/dev/kvm` on Linux.
 
-| Backend                | Runs on                                                 | Needs                                          |
-| ---------------------- | ------------------------------------------------------- | ---------------------------------------------- |
-| Microsandbox (default) | The server's own hardware, one microVM per bot          | Apple silicon on macOS, or `/dev/kvm` on Linux |
-| Railway                | [Railway sandboxes](https://docs.railway.com/sandboxes) | A Railway Hobby or Pro plan                    |
-
-Without either backend, bots still chat but can't use workspace tools or start coding jobs. Coding jobs need no configuration beyond a workspace backend.
+Without workspaces, bots still chat but can't use workspace tools or start coding jobs. Coding jobs need no configuration beyond workspaces.
 
 ## Microsandbox
 
@@ -73,39 +70,17 @@ For the desktop image, use `--target desktop` and the tag
 window manager and panel, Thunar, the XFCE terminal, Chromium, and
 `cua-driver`, started by `/opt/crumble/desktop-start.sh`.
 
-## Railway
-
-Railway workspaces need no virtualization on the server. Set:
-
-```bash
-CRUMBLE_WORKSPACE_BACKEND=railway
-RAILWAY_TOKEN=...            # a project token, or set RAILWAY_API_TOKEN instead
-RAILWAY_ENVIRONMENT_ID=...
-CRUMBLE_RAILWAY_REGION=...   # optional
-```
-
-Railway supports direct workspace tools and coding jobs. It differs from
-Microsandbox in a few ways:
-
-| Topic         | On Railway                                                              |
-| ------------- | ----------------------------------------------------------------------- |
-| Plan          | Use Hobby or Pro. Other plans delete idle sandboxes after 5 minutes.    |
-| Network       | Outbound connections from workspaces aren't filtered.                   |
-| Node          | The version Railway's Ubuntu comes with, not the image's pinned LTS.    |
-| Saving files  | A checkpoint 30 seconds after the last change, and before every stop.   |
-| First desktop | Takes a few minutes to start while Railway builds the desktop template. |
-
 ## Workspace Settings
 
 Admins set these for every workspace on the server in **Settings** >
 **Coding**, under **Workspaces**. That section also says when the server lacks
 workspace infrastructure.
 
-| Setting               | Default                   | Applies                                                                    |
-| --------------------- | ------------------------- | -------------------------------------------------------------------------- |
-| Workspace size        | 2 CPUs, 4 GB              | When a workspace's machine is next created. A running one keeps its size.  |
-| Coding image          | `CRUMBLE_WORKSPACE_IMAGE` | Microsandbox only. Railway builds its own images and ignores this setting. |
-| Question grace period | 15 minutes                | No effect. Coding jobs don't ask questions.                                |
+| Setting               | Default                   | Applies                                                                   |
+| --------------------- | ------------------------- | ------------------------------------------------------------------------- |
+| Workspace size        | 2 CPUs, 4 GB              | When a workspace's machine is next created. A running one keeps its size. |
+| Coding image          | `CRUMBLE_WORKSPACE_IMAGE` | At each workspace's next idle stop or start, as described below.          |
+| Question grace period | 15 minutes                | No effect. Coding jobs don't ask questions.                               |
 
 A new coding image never replaces a machine while it works. Each running
 workspace switches at its next idle stop, keeping `/workspace`, and a stopped

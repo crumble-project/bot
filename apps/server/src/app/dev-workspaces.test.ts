@@ -15,14 +15,11 @@ test("development enables coding and desktop workspaces by default", () => {
   expect(workspaces?.desktop).toBe(true);
 });
 
-test("development preserves workspace overrides and Railway configuration", () => {
+test("development preserves workspace overrides", () => {
   const env = {
     CRUMBLE_WORKSPACE_IMAGE: "custom",
     CRUMBLE_WORKSPACE_DESKTOP_IMAGE: "",
   };
 
   expect(devWorkspaceEnv(env)).toEqual(env);
-
-  const railway = { CRUMBLE_WORKSPACE_BACKEND: "railway" };
-  expect(devWorkspaceEnv(railway)).toEqual(railway);
 });

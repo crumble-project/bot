@@ -17,7 +17,6 @@ body:
         - Server / HTTP API
         - Web UI
         - Workspaces (Microsandbox)
-        - Workspaces (Railway)
         - Bot desktop
         - Model providers / Claude Code
         - Skills / Memories / Automations
