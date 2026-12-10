@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Breaking: Railway workspaces are removed. Microsandbox is the only workspace backend, so workspaces need Apple silicon on macOS or `/dev/kvm` on Linux. A server with `CRUMBLE_WORKSPACE_BACKEND=railway` now stops at startup with a message; unset the variable. `RAILWAY_TOKEN`, `RAILWAY_API_TOKEN`, `RAILWAY_ENVIRONMENT_ID`, and `CRUMBLE_RAILWAY_REGION` are no longer read. Workspace files stored in Railway checkpoints are not migrated: copy what you need out of a workspace before upgrading.
+
 - Coding jobs are back, running in-process on Pi. A bot with a workspace starts a job with its `coding` tool: a background agent with its own conversation and the workspace's read, write, edit, and bash tools, plus the bot's skills and web search. The bot stays free to chat, and each job's answer arrives in the bot chat as a message from the job. The bot can send a job more messages, stop it, and check its status; a job cut off by a server restart continues afterwards. Nothing new to configure. Compared with earlier coding jobs: a job gets the whole task from the bot instead of reading the chat's latest messages, and it can't ask questions, so it says what it needs in its report and the bot asks you. In the web app, the job pane has a **Stop** button while a job works. Over the API: `GET /v1/agents/{id}/coding-jobs` lists jobs as `working` or `idle`, `GET .../{name}/history` returns their steps, the new `POST .../{name}/cancel` stops a job's current work, and `GET /v1/capabilities` reports `jobKinds` as `["coding"]` on a server with workspaces.
 
 - Fixed: empty assistant replies in older Pi chats are no longer sent to Soma on every turn. Stored chat history is unchanged.

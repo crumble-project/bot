@@ -36,6 +36,7 @@ import type { ClientDocument } from "../integrations/mcp-oauth";
 import type { Effect, Scope } from "effect";
 import type { Workspaces } from "../workspaces/workspace";
 import { devWorkspaceEnv } from "./dev-workspaces";
+import { assertWorkspaceBackend } from "./workspace-backend";
 import { MASTER_KEY_VARIABLE } from "../shared/secret-box";
 import type { ServerSettings } from "./server-settings";
 import { openAPIDocument } from "../contract/api-contract";
@@ -637,6 +638,11 @@ async function connectAccounts(
 
 export async function startServer(options: ServerOptions = {}) {
   const { dataDir, publicUrl, hostname, port } = listenSettings(options);
+
+  if (!options.emulate) {
+    assertWorkspaceBackend(options.workspaceEnv ?? process.env);
+  }
+
   const identity =
     options.emulate || options.identity === "local"
       ? undefined

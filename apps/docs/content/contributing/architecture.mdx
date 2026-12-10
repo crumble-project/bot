@@ -21,7 +21,7 @@ flowchart TD
   Services --> Product["Product SQLite<br/>store.sqlite via Drizzle<br/>bot settings, skills,<br/>schedules, credentials, changes"]
   Services --> Profiles["Profile folders<br/>bot identity, instructions, memory"]
   Services --> Pi["Pi Durable SQLite stores<br/>per-bot chat transcripts,<br/>working context and reviews"]
-  Pi --> Workspaces["MachineWorkspaces<br/>Microsandbox microVM or Railway sandbox,<br/>credential proxy and Xvnc"]
+  Pi --> Workspaces["MachineWorkspaces<br/>Microsandbox microVM,<br/>credential proxy and Xvnc"]
 ```
 
 ## On Disk
@@ -91,8 +91,8 @@ The profile folder holds identity, memory, the avatar definition, and bot-specif
 ### Workspaces and the Credential Proxy
 
 `workspaces/`, `credentials/`, and `bot-desktop/`. `MachineWorkspaces` manages
-lazy boot, holds, idle stop, and `pi-env` streams across Microsandbox microVMs
-(`MicrosandboxWorkspaces`) and Railway sandboxes (`RailwayWorkspaces`).
+lazy boot, holds, idle stop, and `pi-env` streams for Microsandbox microVMs
+(`MicrosandboxWorkspaces`), the only workspace backend.
 
 A per-workspace TLS credential proxy swaps host-bound credential placeholders,
 using a per-bot ECDSA P-256 certificate authority, and scrubs secrets from

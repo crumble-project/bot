@@ -1,6 +1,6 @@
 # Railway sandboxes as a workspace backend
 
-- Status: Accepted
+- Status: Superseded: the Railway backend was removed; workspaces run on Microsandbox only.
 
 Workspaces run on Microsandbox, which needs `/dev/kvm` or Apple silicon, so the server cannot run on a host without
 virtualization, such as Railway itself. Railway Sandboxes are VMs Railway hosts. Research and spike results:
