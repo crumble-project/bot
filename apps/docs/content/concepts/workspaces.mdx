@@ -1,135 +1,109 @@
 ---
 title: Workspaces and Jobs
-description: How bots write code and use a desktop in their own Linux workspace, and how you take control.
+description: Use workspace tools in bot chat, and read the retained job contracts for Station integration.
 sidebar:
   order: 5
 ---
 
+Bot chat runs on Pi and can use workspace tools directly. **Coding and desktop
+jobs are unavailable until Station integration.** Configuring workspace images
+doesn't enable jobs.
+
 Each bot has a **workspace**: a Linux machine with a persistent `/workspace`
-disk that only that bot and its jobs can reach. The machine starts when the bot
-or a job needs it and stops when it's idle, and the files on the disk stay.
+disk private to that bot. The machine starts when a workspace tool needs it
+and stops when it's idle. Files on the disk stay.
 
 | Comes with                                                     | Doesn't come with                            |
 | -------------------------------------------------------------- | -------------------------------------------- |
 | Bun, Node with npm, Python with uv, git, `gh`, and build tools | Your project's own tools, such as Playwright |
 
-The server has to support workspaces before bots can use them. See
-[Set Up Workspaces](/self-hosting/workspaces).
+The server must support workspaces before bots can use them. See
+[Set up workspaces](/self-hosting/workspaces).
 
-## Working in the Workspace
+## Working in the workspace
 
-When workspaces are configured, a bot can read and edit files and run shell commands directly in its chat. You see each step as tool activity in the transcript.
-Chatting alone never starts the machine; the first command does.
+When workspaces are configured, a bot can read and edit files and run shell
+commands directly in its chat. You see each step as tool activity in the
+transcript. Ask the bot to do the work in chat; there is no job to start.
+Chatting alone never starts the machine; the first workspace operation does.
+
+To let workspace commands use an API key without exposing its value, give the
+bot a [credential](/concepts/credentials).
+
+## Workspace notes
+
+Workspace notes record facts about the machine, such as installed tools,
+repository locations, check commands, and servers left running. The bot keeps
+them in `/workspace/.crumble/notes.md`. You can ask the bot to read or edit
+this file. Never put secrets in it.
+
+The bot sees the notes while the workspace is running. Otherwise, it sees the
+file's location, so chatting never starts the machine just to read notes.
 
 ## Jobs
 
-For work that runs beside the chat, such as several tasks at once or one that
-would block the chat for a long time, the bot hands the work to a job instead.
-The job runs in the background, and its answer comes back to the chat.
+This section records the earlier job behavior and retained contracts for
+Station integration. It is not a workflow you can use today, and it doesn't
+promise which behavior Station will enable.
 
-There are two kinds of job:
+| Job             | Retained purpose                                                 | Workspace infrastructure |
+| --------------- | ---------------------------------------------------------------- | ------------------------ |
+| **Coding job**  | Edit files and run shell commands beside the chat.               | Coding workspace image   |
+| **Desktop job** | Operate a graphical desktop with a browser, mouse, and keyboard. | Desktop workspace image  |
 
-| Job             | What it does                                                     | Needs                   |
-| --------------- | ---------------------------------------------------------------- | ----------------------- |
-| **Coding job**  | Edits files and runs shell commands in the background.           | Coding workspace image  |
-| **Desktop job** | Uses a graphical desktop with Chromium, a mouse, and a keyboard. | Desktop workspace image |
+Previously, the bot selected a job kind and returned its result to the chat.
+Jobs received standing instructions, memory, skills, recent chat messages,
+and the first 4 KB of workspace notes. They could load skills but couldn't
+change skills or memory, start other jobs, message bots, or schedule automations.
+Coding jobs maintained workspace notes; desktop jobs only read them.
 
-You don't pick the kind. Ask in plain language, such as "Clone my site's
-repository and fix the broken link on the about page," and the bot decides.
+Jobs shared the bot's machine and persistent files. Coding jobs could reuse
+repository clones and leave servers running for desktop jobs to inspect.
+Reusable repository knowledge belonged in the bot's
+[skills](/concepts/memory-and-skills), not workspace notes.
 
-A job starts knowing what the bot knows: your instructions for the bot, its
-memories, its skills, and the latest messages of the chat it was started from. So the bot tells it only the
-task and what's specific to it. A job can load the bot's skills, but it can't
-change skills or memories, start other jobs, ask other bots, or schedule
-automations.
+## Questions from coding jobs
 
-On web pages, a desktop job reads the page and acts on its elements directly,
-which is faster than going through the screen. Other apps, and the browser's
-own menus, it operates through their accessibility tree.
+Under the retained contract, a job question appeared in the chat and job panel,
+with suggested answers or free text. The first answer resumed the job;
+questions survived server restarts. These actions don't resume jobs today.
 
-The bot and both kinds of job share the same machine. The bot or a coding job
-can start a web server, run browser tests against it, and then hand the address
-to a desktop job that checks the page by hand.
+For delegated work, the reporter received the question first, while the owner
+could still answer it. See
+[Messaging other bots](/concepts/schedules-and-integrations#messaging-other-bots).
 
-A coding job reuses a repository that an earlier job cloned: it fetches,
-branches from the default branch, and reinstalls dependencies only when the
-lockfile changed. What a job learns about a repository, such as its check
-commands, goes into the bot's [learned skills](/concepts/memory-and-skills).
+The retained question grace setting kept a waiting job's workspace running
+for 15 minutes by default. After that, the workspace could stop and restart
+with its files when an answer arrived. This setting doesn't enable jobs.
 
-## Workspace Notes
+## What's on the bot desktop
 
-Every job starts with the bot's **workspace notes** in its prompt: facts the
-bot and its jobs learned about this machine, so nobody rediscovers them. The
-bot and its coding jobs keep the notes current, such as a tool installed outside
-`/workspace` and how to install it again, a command that needs a flag or
-environment variable, where a clone lives and how to run its checks, or a
-server left running and the command that starts it. Desktop jobs only read
-them.
+The desktop image contains XFCE, Chromium, Files (Thunar), Terminal,
+Mousepad, and Ristretto. Files and Terminal start in `/workspace`; Chromium
+saves downloads to `/workspace/Downloads`. Thunar deletes files permanently.
 
-The notes are a plain file, `/workspace/.crumble/notes.md`, that you can ask
-the bot to read or edit. A job sees the first 4 KB. The bot and its jobs are
-told never to write secrets in it. The bot's chat shows the notes only while
-the workspace is running, so chatting never starts the machine; otherwise the
-bot is told where they are.
+Earlier desktop jobs read web pages through their elements and operated other
+apps through their accessibility trees. They could operate any installed app,
+not only the browser.
 
-## Questions From Coding Jobs
+## Watching the bot desktop
 
-A coding job works without asking, but when an answer changes what it builds
-it asks you. The question appears in the chat and on the job's panel, often
-with a few answers to pick from, sometimes several at once; you can always
-write your own instead. Answer
-in either place and the job continues. Questions survive a server restart.
+The web app's desktop view remains as compatibility UI, not a way to start
+desktop jobs.
 
-When another bot delegated the job's task, that bot gets the question first
-and may answer it. The question still shows in the chat and on the panel until
-someone answers; once the job has an answer, a second one is refused. See
-[Messaging Other Bots](/concepts/schedules-and-integrations#messaging-other-bots).
+The screenshot tool only captures an already-running desktop; it doesn't
+start one. It refuses screenshots after a password fill until the browser
+restarts. Screenshot images appear in the web app, not Discord.
 
-While the job waits, its workspace keeps running for the server's question
-grace period, 15 minutes unless an admin changed it, so servers the job
-started stay up. After that the workspace stops as usual, and your answer
-starts it again with its files.
+## Taking control
 
-## What's on the Bot Desktop
+Under the retained contract, **Take control** paused desktop work so the owner
+could interact with the desktop. **Hand back** resumed it. The pause survived
+closing the page or restarting the server. These controls don't start or
+resume desktop jobs today.
 
-The bot desktop is an XFCE desktop. A dock at the bottom opens **Files** (the
-Thunar file manager), **Terminal**, and **Chromium**. New windows open
-maximized; switch between them with Alt+Tab.
+## Giving the bot a secret
 
-It also has a text editor (Mousepad) and an image viewer (Ristretto), so files
-open from Files with an app. Files and the terminal start in `/workspace`, the
-same files the bot and its coding jobs work on, so a desktop job can open, move,
-rename, or drag files. A desktop job can start any installed app, including one
-the bot installed in the workspace, not only the browser. Chromium saves
-downloads to `/workspace/Downloads`. Thunar deletes files permanently; there's
-no trash.
-
-## Watching the Bot Desktop
-
-Open a bot's desktop from the web app to watch its screen live. You can't type
-or click while the bot is in control.
-
-You can also ask the bot for a screenshot, such as "Show me your desktop." The
-bot shows the whole screen as an image in the chat. It only captures a desktop
-that's already running and never starts one. If a password was typed into the
-browser that's open now, the bot refuses until the browser restarts, so the
-screenshot can't show it. Screenshots appear in the web app only; Discord gets
-the bot's text without the image.
-
-## Taking Control
-
-Sometimes a bot needs you, such as to sign in to a site or enter a two-factor
-code.
-
-1. Click **Take control**. The bot's desktop work pauses.
-2. Do what's needed on the desktop.
-3. Click **Hand back**. The bot continues.
-
-The bot stays paused until you hand back control, even if you close the page
-or the server restarts.
-
-## Giving the Bot a Secret
-
-To let the bot and its coding jobs use an API key or token without it ever
-entering the workspace, give the bot a [credential](/concepts/credentials). To let a desktop
-job sign in to a website, give it a [login](/concepts/logins).
+[Credentials](/concepts/credentials) work with direct workspace commands.
+[Logins](/concepts/logins) retain the configuration and API contract for
+website sign-in. Saving a login doesn't enable desktop jobs.

@@ -5,6 +5,8 @@ sidebar:
   order: 4
 ---
 
+> Coding and desktop jobs are unavailable until Station integration. References to what jobs receive describe retained contracts; bot chat still uses memory and skills.
+
 Memory is what a bot knows, and skills are how it does things. Both grow as
 you use the bot, and you can see and undo every change to either.
 
@@ -43,11 +45,10 @@ use the same check: send the `profileRevision` from `GET /v1/agents/{id}` as
 `expectedProfileRevision` in the PATCH body. A stale revision returns HTTP 409
 without applying the patch. Omitting the revision skips the check.
 
-The bot's [jobs](/concepts/workspaces#jobs) see its memory note too, but only
-read it.
+The retained [job contract](/concepts/workspaces#jobs) gives jobs read-only access to the bot's memory. Jobs are unavailable until Station integration.
 
 Facts about a bot's workspace machine, such as where it cloned a
-repository, aren't memories: the bot and its jobs keep them in
+repository, aren't memories: the bot keeps them in
 [workspace notes](/concepts/workspaces#workspace-notes).
 
 ## Skills
@@ -66,9 +67,7 @@ A bot can write its own skills. When it changes a default skill, it makes its
 own copy, which takes the original's place for that bot only. Your other bots
 keep the original.
 
-A bot's [jobs](/concepts/workspaces#jobs) see the same skill list and load
-skills the same way, so what the bot learned from earlier jobs applies to the
-next one. Jobs don't write skills.
+The retained [job contract](/concepts/workspaces#jobs) gives jobs the same skill list and read-only skill access. It doesn't make jobs available today.
 
 Inspect, pin, or delete skills in **Settings** > **Skills**. To add or change
 a bot's skills, chat with the bot—skills are behavior, so the bot manages its

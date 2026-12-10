@@ -8,14 +8,14 @@ sidebar:
 
 Crumble runs bots on your own server. You give each bot a name, a model, and
 instructions once, and then you talk to it in one chat that never resets. When
-a task needs real tools, the bot works in its own Linux workspace, or hands
-longer work to a job there that reports back in the chat.
+a task needs real tools, the bot works in its own Linux workspace. Coding and
+desktop jobs are unavailable until Station integration.
 
 ```mermaid
 flowchart LR
   You(["You"]) <--> Chat["Bot chat"]
   Chat <--> Bot["Bot<br/>instructions, memory, skills"]
-  Bot -- "works or starts a job" --> Workspace["Workspace<br/>Linux machine with /workspace"]
+  Bot -- "works directly" --> Workspace["Workspace<br/>Linux machine with /workspace"]
   Workspace -- "answer" --> Chat
   Bot <--> Provider["Model provider"]
 ```
@@ -39,7 +39,7 @@ Three pages take you from nothing to a bot that answers:
 | ------------------------------------------- | ------------------------------------------------------- |
 | [Bots](/concepts)                           | What bots can do and which features need configuration. |
 | [Chats and History](/concepts/chats)        | How one chat lasts for months without losing a message. |
-| [Workspaces and Jobs](/concepts/workspaces) | How bots write code, use a desktop, and wait for you.   |
+| [Workspaces and Jobs](/concepts/workspaces) | Direct workspace tools and retained job contracts.      |
 | [Web App](/clients/web)                     | Where everything is in the interface.                   |
 
 ## Running Your Own Server

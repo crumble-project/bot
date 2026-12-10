@@ -5,6 +5,8 @@ sidebar:
   order: 1
 ---
 
+> Bot chat runs on Pi. Coding and desktop jobs are unavailable until Station integration. Existing job endpoints and schemas remain as compatibility contracts, not a promise that jobs can run.
+
 Everything the web app does goes through the HTTP API under `/v1`, so anything
 you can click, you can script. Every server serves its full contract at
 `GET /openapi.json` (OpenAPI 3.1), matching the version it runs. The same file

@@ -23,6 +23,9 @@ together, not just the database.
 
 Include each account’s `profiles/` directory. After migration, the profile folder holds the bot’s identity, memory, avatar, and bot-specific skill packages. The database alone can’t restore them. Before upgrading, back up the entire data directory. To roll back, restore that backup rather than running an older server against migrated data.
 
+Include each account's `agents/` directory. Pi reads earlier chats from `agents/BOT_ID.sqlite`; replace `BOT_ID` with the bot ID.
+Chats created during the Axon-only period are lost on return to Pi and are not imported. Keep a pre-upgrade backup.
+
 Without the account keys, encrypted provider sign-ins and credentials can't be
 read.
 

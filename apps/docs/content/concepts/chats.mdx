@@ -9,6 +9,9 @@ Each bot has one bot chat with you, and it never starts over. There's no "new
 chat" button: you keep talking in the same place, whether the last message was
 a minute ago or a month ago.
 
+Bot chat runs on Pi and reads earlier `agents/BOT_ID.sqlite` stores. Chats from the Axon-only period are lost, not imported.
+See [Restore Pi chat](/self-hosting/configuration#restore-pi-chat) before upgrading.
+
 Messages from [Discord](/concepts/discord) join the same bot chat. Only the
 answer associated with each Discord request returns to Discord.
 
@@ -70,7 +73,7 @@ The bot's library tool can list files, search the whole library by name,
 description, and text, read a file's text in parts, and search within a file.
 Bots keep a short description of what each file is, such as "birth
 certificate", so they can find a scan or photo later from how you refer to it.
-The library page doesn't show these descriptions. Coding and desktop jobs reach their bot's library. A bot
+The library page doesn't show these descriptions. Coding and desktop job library contracts remain, but those jobs are unavailable until Station integration. A bot
 with a workspace can copy a file there to inspect other formats.
 
 PNG, JPEG, GIF, and WebP images up to 5 MB reach the model as images; larger

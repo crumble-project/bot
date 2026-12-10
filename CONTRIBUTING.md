@@ -67,7 +67,7 @@ To report a security vulnerability, follow [`SECURITY.md`](SECURITY.md). Don't o
 You need:
 
 - **Bun:** the exact version in [`.bun-version`](.bun-version). Git hooks and CI enforce it.
-- **`axon`:** the binary bots run on. Put it on `PATH` or set `CRUMBLE_AXON_BIN` to its path. Tests that need it are skipped when it is missing.
+- **Bot chat:** runs in-process on Pi. No separate agent binary or runtime selector is required. Coding and desktop jobs are unavailable until Station integration; keep their existing API contracts.
 - **Workspaces (optional):** Apple silicon on macOS or `/dev/kvm` on Linux for Microsandbox workspaces, or a Railway token and environment ID for Railway sandboxes.
 
 To start the server:
