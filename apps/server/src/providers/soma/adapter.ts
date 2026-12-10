@@ -182,6 +182,10 @@ function encodeMessages(
 
       for (const block of message.content) {
         if (block.type === "text") {
+          if (!block.text) {
+            continue;
+          }
+
           const opaque = decodeOpaque(block.textSignature);
 
           blocks.push({
@@ -191,6 +195,10 @@ function encodeMessages(
           });
         } else if (block.type === "thinking") {
           const opaque = decodeOpaque(block.thinkingSignature);
+
+          if (!block.thinking && (opaque === undefined || opaque === null)) {
+            continue;
+          }
 
           blocks.push({
             type: "thinking",
@@ -208,6 +216,10 @@ function encodeMessages(
             ...(opaque !== undefined && { opaque }),
           });
         }
+      }
+
+      if (blocks.length === 0) {
+        continue;
       }
 
       messages.push({

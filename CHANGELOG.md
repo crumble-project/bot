@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: empty assistant replies in older Pi chats are no longer sent to Soma on every turn. Stored chat history is unchanged.
+
 - Fixed: a bot no longer fails every turn when one of its tools, such as an MCP tool, declares a parameter with several types.
 - Breaking: bot chat runs only on Pi, in-process. No Axon binary, build stage, or runtime switch is needed. Earlier Pi chats in `agents/<bot ID>.sqlite` are read again. Chats created during the Axon-only period are lost; they are not imported into Pi. Coding and desktop jobs are unavailable until Station integration; their existing API contracts remain. Profiles, memory, skills, files, and schedules are unchanged. Back up the data directory before upgrading.
 - The bot editor no longer shows an **Enabled** switch on the **Setup** tab. Editing a paused bot leaves it paused.
