@@ -13,6 +13,13 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { makeStationGit } from "./station-git";
+import { Effect, ManagedRuntime } from "effect";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { ProductDatabase } from "../shared/product-database";
+import { stationStore } from "./station-store";
+import { makeStationBackend } from "./station-backend";
+import { StationClient } from "./station-client";
+import type { StationStartInput } from "./station-client";
 import type { StationPublishInput } from "./station-git";
 import {
   newSigningKey,
@@ -25,22 +32,24 @@ const cleanups: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
 });
-const git = async (cwd: string, ...args: Array<string>) =>
-  (
-    await execute(
-      "git",
-      ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args],
-      {
-        cwd,
-        env: {
-          ...process.env,
-          GIT_CONFIG_GLOBAL: "/dev/null",
-          GIT_CONFIG_NOSYSTEM: "1",
-        },
+const executeGit = async (cwd: string, ...args: Array<string>) =>
+  execute(
+    "git",
+    ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args],
+    {
+      cwd,
+      encoding: "buffer",
+      env: {
+        PATH: process.env["PATH"],
+        HOME: process.env["HOME"],
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
       },
-    )
-  ).stdout.trim();
-const fixture = async () => {
+    },
+  );
+const git = async (cwd: string, ...args: Array<string>) =>
+  (await executeGit(cwd, ...args)).stdout.toString("utf8").trim();
+const fixture = async (defaultBranch = "main") => {
   const root = await mkdtemp(join(tmpdir(), "station-test-"));
   cleanups.push(async () => {
     try {
@@ -53,7 +62,7 @@ const fixture = async () => {
   });
   const source = join(root, "source");
   await mkdir(source);
-  await git(source, "init", "-b", "main");
+  await git(source, "init", "-b", defaultBranch);
   await git(source, "config", "user.name", "Fixture");
   await git(source, "config", "user.email", "fixture@example.test");
   await writeFile(join(source, "file.txt"), "initial\n");
@@ -68,9 +77,8 @@ const fixture = async () => {
   await writeFile(join(source, "file.txt"), "after\n");
   await writeFile(join(source, "binary"), Buffer.from([0, 1, 0, 255]));
   await git(source, "add", ".");
-  const patchBytes = (
-    await execute("git", ["diff", "--cached", "--binary"], { cwd: source })
-  ).stdout;
+  const patchBytes = (await executeGit(source, "diff", "--cached", "--binary"))
+    .stdout;
   const patch = Buffer.from(patchBytes).toString("base64");
   const sha256 = createHash("sha256").update(patchBytes).digest("hex");
   const privateKey = newSigningKey();
@@ -78,9 +86,10 @@ const fixture = async () => {
   const failure = {
     nextCreate: false,
     push: true,
-    defaultBranch: "main",
+    defaultBranch,
     acceptedCreate: false,
   };
+  const starts: StationStartInput[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -88,6 +97,21 @@ const fixture = async () => {
       if (request.headers.get("authorization") !== "Bearer fixture-token")
         return new Response(null, { status: 401 });
       const url = new URL(request.url);
+      if (url.pathname === "/v1/jobs" && request.method === "POST") {
+        const input = (await request.json()) as StationStartInput;
+        starts.push(input);
+        return Response.json({
+          id: input.id,
+          sessionId: null,
+          status: "running",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          question: null,
+          result: null,
+          summary: null,
+          failure: null,
+        });
+      }
       if (url.pathname === "/repos/owner/repo")
         return Response.json({
           permissions: { push: failure.push },
@@ -137,7 +161,7 @@ const fixture = async () => {
   const input: StationPublishInput & { authority: typeof identity | null } = {
     agentId: "bot",
     jobId: "stable-job",
-    target: { repository: "owner/repo", baseRef: "main", base },
+    target: { repository: "owner/repo", baseRef: defaultBranch, base },
     result: { kind: "patch", base, patch, sha256 },
     authority: identity,
   };
@@ -152,6 +176,43 @@ const fixture = async () => {
     pulls,
     failure,
     options,
+    starts,
+    start: async (ref?: string, repositoryGit = publisher) => {
+      const runtime = ManagedRuntime.make(
+        ProductDatabase.layer(join(root, "data")),
+      );
+      try {
+        const store = await runtime.runPromise(stationStore);
+        const backend = makeStationBackend({
+          owner: "account",
+          store,
+          git: repositoryGit,
+          client: new StationClient(server.url.toString(), "fixture-token"),
+          deliver: async () => "unused",
+        });
+        await backend.io.start(
+          {
+            action: "start",
+            id: "job",
+            owner: "owner",
+            repo: "repo",
+            prompt: "Task",
+            model: "chatgpt/gpt-6.1-sol",
+            reporter: undefined,
+            ...(ref !== undefined && { ref }),
+          },
+          {
+            agentId: "bot",
+            taskId: "task",
+            conversationId: "chat",
+            context: BACKGROUND_CONTEXT,
+          },
+        );
+        return await Effect.runPromise(store.get("account", "job"));
+      } finally {
+        await runtime.dispose();
+      }
+    },
   };
 };
 
@@ -201,20 +262,89 @@ test.each(["success", "clone failure", "snapshot failure"])(
       expect(result.error).toBeUndefined();
     } else {
       expect(result.error).toContain(
-        outcome === "clone failure" ? "clone" : "rev-parse",
+        outcome === "clone failure" ? "clone" : "Cannot resolve branch",
       );
     }
   },
 );
 
-test("snapshot bundles the exact branch tip without credentials", async () => {
+test("inherited Git repository variables cannot redirect fixtures or snapshots", async () => {
+  const root = await mkdtemp(join(tmpdir(), "station-git-env-"));
+  cleanups.push(() => rm(root, { force: true, recursive: true }));
+  const foreign = join(root, "foreign.git");
+  const working = join(root, "working");
+  await mkdir(working);
+  await git(root, "init", "--bare", foreign);
+  const config = await readFile(join(foreign, "config"), "utf8");
+  const head = await readFile(join(foreign, "HEAD"), "utf8");
+  await execute(
+    process.execPath,
+    [
+      "test",
+      import.meta.path,
+      "-t",
+      "snapshot bundles an explicitly requested branch",
+    ],
+    {
+      env: {
+        ...process.env,
+        GIT_DIR: foreign,
+        GIT_WORK_TREE: working,
+        GIT_INDEX_FILE: join(foreign, "index"),
+        GIT_COMMON_DIR: foreign,
+        GIT_OBJECT_DIRECTORY: join(foreign, "objects"),
+        GIT_PREFIX: "poison/",
+      },
+    },
+  );
+  expect(await readFile(join(foreign, "config"), "utf8")).toBe(config);
+  expect(await readFile(join(foreign, "HEAD"), "utf8")).toBe(head);
+  expect(await git(root, "--git-dir", foreign, "for-each-ref")).toBe("");
+});
+
+test("an omitted ref records the non-main default branch for publication", async () => {
+  const f = await fixture("trunk");
+  expect(await f.start()).toMatchObject({ ref: "trunk", base: f.base });
+  expect(f.starts).toEqual([
+    {
+      owner: "account",
+      id: "job",
+      base: f.base,
+      bundle: expect.any(String),
+      prompt: "Task",
+      model: "chatgpt/gpt-6.1-sol",
+    },
+  ]);
+});
+
+test("a missing ref names the default branch without sending anything to Station", async () => {
+  const f = await fixture("trunk");
+  await expect(f.start("missing")).rejects.toThrow('default branch is "trunk"');
+  expect(f.starts).toEqual([]);
+});
+
+test("an empty repository fails with instructions to push an initial commit", async () => {
   const f = await fixture();
+  const empty = join(f.root, "empty.git");
+  await git(f.root, "init", "--bare", "-b", "main", empty);
+  const publisher = makeStationGit({ ...f.options, remote: () => empty });
+  await expect(f.start(undefined, publisher)).rejects.toThrow(
+    "the repository has no commits yet",
+  );
+  expect(f.starts).toEqual([]);
+});
+
+test("snapshot bundles an explicitly requested branch even when it is not the default", async () => {
+  const f = await fixture("trunk");
+  await git(f.bare, "update-ref", "refs/heads/main", f.base);
+  await git(f.source, "switch", "-c", "main");
   const snapshot = await f.publisher.snapshot({
     agentId: "bot",
     repository: "owner/repo",
     ref: "main",
   });
   expect(snapshot.base).toBe(f.base);
+  expect(snapshot.baseRef).toBe("main");
   await git(f.source, "commit", "-m", "later");
   await git(f.source, "push", f.bare, "main");
   const bundle = join(f.root, "snapshot.bundle");
@@ -243,10 +373,7 @@ test("publication produces a verifiable signed binary change and reuses its PR o
   });
   expect(await git(f.bare, "rev-parse", "main")).toBe(f.base);
   expect(await git(f.bare, "show", `${first.commit}:file.txt`)).toBe("after");
-  const binary = await execute("git", ["show", `${first.commit}:binary`], {
-    cwd: f.bare,
-    encoding: "buffer",
-  });
+  const binary = await executeGit(f.bare, "show", `${first.commit}:binary`);
   expect(binary.stdout).toEqual(Buffer.from([0, 1, 0, 255]));
   expect(await git(f.bare, "rev-parse", `${first.commit}^`)).toBe(f.base);
   const allowed = join(f.root, "allowed");

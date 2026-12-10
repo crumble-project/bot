@@ -77,7 +77,11 @@ async function fixture() {
       },
     },
     git: {
-      snapshot: async () => ({ base: "initial", bundle: "bundle" }),
+      snapshot: async (input) => ({
+        baseRef: input.ref ?? "trunk",
+        base: "initial",
+        bundle: "bundle",
+      }),
       publishResult: async (input) => {
         published.push(input);
         return {
@@ -186,6 +190,28 @@ test("a non-Soma bot receives instructions to change its chat model before Stati
   ).rejects.toThrow("choose a Soma chat model in this bot's settings");
   expect(f.attempts).toEqual([]);
   expect(await f.run(f.store.list("account", "bot"))).toEqual([]);
+});
+
+test("a retry with no ref retains its resolved base branch", async () => {
+  const f = await fixture();
+  const { ref: _ref, ...start } = f.start;
+  f.offline(true);
+  await expect(f.io.start(start, f.caller)).rejects.toThrow("offline");
+  f.offline(false);
+  await f.io.start(start, f.caller);
+  expect(await f.run(f.store.get("account", "job"))).toMatchObject({
+    ref: "trunk",
+  });
+  expect(f.requests).toEqual([
+    {
+      owner: "account",
+      id: "job",
+      base: "initial",
+      bundle: "bundle",
+      prompt: "Task",
+      model: "model",
+    },
+  ]);
 });
 
 test("an explicit retry uses the reserved start and discards its accepted payload", async () => {

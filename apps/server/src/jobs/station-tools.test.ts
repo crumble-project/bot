@@ -113,6 +113,7 @@ test("Pi dispatches a registered coding job and returns its receipt to the model
   const startSchema = schema.oneOf.find(
     (branch) => branch.properties.action.const === "start",
   )!;
+  expect(startSchema.required).not.toContain("ref");
   expect(startSchema.required).not.toContain("model");
   expect(startSchema.properties).not.toHaveProperty("model");
   const registry = createRegistry();
@@ -139,6 +140,7 @@ test("Pi dispatches a registered coding job and returns its receipt to the model
     expect((await submission.wait(BACKGROUND_CONTEXT)).status).toBe("done");
     const job = [...f.saved.values()][0];
     expect(job?.prompt).toBe(start.prompt);
+    expect(job?.ref).toBeUndefined();
     expect(received).toContain(job!.id);
   } finally {
     await harness.close(BACKGROUND_CONTEXT);
@@ -178,6 +180,12 @@ test("starts carry the reporter from trusted conversation receipts", async () =>
     prompt: "Fix the parser",
     reporter: { agentId: "reporter", executionId: "delegation-1" },
   });
+});
+
+test("an explicitly requested branch reaches dispatch unchanged", async () => {
+  const f = setup();
+  const result = await f.run({ ...start, ref: "release/v1" });
+  expect(f.saved.get(result.id)?.ref).toBe("release/v1");
 });
 
 test("owner chat starts do not invent a reporter", async () => {
