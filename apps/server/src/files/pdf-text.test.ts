@@ -98,7 +98,8 @@ describe("extractPdfText", () => {
         "PDF memory measurement unavailable",
       ]).toContain(real.reason);
   }, 60_000);
-  test("completion waits for an in-flight RSS sample", async () => {
+  test("completion keeps the worker measurable until an in-flight RSS sample settles", async () => {
+    let workerPid = 0;
     let release = () => {};
     let started = () => {};
     let observed = () => {};
@@ -121,7 +122,8 @@ describe("extractPdfText", () => {
           process.execPath,
           fileURLToPath(new URL("./pdf-worker.ts", import.meta.url)),
         ],
-        sampleRss: async (workerPid, signal) => {
+        sampleRss: async (pid, signal) => {
+          workerPid = pid;
           if (++samples === 2) {
             started();
             await Promise.race([
@@ -132,9 +134,8 @@ describe("extractPdfText", () => {
                 }),
               ),
             ]);
-            return 1024 * 1024;
           }
-          return samplePdfRss(workerPid, signal);
+          return samplePdfRss(pid, signal);
         },
         beforeInput: async (signal) => {
           await Promise.race([
@@ -158,7 +159,7 @@ describe("extractPdfText", () => {
           );
         }),
       ]);
-      await Bun.sleep(25);
+      expect(await samplePdfRss(workerPid)).toBeGreaterThan(0);
       expect(settled).toBe(false);
     } finally {
       release();
@@ -195,71 +196,104 @@ describe("extractPdfText", () => {
     });
   }
 
-  test("rejects an in-flight sample exceeding memory limit", async () => {
-    let started = () => {};
-    let release = () => {};
-    let observed = () => {};
-    let count = 0;
-    const sampling = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const frame = new Promise<void>((resolve) => {
-      observed = resolve;
-    });
-    const result = runPdfExtraction(
-      await fixture("text"),
-      { ms: 5000, memoryMib: 512 },
-      {
-        workerCommand: [
-          process.execPath,
-          fileURLToPath(new URL("./pdf-worker.ts", import.meta.url)),
-        ],
-        sampleRss: async (pid, signal) => {
-          if (++count === 1) return samplePdfRss(pid, signal);
-          started();
-          await Promise.race([
-            held,
-            new Promise<void>((resolve) =>
-              signal?.addEventListener("abort", () => resolve(), {
-                once: true,
-              }),
-            ),
-          ]);
-          return 513 * 1024 * 1024;
+  for (const [rss, reason] of [
+    [513 * 1024 * 1024, "PDF memory limit exceeded"],
+    [null, "PDF memory measurement unavailable"],
+  ] as const) {
+    test(`rejects an in-flight sample: ${reason}`, async () => {
+      let started = () => {};
+      let release = () => {};
+      let observed = () => {};
+      let count = 0;
+      const sampling = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const frame = new Promise<void>((resolve) => {
+        observed = resolve;
+      });
+      const result = runPdfExtraction(
+        await fixture("text"),
+        { ms: 5000, memoryMib: 512 },
+        {
+          workerCommand: [
+            process.execPath,
+            fileURLToPath(new URL("./pdf-worker.ts", import.meta.url)),
+          ],
+          sampleRss: async (pid, signal) => {
+            if (++count === 1) return samplePdfRss(pid, signal);
+            started();
+            await Promise.race([
+              held,
+              new Promise<void>((resolve) =>
+                signal?.addEventListener("abort", () => resolve(), {
+                  once: true,
+                }),
+              ),
+            ]);
+            return rss;
+          },
+          beforeInput: async (signal) => {
+            await Promise.race([
+              sampling,
+              new Promise<void>((resolve) =>
+                signal.addEventListener("abort", () => resolve(), {
+                  once: true,
+                }),
+              ),
+            ]);
+          },
+          onResultFrame: observed,
         },
-        beforeInput: async (signal) => {
-          await Promise.race([
-            sampling,
-            new Promise<void>((resolve) =>
-              signal.addEventListener("abort", () => resolve(), {
-                once: true,
-              }),
-            ),
-          ]);
-        },
-        onResultFrame: observed,
-      },
-    );
-    try {
-      await Promise.race([
-        frame,
-        result.then((failure) => {
-          throw new Error(
-            `Extraction ended before frame: ${JSON.stringify(failure)}`,
-          );
-        }),
-      ]);
-    } finally {
-      release();
-    }
-    expect(await result).toEqual({
-      kind: "failed",
-      reason: "PDF memory limit exceeded",
+      );
+      try {
+        await Promise.race([
+          frame,
+          result.then((failure) => {
+            throw new Error(
+              `Extraction ended before frame: ${JSON.stringify(failure)}`,
+            );
+          }),
+        ]);
+      } finally {
+        release();
+      }
+      expect(await result).toEqual({
+        kind: "failed",
+        reason,
+      });
+    }, 10000);
+  }
+
+  for (const [scenario, reason] of [
+    ["exit-without-ack", "PDF extraction failed"],
+    ["missing-receipt", "PDF extraction failed"],
+    ["stalled-exit", "PDF extraction timed out"],
+  ] as const) {
+    test(`rejects ${scenario}`, async () => {
+      expect(
+        await runPdfExtraction(
+          new Uint8Array(),
+          { ms: 1000, memoryMib: 512 },
+          {
+            workerCommand: [
+              process.execPath,
+              fileURLToPath(
+                new URL(
+                  "../../test/fixtures/pdf-protocol-worker.ts",
+                  import.meta.url,
+                ),
+              ),
+              scenario,
+            ],
+            sampleRss: async () => 1024 * 1024,
+          },
+        ),
+      ).toEqual({ kind: "failed", reason });
     });
-  }, 10000);
+  }
 
   test("rejects invalid extraction limits", async () => {
     expect(
