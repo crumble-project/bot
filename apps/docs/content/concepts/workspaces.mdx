@@ -43,8 +43,10 @@ file's location, so chatting never starts the machine just to read notes.
 ## Jobs
 
 A coding job runs a bounded task in Station against a snapshot of an explicit
-GitHub repository. The bot selects an exact Soma model ID from discovered models
-and sends the task prompt. Configure the optional
+GitHub repository. Crumble uses the bot's configured chat model with its exact
+Soma model ID; the bot sends only the repository and task prompt. If the chat
+model isn't available through Soma, no job starts. Choose a Soma chat model
+in the bot's settings before trying again. Configure the optional
 [Station connection](/self-hosting/configuration#station-coding-jobs) first.
 
 Station jobs don't share the bot's persistent workspace. They don't receive

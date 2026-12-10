@@ -5,6 +5,7 @@ import type { ToolExecutionApi } from "@earendil-works/pi-durable";
 import type { JsonValue, Context } from "@earendil-works/chord";
 import { z } from "zod";
 import { MAX_MESSAGE_CHARS } from "../shared/limits";
+import type { Agent } from "../contract/agents";
 import { SOMA_PROVIDER } from "../providers/soma/adapter";
 import type { StationAnswerInput } from "./station-client";
 const text = z.string().trim().min(1);
@@ -15,7 +16,6 @@ const input = z.discriminatedUnion("action", [
     owner: repositoryPart,
     repo: repositoryPart,
     prompt: text.max(MAX_MESSAGE_CHARS),
-    model: text,
     ref: text.optional(),
   }),
   z.strictObject({ action: z.literal("status"), id: text }),
@@ -43,6 +43,7 @@ export type StationToolIO = {
   start: (
     input: Extract<StationToolInput, { action: "start" }> & {
       id: string;
+      model: string;
       reporter: StationReporter | undefined;
     },
     caller: StationToolCaller,
@@ -61,11 +62,15 @@ export const stationJobId = (agentId: string, taskId: string) =>
 const output = (value: JsonValue) => ({
   output: [{ type: "text" as const, text: JSON.stringify(value) }],
 });
-export function stationTools(agentId: string, io: StationToolIO) {
+export function stationTools(
+  agentId: string,
+  io: StationToolIO,
+  chatModel: Pick<Agent, "provider" | "model">,
+) {
   const tool = defineTool({
     name: "coding_job",
     description:
-      "Start, inspect, stop a coding job, or answer its question as its reporter. Start requires an explicit GitHub owner/repo and exact canonical Soma model ID from discovered models, never an alias. Send only the bounded task prompt. Job IDs come from start; question IDs come from status. Answer with text.",
+      "Start, inspect, stop a coding job, or answer its question as its reporter. Start requires an explicit GitHub owner/repo. Crumble uses your bot's configured chat model, which must be served through Soma. Send only the bounded task prompt. Job IDs come from start; question IDs come from status. Answer with text.",
     parameters: Type.Unsafe<StationToolInput>(z.toJSONSchema(input)),
     replay: "safe",
     execute: async (args, api, context) => {
@@ -84,25 +89,40 @@ export function stationTools(agentId: string, io: StationToolIO) {
             : io[parsed.action](parsed.id, caller)),
         );
       }
-      await api.models.refresh({
-        providers: [SOMA_PROVIDER],
-        ...(context.abortSignal && { signal: context.abortSignal }),
-      });
+      const modelError =
+        "No coding job started: choose a Soma chat model in this bot's settings. Coding jobs require the bot's exact model to be available through Soma.";
+      if (chatModel.provider !== SOMA_PROVIDER) {
+        throw new Error(modelError);
+      }
+      try {
+        await api.models.refresh({
+          providers: [SOMA_PROVIDER],
+          ...(context.abortSignal && { signal: context.abortSignal }),
+        });
+      } catch {
+        context.abortSignal?.throwIfAborted();
+        throw new Error(
+          "No coding job started: Crumble could not check the bot's model through Soma. Check the Soma connection in Settings > Providers and try again.",
+        );
+      }
       const models = api.models.getModels(SOMA_PROVIDER);
       if (
         !models.some(
-          (m) => m.provider === SOMA_PROVIDER && m.id === parsed.model,
+          (m) => m.provider === SOMA_PROVIDER && m.id === chatModel.model,
         )
       ) {
-        throw new Error(
-          "Choose an exact canonical Soma model ID from discovered models",
-        );
+        throw new Error(modelError);
       }
       const reporter = await io.reporter(api, caller);
       context.abortSignal?.throwIfAborted();
       return output(
         await io.start(
-          { ...parsed, id: stationJobId(agentId, caller.taskId), reporter },
+          {
+            ...parsed,
+            model: chatModel.model,
+            id: stationJobId(agentId, caller.taskId),
+            reporter,
+          },
           caller,
         ),
       );
