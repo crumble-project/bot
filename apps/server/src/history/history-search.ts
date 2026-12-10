@@ -29,23 +29,11 @@ export type HistoryContext = { agentId: string };
 
 export type HistoryChat = { id: string; name: string };
 
-export type HistoryJob = {
-  id: string;
-  kind: "coding" | "desktop";
-  name: string;
-};
-
 export type HistorySource = {
   chat(context: HistoryContext): Promise<HistoryChat | null>;
   page(
     context: HistoryContext,
     chat: HistoryChat,
-    before?: string,
-  ): Promise<TranscriptPage>;
-  jobs?(context: HistoryContext): Promise<Array<HistoryJob>>;
-  jobPage?(
-    context: HistoryContext,
-    job: HistoryJob,
     before?: string,
   ): Promise<TranscriptPage>;
 };
@@ -57,11 +45,8 @@ export type HistorySender = {
   origin?: MessageOrigin;
 };
 
-export type HistoryScope = "chat" | "jobs" | "all";
-
 export type HistorySearchArgs = {
   query: string;
-  scope?: HistoryScope | undefined;
   includeTools?: boolean | undefined;
   from?: string | number | undefined;
   to?: string | number | undefined;
@@ -581,52 +566,16 @@ export class HistorySearch {
     this.entryNumbers.set(syncKey, known);
   }
 
-  private async sync(
-    context: HistoryContext,
-    scope: HistoryScope,
-    targetStream?: string,
-  ): Promise<HistoryChat> {
+  private async sync(context: HistoryContext): Promise<HistoryChat> {
     const chat = await this.source.chat(context);
 
     if (!chat || chat.id !== context.agentId) {
       throw new Error("History chat is unavailable or access is denied");
     }
 
-    if (
-      targetStream === CHAT_STREAM ||
-      (targetStream === undefined && scope !== "jobs")
-    ) {
-      await this.syncStream(chat, CHAT_STREAM, (before) =>
-        this.source.page(context, chat, before),
-      );
-    }
-
-    if (
-      this.source.jobs &&
-      this.source.jobPage &&
-      ((targetStream !== undefined && targetStream !== CHAT_STREAM) ||
-        (targetStream === undefined && scope !== "chat"))
-    ) {
-      const allJobs = await this.source.jobs(context);
-      const jobs =
-        targetStream !== undefined
-          ? allJobs.filter((job) => job.id === targetStream)
-          : allJobs;
-
-      if (targetStream !== undefined && jobs.length === 0) {
-        throw new Error(`History stream "${targetStream}" not found`);
-      }
-
-      const fetchJob = this.source.jobPage.bind(this.source);
-
-      for (const job of jobs) {
-        await this.syncStream(chat, job.id, (before) =>
-          fetchJob(context, job, before),
-        );
-      }
-    } else if (targetStream !== undefined && targetStream !== CHAT_STREAM) {
-      throw new Error(`History stream "${targetStream}" not found`);
-    }
+    await this.syncStream(chat, CHAT_STREAM, (before) =>
+      this.source.page(context, chat, before),
+    );
 
     return chat;
   }
@@ -636,13 +585,7 @@ export class HistorySearch {
     args: HistorySearchArgs,
   ): Promise<HistorySearchResult> {
     const ftsQuery = buildFtsQuery(args.query);
-    const scope: HistoryScope = args.scope ?? "chat";
-
-    if (scope !== "chat" && scope !== "jobs" && scope !== "all") {
-      throw new Error("scope must be 'chat', 'jobs', or 'all'");
-    }
-
-    const includeTools = args.includeTools ?? scope === "jobs";
+    const includeTools = args.includeTools ?? false;
     const fromTs = parseTimestampBound(args.from, "from");
     const toTs = parseTimestampBound(args.to, "to");
     const limit = clampInt(
@@ -668,18 +611,10 @@ export class HistorySearch {
       throw new Error("sender must be 'owner' or 'bot'");
     }
 
-    const chat = await this.sync(context, scope);
+    const chat = await this.sync(context);
 
     const clauses = ["messages_fts MATCH ?", "m.agent_id = ?"];
     const params: Array<string | number> = [ftsQuery, chat.id];
-
-    if (scope === "chat") {
-      clauses.push("m.stream_id = ?");
-      params.push(CHAT_STREAM);
-    } else if (scope === "jobs") {
-      clauses.push("m.stream_id != ?");
-      params.push(CHAT_STREAM);
-    }
 
     if (!includeTools) {
       clauses.push("m.is_tool = 0");
@@ -785,11 +720,11 @@ export class HistorySearch {
       throw new Error("from must be less than or equal to to");
     }
 
-    const chat = await this.sync(
-      context,
-      stream === CHAT_STREAM ? "chat" : "jobs",
-      stream,
-    );
+    if (stream !== CHAT_STREAM) {
+      throw new Error(`History stream "${stream}" not found`);
+    }
+
+    const chat = await this.sync(context);
 
     const toolFilter = includeTools ? "" : " AND is_tool = 0";
 

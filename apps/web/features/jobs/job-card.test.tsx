@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { JOB_FAILURE_EVENT } from "@crumble/server/contract/tools";
 import type { Message } from "@/features/chat/api";
 import type { CardChat } from "@/features/chat/message-card";
-import { jobFailureEvent } from "./job-card";
+import { jobFailureEvent, jobResult } from "./job-card";
 
 const failure: Message = {
   id: "a:1:0",
@@ -22,6 +22,21 @@ const chat: CardChat = {
   jobStatus: () => {},
   onOpenJob: () => {},
 };
+
+test("an old working result is unavailable without a live job", () => {
+  const card = jobResult({
+    ...failure,
+    role: "toolResult",
+    kind: undefined,
+    toolName: "coding",
+    toolDetails: { name: "builder", status: "working" },
+  })!;
+
+  const markup = renderToStaticMarkup(card(chat));
+
+  expect(markup).toContain("Unavailable");
+  expect(markup).not.toContain("Working");
+});
 
 test("a failed job's event shows its reason", () => {
   const card = jobFailureEvent(failure)!;

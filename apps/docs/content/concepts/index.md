@@ -20,17 +20,17 @@ Built-in capabilities are available to every bot. There are no per-bot capabilit
 Every bot can run [automations](/concepts/schedules-and-integrations#automations) and use code mode.
 Some features need a configured provider, workspace, or integration:
 
-| Capability       | What the bot can do                                                     | Details                                                                           |
-| ---------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| **Memory**       | Save facts to its private memory and to memory shared with your bots.   | [Memory and Skills](/concepts/memory-and-skills)                                  |
-| **Messaging**    | Ask your other bots questions, or hand work to them.                    | [Messaging Other Bots](/concepts/schedules-and-integrations#messaging-other-bots) |
-| **Coding**       | Edit files and run commands in its workspace, itself or in coding jobs. | [Workspaces and Jobs](/concepts/workspaces)                                       |
-| **Bot desktop**  | Use a graphical desktop with a browser in its workspace.                | [Workspaces and Jobs](/concepts/workspaces)                                       |
-| **Integrations** | Use tools from MCP servers you connect.                                 | [MCP Integrations](/concepts/schedules-and-integrations#mcp-integrations)         |
-| **Web search**   | Search the web and read pages.                                          | [Web Search](/concepts/web-search)                                                |
-| **Create bots**  | Propose new bots, which you edit, approve, or decline in the bot chat.  | [Request Cards](/clients/web#request-cards)                                       |
+| Capability       | What the bot can do                                                    | Details                                                                           |
+| ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| **Memory**       | Save facts to its private memory and to memory shared with your bots.  | [Memory and Skills](/concepts/memory-and-skills)                                  |
+| **Messaging**    | Ask your other bots questions, or hand work to them.                   | [Messaging Other Bots](/concepts/schedules-and-integrations#messaging-other-bots) |
+| **Coding**       | Edit files and run commands directly in its workspace.                 | [Workspaces and Jobs](/concepts/workspaces)                                       |
+| **Bot desktop**  | Desktop infrastructure only; desktop jobs are unavailable.             | [Workspaces and Jobs](/concepts/workspaces)                                       |
+| **Integrations** | Use tools from MCP servers you connect.                                | [MCP Integrations](/concepts/schedules-and-integrations#mcp-integrations)         |
+| **Web search**   | Search the web and read pages.                                         | [Web Search](/concepts/web-search)                                                |
+| **Create bots**  | Propose new bots, which you edit, approve, or decline in the bot chat. | [Request Cards](/clients/web#request-cards)                                       |
 
-Coding and bot desktop need a server that supports workspaces. See
+Direct workspace tools need a server that supports workspaces. Coding and desktop jobs are unavailable until Station integration. See
 [Set Up Workspaces](/self-hosting/workspaces).
 
 ## Visuals and Reactions

@@ -1,4 +1,4 @@
-import { expect } from "bun:test";
+import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -14,9 +14,10 @@ import { Effect } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { HistorySearch } from "./history-search";
 import { historySource } from "./history-tools";
+import { AgentRuntime } from "../bots/runtime";
 import { standaloneBots } from "../bots/bots-test-support";
 import { Store } from "../../test/support/store";
-import { axonRuntime, axonTest as test } from "../../test/support/axon-runtime";
+import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 
 test("history search keeps committed assistant messages visible across turn completion", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bot-history-active-"));
@@ -39,8 +40,9 @@ test("history search keeps committed assistant messages visible across turn comp
   models.setProvider(faux.provider);
   const store = new Store(dir);
 
-  const runtime = axonRuntime(
-    {
+  const runtime = new AgentRuntime(
+    join(dir, "agents"),
+    runtimeCallbacks({
       models,
       extensions: () => [
         defineExtension({
@@ -58,8 +60,7 @@ test("history search keeps committed assistant messages visible across turn comp
           ],
         }),
       ],
-    },
-    { dataDir: join(dir, "agents") },
+    }),
   );
 
   const service = standaloneBots(store, runtime);

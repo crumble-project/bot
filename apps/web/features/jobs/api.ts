@@ -9,9 +9,6 @@ export type JobRef = { kind: JobKind; name: string };
 
 export type Job = z.infer<typeof codingJobsResponse>["jobs"][number];
 
-const ACTIVE_REFRESH_MS = 3000;
-const IDLE_REFRESH_MS = 15_000;
-
 export const jobsQuery = (id: string, kind: JobKind) =>
   queryOptions({
     queryKey: ["jobs", id, kind],
@@ -23,12 +20,7 @@ export const jobsQuery = (id: string, kind: JobKind) =>
           { signal },
         )
       ).jobs,
-    refetchOnMount: "always",
-
-    refetchInterval: (query) =>
-      query.state.data?.some((job) => job.status === "working" || job.question)
-        ? ACTIVE_REFRESH_MS
-        : IDLE_REFRESH_MS,
+    staleTime: Infinity,
   });
 
 export const useJobs = (id: string, kind: JobKind) =>

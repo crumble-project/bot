@@ -36,7 +36,7 @@ pieces fit.
 
 ## Run credential-free local development
 
-Use Bun 1.4.4 and Node.js 24 or later. Bots run on the `axon` binary: put it on `PATH`, or set `CRUMBLE_AXON_BIN` to its path. The server image includes it. From the `bot` root:
+Use Bun 1.4.4 and Node.js 24 or later. Bot chat runs in-process on Pi, without a separate agent binary or runtime selector. From the `bot` root:
 
 1. Start Crumble and Emulate:
 
@@ -50,6 +50,7 @@ Use Bun 1.4.4 and Node.js 24 or later. Bots run on the `axon` binary: put it on 
 5. Send the bot a message.
 
 Emulate returns scripted responses through Pi's real HTTP transport, without provider keys or model inference.
+Coding and desktop jobs are unavailable until Station integration; keep existing job contracts unchanged.
 The model picker offers only these local scenarios:
 
 | Model          | Behavior                                                                                |

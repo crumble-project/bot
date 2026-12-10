@@ -138,7 +138,7 @@ function CredentialFields({
           onChange={(event) => onName(event.target.value.toUpperCase())}
         />
         <FieldDescription>
-          The environment variable coding jobs see.
+          The environment variable workspace commands see.
         </FieldDescription>
       </Field>
       <Field>

@@ -1,6 +1,4 @@
-import { expect } from "bun:test";
-import { Effect } from "effect";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -9,22 +7,18 @@ import {
   fauxAssistantMessage,
   fauxProvider,
   fauxToolCall,
-  type FauxResponseFactory,
 } from "@earendil-works/pi-ai/providers/faux";
+import { AgentRuntime } from "../bots/runtime";
 import { Store } from "../../test/support/store";
-import { AxonAgentRuntime } from "../axon/axon-agent-runtime";
-import { resolveRealAxonBin } from "../../test/support/axon-bin";
-import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 import { standaloneBots } from "../bots/bots-test-support";
 import { coordinationExtension } from "./coordination";
 import { standaloneMessaging } from "./bot-messaging-test-support";
 import { accessOf, noServices } from "../shared/runner";
-import { axonRuntime, axonTest } from "../../test/support/axon-runtime";
-import { until } from "../../test/support/until";
+import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 
-axonTest(
-  "a real faux turn asks another bot and only exposes its answer",
-  async () => {
+test.each(["ask_bot", "delegate"] as const)(
+  "a real %s turn exposes only the other bot's answer",
+  async (tool) => {
     const dir = mkdtempSync(join(tmpdir(), "bot-messaging-e2e-"));
     const sourceId = "00000000-0000-4000-8000-000000000111";
     const targetId = "00000000-0000-4000-8000-000000000112";
@@ -42,13 +36,45 @@ axonTest(
           );
 
           return fauxAssistantMessage(
-            fauxToolCall("ask_bot", {
-              recipient: "@Bot2",
-              message: "How do you feel?",
-            }),
+            fauxToolCall(
+              tool,
+              tool === "ask_bot"
+                ? {
+                    recipient: "@Bot2",
+                    message: "How do you feel?",
+                  }
+                : {
+                    agentId: targetId,
+                    task: "How do you feel?",
+                  },
+            ),
             { stopReason: "toolUse" },
           );
         },
+        ...(tool === "delegate"
+          ? [
+              (context: { messages: Message[] }) => {
+                const result = context.messages.findLast(
+                  (message) => message.role === "toolResult",
+                );
+                if (!result || !Array.isArray(result.content))
+                  throw new Error("Missing delegation receipt");
+                const text = result.content
+                  .flatMap((block) =>
+                    block.type === "text" ? [block.text] : [],
+                  )
+                  .join("");
+                const receipt = JSON.parse(text);
+                return fauxAssistantMessage(
+                  fauxToolCall("delegation_status", {
+                    executionId: receipt.executionId,
+                    waitSeconds: 1,
+                  }),
+                  { stopReason: "toolUse" },
+                );
+              },
+            ]
+          : []),
         (context) => {
           expect(JSON.stringify(context.messages)).toContain("I feel fine.");
 
@@ -109,16 +135,16 @@ axonTest(
         },
         targetId,
       );
-      let service!: ReturnType<typeof standaloneBots<Store, AxonAgentRuntime>>;
+      let service!: ReturnType<typeof standaloneBots<Store>>;
 
-      const runtime = axonRuntime(
-        {
+      const runtime = new AgentRuntime(
+        dir,
+        runtimeCallbacks({
           models,
           extensions: (agent) => [
             coordinationExtension(agent, standaloneMessaging(service)),
           ],
-        },
-        { dataDir: dir },
+        }),
       );
 
       service = standaloneBots(store, runtime);
@@ -223,7 +249,7 @@ axonTest(
         ),
       ).toHaveLength(2);
       await runtime.close();
-      const reopened = axonRuntime({ models }, { dataDir: dir });
+      const reopened = new AgentRuntime(dir, runtimeCallbacks({ models }));
 
       try {
         const persisted = (await reopened.history(source)).messages.filter(
@@ -259,317 +285,4 @@ axonTest(
       rmSync(dir, { recursive: true, force: true });
     }
   },
-);
-
-const MAGNUM = "00000000-0000-4000-8000-000000000121";
-const CODER = "00000000-0000-4000-8000-000000000122";
-
-const textOf = (message: Message) =>
-  (Array.isArray(message.content)
-    ? message.content
-    : [{ type: "text" as const, text: message.content }]
-  )
-    .flatMap((block) => (block.type === "text" ? [block.text] : []))
-    .join("");
-
-const toolCall = (name: string, args: Parameters<typeof fauxToolCall>[1]) =>
-  fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
-
-const lastOf = (context: { messages: Message[] }) =>
-  context.messages.findLast((message) => message.role !== "system")!;
-
-const toolsOf = (context: { messages: Message[] }) =>
-  context.messages.flatMap((message) =>
-    message.role === "system"
-      ? (message.toolsAdded ?? []).map((tool) => tool.name)
-      : [],
-  );
-
-const magnumScript: FauxResponseFactory = (context) => {
-  const last = lastOf(context);
-  const text = textOf(last);
-  const questionId = /questionId "([^"]+)"/.exec(text)?.[1];
-
-  if (last.role === "user" && questionId)
-    return toolCall("answer_job_question", { questionId, answer: "blue" });
-
-  if (last.role === "toolResult") return fauxAssistantMessage("Done.");
-
-  return toolCall("delegate", { agentId: CODER, task: "Build the site" });
-};
-
-const coderScript =
-  (asking: Promise<void>): FauxResponseFactory =>
-  async (context) => {
-    const last = lastOf(context);
-    const text = textOf(last);
-
-    if (toolsOf(context).includes("ask_owner")) {
-      if (last.role === "user" && text.includes("answered your question"))
-        return fauxAssistantMessage(`Used ${text}`);
-
-      await asking;
-
-      return toolCall("ask_owner", {
-        question: "Which color?",
-        options: ["blue", "red"],
-      });
-    }
-
-    if (text.startsWith("[coding job"))
-      return fauxAssistantMessage("The job is finished.");
-
-    if (last.role === "toolResult")
-      return fauxAssistantMessage("Started the job.");
-
-    return toolCall("coding", {
-      action: "start",
-      name: "builder",
-      message: "Build the site",
-    });
-  };
-
-async function delegatedBuild(asking: Promise<void>) {
-  const dir = mkdtempSync(join(tmpdir(), "bot-messaging-jobs-"));
-  const workspace = join(dir, "workspace");
-  await Bun.write(join(workspace, ".keep"), "");
-
-  const faux = (name: string, steps: FauxResponseFactory) => {
-    const provider = fauxProvider({
-      provider: name,
-      models: [{ id: "test" }],
-    });
-
-    provider.setResponses(Array.from({ length: 30 }, () => steps));
-
-    return provider.provider;
-  };
-
-  const models = createModels();
-  models.setProvider(faux("faux-magnum", magnumScript));
-  models.setProvider(faux("faux-coder", coderScript(asking)));
-
-  const store = new Store(dir);
-
-  const bot = (name: string, tools: string[], delegates: string[]) => ({
-    name,
-    description: "",
-    instructions: "",
-    provider: `faux-${name.toLowerCase()}`,
-    model: "test",
-    enabled: true,
-    tools,
-    mcpServers: [],
-    delegates,
-  });
-
-  const magnum = store.createAgent(
-    bot("Magnum", ["delegate"], [CODER]),
-    MAGNUM,
-  );
-
-  const coder = store.createAgent(bot("Coder", ["coding"], []), CODER);
-
-  let service!: ReturnType<typeof standaloneBots<Store, AxonAgentRuntime>>;
-
-  const runtime = new AxonAgentRuntime(
-    dir,
-    runtimeCallbacks({
-      models,
-      extensions: (agent) => [
-        coordinationExtension(agent, standaloneMessaging(service)),
-      ],
-    }),
-    {
-      axonBin: resolveRealAxonBin().axonBin,
-      cwd: workspace,
-      workspaces: {
-        keepAwake: () => () => {},
-        sync: () => Effect.void,
-        env: () => new NodeExecutionEnv({ cwd: workspace }),
-      },
-    },
-  );
-
-  service = standaloneBots(store, runtime);
-
-  const messaging = accessOf(standaloneMessaging(service), noServices, [
-    "recipients",
-  ]);
-
-  const stopRelay = runtime.onJobQuestion(async (asked) => {
-    await messaging.relayQuestion(asked);
-  });
-
-  const sent = await service.sendChat(
-    magnum.id,
-    "Have Coder build the site",
-    "00000000-0000-4000-8000-000000000123",
-  );
-
-  await runtime.wait(sent.submissionId!, magnum);
-  const delegation = store.listExecutions(CODER)[0]!;
-  await runtime.wait(delegation.submissionId!, coder);
-
-  const coderMessages = async () =>
-    (await runtime.history(store.getAgent(CODER)!)).messages;
-
-  const close = async () => {
-    stopRelay();
-    await service.close();
-    rmSync(dir, { recursive: true, force: true });
-  };
-
-  return {
-    store,
-    service,
-    runtime,
-    messaging,
-    magnum,
-    coder,
-    delegation,
-    coderMessages,
-    close,
-  };
-}
-
-axonTest(
-  "a delegation whose bot started a job stays pending until the job's report is answered",
-  async () => {
-    let ask!: () => void;
-    const world = await delegatedBuild(
-      new Promise((resolve) => (ask = resolve)),
-    );
-
-    try {
-      const { messaging, delegation } = world;
-
-      await until(
-        () => world.store.getExecution(delegation.id)?.status === "done",
-      );
-
-      expect(
-        await messaging.result(MAGNUM, delegation.id, { waitMs: 200 }),
-      ).toMatchObject({ status: "running", response: [] });
-
-      ask();
-
-      await until(
-        async () =>
-          (await messaging.result(MAGNUM, delegation.id)).status === "done",
-      );
-
-      const answer = await messaging.result(MAGNUM, delegation.id);
-
-      expect(answer.response.at(-1)).toBe("The job is finished.");
-      expect(answer.error).toBeNull();
-
-      const cards = (await world.runtime.history(world.magnum)).messages
-        .filter((message) => message.kind === "bot-message")
-        .map((message) => message.communication?.status);
-
-      expect(cards).toEqual(["sent", "done"]);
-    } finally {
-      await world.close();
-    }
-  },
-  20_000,
-);
-
-axonTest(
-  "a job's question goes to the bot that delegated its task, whose answer resumes the job",
-  async () => {
-    const world = await delegatedBuild(Promise.resolve());
-
-    try {
-      const { store, runtime, service } = world;
-
-      const relayed = async () =>
-        (await runtime.history(store.getAgent(MAGNUM)!)).messages.find(
-          (message) =>
-            message.role === "user" && message.content.includes("Which color?"),
-        );
-
-      await until(async () => (await relayed()) !== undefined);
-      expect((await relayed())?.origin).toEqual({
-        kind: "bot",
-        agentId: CODER,
-        name: "Coder",
-      });
-
-      const card = (await world.coderMessages()).find(
-        (message) => message.kind === "job-question",
-      );
-
-      expect(card?.content).toBe("Which color?");
-
-      await until(async () =>
-        (await world.coderMessages()).some(
-          (message) =>
-            message.origin?.kind === "coding" &&
-            message.content ===
-              "Used Magnum, the bot that delegated your task, answered your question: blue",
-        ),
-      );
-
-      await expect(
-        service.answerJob(CODER, "coding", {
-          name: "builder",
-          questionId: card!.jobQuestion!.id,
-          text: "red",
-        }),
-      ).rejects.toThrow("The job no longer waits on this question");
-      expect(
-        store
-          .listExecutions(MAGNUM)
-          .filter((execution) =>
-            execution.requestId.startsWith("job-question:"),
-          ),
-      ).toHaveLength(1);
-    } finally {
-      await world.close();
-    }
-  },
-  20_000,
-);
-
-axonTest(
-  "a job's question stays with the owner when the delegating bot is disabled",
-  async () => {
-    let ask!: () => void;
-    const world = await delegatedBuild(
-      new Promise((resolve) => (ask = resolve)),
-    );
-
-    try {
-      const { store, service } = world;
-      store.updateAgent(MAGNUM, { enabled: false });
-      ask();
-
-      const card = async () =>
-        (await world.coderMessages()).find(
-          (message) => message.kind === "job-question",
-        );
-
-      await until(async () => (await card()) !== undefined);
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(store.listExecutions(MAGNUM)).toHaveLength(1);
-
-      await service.answerJob(CODER, "coding", {
-        name: "builder",
-        questionId: (await card())!.jobQuestion!.id,
-        text: "red",
-      });
-
-      await until(async () =>
-        (await world.coderMessages()).some(
-          (message) =>
-            message.content === "Used The owner answered your question: red",
-        ),
-      );
-    } finally {
-      await world.close();
-    }
-  },
-  20_000,
 );

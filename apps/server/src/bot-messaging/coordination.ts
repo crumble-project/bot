@@ -27,7 +27,7 @@ const delegateTool = (agent: Agent, messaging: Messaging) =>
   defineTool({
     name: "delegate",
     description:
-      "Start a bounded task with a permitted bot by ID. Returns a receipt immediately. For a question whose answer you need in this turn, use ask_bot instead. If the bot starts or messages a coding or desktop job for the task, the task stays pending until the job reports and the bot answers the report. A question the job asks may come to you first: answer it with answer_job_question from your brief, or tell the owner when only they can decide.",
+      "Start a bounded task with a permitted bot by ID. Returns a receipt immediately. For a question whose answer you need in this turn, use ask_bot instead.",
     parameters: Type.Object({
       agentId: Type.String(),
       task: Type.String({ minLength: 1, maxLength: MAX_MESSAGE_CHARS }),
@@ -53,7 +53,7 @@ const delegateTool = (agent: Agent, messaging: Messaging) =>
 const delegationStatusTool = (agent: Agent, messaging: Messaging) =>
   defineTool({
     name: "delegation_status",
-    description: `Read the status and completed answer of a bot message or task you sent. Other chat turns and private memory stay inaccessible. A task stays pending while jobs the bot started for it work, which can take long; its answer then includes the bot's reply to each job report, and a failed or stopped job fails the task. Optionally wait up to ${MAX_WAIT_SECONDS} seconds for the answer; if still pending, report that honestly instead of repeatedly checking.`,
+    description: `Read the status and completed answer of a bot message or task you sent. Other chat turns and private memory stay inaccessible. Optionally wait up to ${MAX_WAIT_SECONDS} seconds for the answer; if still pending, report that honestly instead of repeatedly checking.`,
     parameters: Type.Object({
       executionId: Type.String(),
       waitSeconds: Type.Optional(
@@ -127,39 +127,12 @@ const askBotTool = (agent: Agent, messaging: Messaging) =>
     },
   });
 
-const answerJobQuestionTool = (agent: Agent, messaging: Messaging) =>
-  defineTool({
-    name: "answer_job_question",
-    description:
-      "Answer a question that a job asked about a task you delegated; the job resumes with your answer. Answer only what your brief or knowledge settles; when the decision is the owner's, tell the owner instead. Fails when the owner already answered.",
-    parameters: Type.Object({
-      questionId: Type.String({ minLength: 1, maxLength: 200 }),
-      answer: Type.String({ minLength: 1, maxLength: MAX_MESSAGE_CHARS }),
-    }),
-    structuredOutputSchema: Type.Object({
-      agentId: Type.String(),
-      agent: Type.String(),
-      job: Type.String(),
-    }),
-    replay: "unsafe",
-    execute: async (args) =>
-      toolOutput(
-        await Effect.runPromise(
-          messaging.answerQuestion(agent.id, {
-            questionId: args.questionId,
-            answer: args.answer,
-          }),
-        ),
-      ),
-  });
-
 export function coordinationExtension(agent: Agent, messaging: Messaging) {
   const tools = [
     delegateTool(agent, messaging),
     delegationStatusTool(agent, messaging),
     listBotsTool(agent, messaging),
     askBotTool(agent, messaging),
-    answerJobQuestionTool(agent, messaging),
   ];
 
   return defineExtension({

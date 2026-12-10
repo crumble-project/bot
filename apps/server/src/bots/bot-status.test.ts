@@ -1,3 +1,4 @@
+import { test, describe } from "bun:test";
 import {
   afterEach,
   expect,
@@ -8,7 +9,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
-import type { Message } from "@earendil-works/pi-ai";
 import type { Extension } from "@earendil-works/pi-durable";
 import {
   fauxAssistantMessage,
@@ -19,15 +19,8 @@ import {
 import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
 import { Context, Effect, Layer, Scope } from "effect";
 import { testAPI } from "../../test/support/api";
-import { jobNeeds } from "../app/job-wiring";
-import { Plugins } from "../plugins/plugins";
 import { startServer } from "../app/server";
-import {
-  axonRuntime,
-  axonTest as test,
-  scriptedSomaServer,
-  describeAxon as describe,
-} from "../../test/support/axon-runtime";
+import { agentRuntime, scriptedSomaServer } from "../../test/support/runtime";
 import { Store } from "../../test/support/store";
 import type { Runner } from "../shared/runner";
 import { until } from "../../test/support/until";
@@ -40,7 +33,6 @@ import { MARK_QUESTION_TOOL_NAME } from "../contract/tools";
 import { scheduleRequest } from "../shared/request-ids";
 import { standaloneBots } from "./bots-test-support";
 import { markQuestionExtension } from "./mark-question";
-import type { FauxResponseFactory } from "@earendil-works/pi-ai/providers/faux";
 
 setDefaultTimeout(30_000);
 
@@ -64,7 +56,6 @@ type StatusFrame = { agentId: string; status: string };
 
 type SetupOptions = {
   extensions?: Array<Extension>;
-  jobs?: boolean;
   tokensPerSecond?: number;
 };
 
@@ -88,7 +79,7 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
 
   const service = standaloneBots(
     store,
-    axonRuntime(
+    agentRuntime(
       {
         models,
         extensions: () => [
@@ -99,15 +90,6 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
       { dataDir: dir },
     ),
   );
-
-  if (options.jobs) {
-    service.effects.runSync(
-      Layer.buildWithScope(
-        jobNeeds.pipe(Layer.provide(Layer.succeed(Plugins, []))),
-        Scope.makeUnsafe(),
-      ),
-    );
-  }
 
   closers.push(() => service.close());
 
@@ -417,17 +399,6 @@ describe("bot status over HTTP", () => {
   });
 });
 
-const messageText = (message: Message) =>
-  (Array.isArray(message.content)
-    ? message.content
-    : [{ type: "text" as const, text: message.content }]
-  )
-    .flatMap((block) => (block.type === "text" ? [block.text] : []))
-    .join("");
-
-const call = (name: string, args: Record<string, string>) =>
-  fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
-
 function gate() {
   let open!: () => void;
 
@@ -438,151 +409,7 @@ function gate() {
   return { opened, open };
 }
 
-function jobScript(work: Promise<void>): Array<FauxResponseFactory> {
-  const step: FauxResponseFactory = async (context) => {
-    const tools = context.messages.flatMap((message) =>
-      message.role === "system"
-        ? (message.toolsAdded ?? []).map((tool) => tool.name)
-        : [],
-    );
-
-    const last = context.messages.findLast(
-      (message) => message.role !== "system",
-    )!;
-
-    const text = messageText(last);
-
-    if (tools.includes("ask_owner")) {
-      if (last.role === "user" && text.includes("answered")) {
-        return fauxAssistantMessage([fauxText("Used the answer.")]);
-      }
-
-      if (text === "ask") {
-        return call("ask_owner", { question: "Which color?" });
-      }
-      await work;
-
-      return fauxAssistantMessage([fauxText("Worked.")]);
-    }
-
-    if (text.startsWith("[coding job")) {
-      return fauxAssistantMessage([fauxText("The job is finished.")]);
-    }
-
-    if (text.includes("Start work") || text.includes("Start asking")) {
-      return call("coding", {
-        action: "start",
-        name: "builder",
-        message: text.includes("Start work") ? "work" : "ask",
-      });
-    }
-
-    if (text.includes("Stop it")) {
-      return call("coding", { action: "stop", name: "builder" });
-    }
-
-    return fauxAssistantMessage([fauxText("Okay.")]);
-  };
-
-  return Array.from({ length: 40 }, () => step);
-}
-
-const askedQuestion = async (
-  request: (path: string, init?: RequestInit) => Promise<Response> | Response,
-  agentId: string,
-) => {
-  const listed = (await (
-    await request(`/v1/agents/${agentId}/coding-jobs`)
-  ).json()) as { jobs: Array<{ name: string; question?: { id: string } }> };
-
-  return listed.jobs[0]?.question;
-};
-
-const answer = (
-  request: (path: string, init?: RequestInit) => Promise<Response> | Response,
-  agentId: string,
-  questionId: string,
-) =>
-  request(`/v1/agents/${agentId}/coding-jobs/builder/answer`, {
-    method: "POST",
-    body: JSON.stringify({ questionId, text: "blue" }),
-  });
-
-describe("bot status from jobs and polling", () => {
-  test("a working job keeps the bot working until it reports", async () => {
-    const work = gate();
-    const { app, bot, say, statusOf } = setup(jobScript(work.opened), {
-      jobs: true,
-    });
-    const agent = bot("Builder", ["coding"]);
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
-
-    await say(agent.id, "Start work");
-    await until(() => events.of(agent.id).includes("working"));
-    await Bun.sleep(1500);
-    expect(await statusOf(agent.id)).toBe("working");
-    expect(events.of(agent.id).at(-1)).toBe("working");
-
-    work.open();
-    await until(async () => (await statusOf(agent.id)) === "idle");
-    await until(() => events.of(agent.id).at(-1) === "idle");
-    expect(noRepeats(events.of(agent.id))).toBe(true);
-  });
-
-  test("a job's question turns the bot to question until it is answered", async () => {
-    const work = gate();
-
-    const { app, bot, say, statusOf, request } = setup(jobScript(work.opened), {
-      jobs: true,
-    });
-    const agent = bot("Builder", ["coding"]);
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
-
-    await say(agent.id, "Start asking");
-    await until(() => events.of(agent.id).at(-1) === "question");
-    await Bun.sleep(1200);
-    expect(await statusOf(agent.id)).toBe("question");
-    const question = await askedQuestion(request, agent.id);
-    expect(question).toBeDefined();
-
-    expect((await answer(request, agent.id, question!.id)).status).toBe(204);
-    await until(async () => (await statusOf(agent.id)) === "idle");
-    await until(() => events.of(agent.id).at(-1) === "idle");
-    expect(noRepeats(events.of(agent.id))).toBe(true);
-  });
-
-  test("a job stopped with a pending question still lists it and can still be answered", async () => {
-    const work = gate();
-
-    const { app, bot, say, statusOf, request, store } = setup(
-      jobScript(work.opened),
-      { jobs: true },
-    );
-    const agent = bot("Builder", ["coding"]);
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
-
-    await say(agent.id, "Start asking");
-    await until(() => events.of(agent.id).at(-1) === "question");
-    const question = await askedQuestion(request, agent.id);
-
-    const stopping = await (await say(agent.id, "Stop it")).json();
-    await until(() => {
-      const status = store.getExecution(stopping.id)?.status;
-
-      return status === "done" || status === "failed";
-    });
-    await Bun.sleep(500);
-
-    expect(await askedQuestion(request, agent.id)).toEqual(question);
-    expect(await statusOf(agent.id)).toBe("idle");
-
-    expect((await answer(request, agent.id, question!.id)).status).toBe(204);
-    await until(async () => (await statusOf(agent.id)) === "idle");
-  });
-
+describe("bot status polling", () => {
   test("the poll moves a running turn from thinking to working", async () => {
     const thought = gate();
 

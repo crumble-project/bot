@@ -1,58 +1,55 @@
 ---
 title: Logins
-description: Let a bot's desktop jobs sign in to websites without the bot seeing the password.
+description: Retained login settings and desktop sign-in contracts for Station integration.
 sidebar:
   order: 7
 ---
 
+> Desktop jobs are unavailable until Station integration. Login settings and API contracts remain, but the job workflow described here is not currently runnable.
+
 A login is a username and password, with an optional one-time code, that you
-give one bot for a list of hosts. When a desktop job reaches a sign-in page on
-one of those hosts, Crumble fills the login into the page. The bot never sees
-the password.
+give one bot for a list of hosts. Under the retained desktop job contract, Crumble filled the login into sign-in pages on those hosts without showing the bot the password. This workflow is unavailable today.
 
 Logins and [credentials](/concepts/credentials) solve different problems:
 
 | Kind           | For                          | Does the value enter the workspace?                                 |
 | -------------- | ---------------------------- | ------------------------------------------------------------------- |
-| **Credential** | API calls from coding jobs   | No. The job only sees a placeholder.                                |
+| **Credential** | Workspace API commands       | No. Commands only see a placeholder.                                |
 | **Login**      | Sign-in pages in the desktop | Yes. The page holds it once it's filled, as in any browser sign-in. |
 
-## How Filling Works
+## Retained filling contract
 
-The desktop job reads the sign-in page, then asks Crumble to fill a field, such
-as the password, into one of the page's inputs. Crumble checks the page before
-it types anything:
+The following describes the earlier desktop job behavior, not an available tool.
+
+The desktop job read the sign-in page, then asked Crumble to fill a field, such
+as the password. Crumble checked the page before typing anything:
 
 - The page is served over `https`.
 - The page's host is one of the login's hosts.
 - The field is a text field of the page itself, not of a frame embedded in it.
 
-If any check fails, nothing is typed and the job is told why.
+If any check failed, nothing was typed and the job received the reason.
 
 `*.example.com` covers every subdomain of `example.com`, but not `example.com`
 itself. If you want both, list both.
 
-A desktop job that finds no login for a sign-in page says so in its answer and
-names the host.
+A desktop job without a matching login named the host in its answer.
 
 Chromium's own password manager is turned off on bot desktops, so it doesn't
 save a filled password behind your back.
 
 ## What the Bot Sees
 
-The bot and its desktop jobs see each login's name and hosts, never its
-values. The password is also replaced in everything the job reads back from
-the desktop, such as page text, for as long as the bot exists. While the
-browser a password was typed into is still running, the job gets no
-screenshots, because a screenshot could show it. This protection applies across
-desktop jobs, including jobs that resume after another job fills a password.
-When the browser restarts, screenshots return, but historical passwords remain
-replaced. If Crumble can't read the safety records, it refuses the desktop call.
+Under the retained contract, bots and desktop jobs saw login names and hosts, never stored values. Passwords were replaced in desktop readbacks, such as page text, for as long as the bot existed.
+
+After a password fill, screenshots were blocked until the browser restarted, including across jobs. Historical passwords remained replaced after that restart. If safety records couldn't be read, Crumble refused the desktop call.
 
 The username and one-time code are less protected. A page that says "Signed in
 as ada@example.com" tells the bot the username.
 
-## Adding a Login
+## Configure a login
+
+You can retain or edit login settings for Station integration. Saving a login doesn't enable website sign-in today.
 
 Open **Settings** > **Logins**, select **New login**, pick the bot, and fill
 in:
@@ -84,18 +81,13 @@ Over the API, send the login to `PUT /v1/agents/{id}/logins/{name}`:
 Send `"one_time_code": null` to remove a login's one-time code.
 `GET /v1/agents/{id}/logins` lists a bot's logins, without values.
 
-## When a Bot Asks for a Login
+## Retained login request contract
 
-When a desktop job reaches a sign-in page that no login covers, the bot can ask
-you for one. The request shows up as a card in the bot chat with the login's
-name and hosts, and under **Waiting for you** in **Settings** > **Logins** with
-the bot's reason.
+The following describes earlier job requests. No desktop job can request or use a login today.
 
-Select **Add login** to fill it in, or **Decline**. Either way, the bot gets a
-message and takes a turn.
+Previously, a desktop job without a matching login could prompt the bot to request one. The card showed the name and hosts in chat and under **Waiting for you** in **Settings** > **Logins**.
 
-**Check the hosts the bot proposed before you save.** The login is filled only
-into pages on them, and they're the bot's guess, not yours.
+**Add login** and **Decline** answered the request and sent the bot a message. The owner needed to check the proposed hosts before saving; the hosts came from the bot, not the owner.
 
 Over the API, the request is listed under `requests` in
 `GET /v1/agents/{id}/logins`. Saving a login with the same name answers it, and
@@ -121,9 +113,9 @@ instead of `fields`.
 Crumble reads every reference once when you save, and saves nothing if one
 can't be read.
 
-## Fills
+## Earlier fills
 
-Every fill is recorded for 90 days: when, which field, on which host, and why
+Fill records are retained for 90 days: when, which field, on which host, and why
 the value couldn't be read, if it couldn't. Open a login's **More** menu and
 select **Fills** to see them, or call `GET /v1/agents/{id}/logins/{name}/uses`.
 A login's row shows when it was last filled, or the newest error.

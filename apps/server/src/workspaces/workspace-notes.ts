@@ -18,7 +18,7 @@ export const SETSID_COMMAND = `setsid <command> > ${WORKSPACE_PATH}/<name>.log 2
 const CUT_MARKER = `[Cut: the notes are over ${WORKSPACE_NOTES_MAX_BYTES / 1024} KB.]`;
 
 const UPDATE =
-  "When you learn something a later job would otherwise rediscover, such as a tool installed outside the workspace and how to install it again, a command that needs a flag or environment variable, where a clone lives and how to run its checks, or a server left running and its start command, write it in the notes. " +
+  "When you learn something you would otherwise rediscover, such as a tool installed outside the workspace and how to install it again, a command that needs a flag or environment variable, where a clone lives and how to run its checks, or a server left running and its start command, write it in the notes. " +
   `Keep them short and under ${WORKSPACE_NOTES_MAX_BYTES / 1024} KB: replace stale lines instead of adding to them, and never write secrets in them.`;
 
 const USE_NOTES =
@@ -70,27 +70,6 @@ export async function readWorkspaceNotes(
   }
 }
 
-export const workspaceNotesSection = (writable: boolean): PromptSection => ({
-  key: WORKSPACE_NOTES_SECTION,
-  render: async (input, context) => {
-    if (!input.env) {
-      return;
-    }
-
-    const notes = await readWorkspaceNotes(input.env, context);
-
-    if (!writable) {
-      return notes
-        ? `Facts earlier jobs of this bot learned about this workspace:\n${notes}`
-        : undefined;
-    }
-
-    return notes
-      ? `Facts earlier jobs of this bot learned about this workspace, kept in ${NOTES_PATH}. ${USE_NOTES}\n${notes}\n${UPDATE}`
-      : `No notes yet: jobs of this bot keep facts about this workspace in ${NOTES_PATH}. ${UPDATE}`;
-  },
-});
-
 const SERVERS = `To leave a server or other long-running program running, start it in its own session with its output in a log file: ${SETSID_COMMAND}`;
 
 export const chatWorkspaceSection = (
@@ -98,7 +77,7 @@ export const chatWorkspaceSection = (
 ): PromptSection => ({
   key: WORKSPACE_SECTION,
   render: async (input, context) => {
-    const intro = `You work in your workspace, ${WORKSPACE_PATH}, with read, write, edit, and bash. It persists and your coding jobs share it. ${SERVERS}`;
+    const intro = `You work in your workspace, ${WORKSPACE_PATH}, with read, write, edit, and bash. Its files persist between turns. ${SERVERS}`;
 
     if (!input.env || !running()) {
       return `${intro}\nIts notes are in ${NOTES_PATH}: read them before you work there.`;
@@ -107,7 +86,7 @@ export const chatWorkspaceSection = (
     const notes = await readWorkspaceNotes(input.env, context);
 
     return notes
-      ? `${intro}\nFacts you and your jobs learned about this workspace, kept in ${NOTES_PATH}. ${USE_NOTES}\n${notes}\n${UPDATE}`
-      : `${intro}\nNo notes yet: you and your jobs keep facts about this workspace in ${NOTES_PATH}. ${UPDATE}`;
+      ? `${intro}\nFacts you learned about this workspace, kept in ${NOTES_PATH}. ${USE_NOTES}\n${notes}\n${UPDATE}`
+      : `${intro}\nNo notes yet: keep facts about this workspace in ${NOTES_PATH}. ${UPDATE}`;
   },
 });

@@ -1,14 +1,8 @@
-import { codingPlugin } from "../jobs/coding";
-import type { CredentialsAccess } from "../credentials/credentials";
-import { desktopPlugin } from "../bot-desktop/desktop-jobs";
-import type { DesktopLogins } from "../bot-desktop/desktop-jobs";
-import type { DesktopControlAccess } from "../bot-desktop/desktop-control";
 import type { CrumblePlugin, PluginVendors } from "../plugins/plugins";
 import { onePassword } from "../secrets/one-password";
 import { microsandboxWorkspacesFromEnv } from "../workspaces/microsandbox-workspaces";
 import { railwayWorkspacesFromEnv } from "../workspaces/railway/railway-workspaces";
 import { somaPlugin } from "../providers/soma/plugin";
-import type { Workspaces } from "../workspaces/workspace";
 import { exaPlugin } from "../web-search/exa";
 import { discordPlugin } from "../message-gateway/discord/plugin";
 import { doorstepPlugin } from "../event-sources/plugin";
@@ -17,25 +11,17 @@ import type { SecretUnavailable } from "../secrets/secret-values";
 
 export const builtinVendors: Array<PluginVendors> = [
   { id: "1password", passwordManagers: [onePassword] },
-
   { id: "railway", workspaceBackends: [railwayWorkspacesFromEnv] },
   { id: "microsandbox", workspaceBackends: [microsandboxWorkspacesFromEnv] },
 ];
 
 export type PluginHost = {
   secret: (key: string) => Effect.Effect<string | undefined, SecretUnavailable>;
-  dataDir: string;
   env: NodeJS.ProcessEnv;
-  workspaces: Workspaces | undefined;
-  desktopControl: DesktopControlAccess;
-  credentials: CredentialsAccess;
-  logins: DesktopLogins;
 };
 
 export const builtinPlugins = (host: PluginHost): Array<CrumblePlugin> => [
   somaPlugin(host.env),
-  codingPlugin(host.workspaces, host.credentials),
-  desktopPlugin(host.workspaces, host.desktopControl, host.logins),
   exaPlugin(host.secret),
   discordPlugin(),
   doorstepPlugin(),

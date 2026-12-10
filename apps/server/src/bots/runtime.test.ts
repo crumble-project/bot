@@ -1,16 +1,13 @@
-import { expect } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createModels } from "@earendil-works/pi-ai";
 import {
   fauxAssistantMessage,
   fauxProvider,
 } from "@earendil-works/pi-ai/providers/faux";
+import { AgentRuntime } from "./runtime";
 import type { Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
-import {
-  axonRuntime,
-  axonTest as test,
-  describeAxon as describe,
-} from "../../test/support/axon-runtime";
+import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
 
 const agent = (id: string, model = "test-model"): Agent => ({
   id,
@@ -29,8 +26,8 @@ const agent = (id: string, model = "test-model"): Agent => ({
   updatedAt: new Date().toISOString(),
 });
 
-describe("AxonAgentRuntime", () => {
-  test("submits through a real axon process and reopens", async () => {
+describe("AgentRuntime", () => {
+  test("submits through a real durable harness and reopens", async () => {
     const dir = await Bun.$`mktemp -d`.text();
 
     const faux = fauxProvider({
@@ -42,13 +39,13 @@ describe("AxonAgentRuntime", () => {
     const models = createModels();
     models.setProvider(faux.provider);
     const a = agent("00000000-0000-4000-8000-000000000001");
-    const rt = axonRuntime({ models }, { dataDir: dir.trim() });
+    const rt = new AgentRuntime(dir.trim(), runtimeCallbacks({ models }));
     const conversation = await rt.openChat(a);
     const submission = await rt.submit(a, conversation, "hi", "request-1");
     const settled = await rt.wait(submission, a);
     expect(settled.status).toBe("done");
     await rt.close();
-    const reopened = axonRuntime({ models }, { dataDir: dir.trim() });
+    const reopened = new AgentRuntime(dir.trim(), runtimeCallbacks({ models }));
     const duplicate = await reopened.submit(a, conversation, "hi", "request-1");
     expect(duplicate).toBe(submission);
     const snapshot = await reopened.snapshot(a, conversation);
@@ -87,9 +84,12 @@ describe("AxonAgentRuntime", () => {
     );
     models.setProvider(faux.provider);
 
-    const rt = axonRuntime(
-      { models, readProfileFile: () => "unrelated store revision" },
-      { dataDir: dir.trim() },
+    const rt = new AgentRuntime(
+      dir.trim(),
+      runtimeCallbacks({
+        models,
+        readProfileFile: () => "unrelated store revision",
+      }),
     );
 
     for (const id of ids) {

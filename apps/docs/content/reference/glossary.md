@@ -5,6 +5,8 @@ sidebar:
   order: 2
 ---
 
+> Coding and desktop job terms describe retained domain contracts. These jobs are unavailable until Station integration.
+
 These definitions are copied from the canonical [glossary](https://github.com/crumble-project/bot/blob/main/GLOSSARY.md) in `crumble-project/bot`. If they differ, that file wins.
 
 ### Bot

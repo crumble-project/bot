@@ -1,3 +1,6 @@
+import { test } from "bun:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { formatEntryId } from "../shared/entry-ids";
 import { Effect } from "effect";
 import { afterEach, expect, test as bunTest } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
@@ -11,6 +14,8 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import type { JsonValue } from "@earendil-works/chord";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { CodingTools } from "@earendil-works/pi-durable/tools";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import type { RuntimeCallbacks } from "./runtime";
 import { hostModels } from "../providers/providers";
 import { somaProvider } from "../providers/soma/plugin";
@@ -24,7 +29,7 @@ import type { BotSkills } from "../skills/skills";
 import { standaloneSkills } from "../skills/skills-test-support";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { readProfile } from "../bot-store/profile-folder";
-import { axonRuntime, axonTest as test } from "../../test/support/axon-runtime";
+import { agentRuntime } from "../../test/support/runtime";
 
 const directories: string[] = [];
 
@@ -109,12 +114,81 @@ function setup(
   const models = createModels();
   models.setProvider(faux.provider);
 
-  const runtime = axonRuntime({ ...options, models }, { dataDir: directory });
+  const runtime = agentRuntime({ ...options, models }, { dataDir: directory });
 
   return { runtime, faux };
 }
 
-test("chat updates avatar.json through write_file", async () => {
+test("chat commands and file reads use the supplied workspace environment", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "crumble-workspace-runtime-"));
+  directories.push(directory);
+  const env = new NodeExecutionEnv({ cwd: directory });
+  const { runtime, faux } = setup({
+    workspaceAvailable: true,
+    env: () => env,
+    extensions: () => [CodingTools],
+  });
+  faux.setResponses([
+    fauxAssistantMessage(
+      fauxToolCall("bash", {
+        command: "printf 'workspace output' > result.txt",
+      }),
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage(fauxToolCall("read", { path: "result.txt" }), {
+      stopReason: "toolUse",
+    }),
+    fauxAssistantMessage("Done."),
+  ]);
+  const agent = makeAgent();
+  const conversation = await runtime.openChat(agent);
+  const settled = await runtime.wait(
+    await runtime.submit(agent, conversation, "Run the command"),
+    agent,
+  );
+  expect(settled.status).toBe("done");
+  expect(await Bun.file(join(directory, "result.txt")).text()).toBe(
+    "workspace output",
+  );
+  const transcript = (await runtime.snapshot(agent, conversation)).messages;
+  expect(JSON.stringify(transcript)).toContain("workspace output");
+});
+
+test("coding tools without a workspace cannot fall back to the host filesystem", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "crumble-host-runtime-"));
+  directories.push(directory);
+  const path = join(directory, "protected.txt");
+  await Bun.write(path, "host-only content");
+  const { runtime, faux } = setup({ extensions: () => [CodingTools] });
+  faux.setResponses([
+    fauxAssistantMessage(fauxToolCall("read", { path }), {
+      stopReason: "toolUse",
+    }),
+    fauxAssistantMessage(
+      fauxToolCall("bash", { command: `printf overwritten > '${path}'` }),
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage("Unavailable."),
+  ]);
+  const agent = makeAgent();
+  const conversation = await runtime.openChat(agent);
+  expect(
+    (
+      await runtime.wait(
+        await runtime.submit(agent, conversation, "Try accessing files"),
+        agent,
+      )
+    ).status,
+  ).toBe("done");
+  const transcript = JSON.stringify(
+    (await runtime.snapshot(agent, conversation)).messages,
+  );
+  expect(transcript).toContain("No execution environment is configured");
+  expect(transcript).not.toContain("host-only content");
+  expect(await Bun.file(path).text()).toBe("host-only content");
+});
+
+test("chat updates avatar.json through write_file with codemode enabled", async () => {
   const directory = mkdtempSync(join(tmpdir(), "crumble-avatar-runtime-"));
   directories.push(directory);
   const store = new Store(directory);
@@ -127,6 +201,20 @@ test("chat updates avatar.json through write_file", async () => {
     currentAgent: (snapshot) => store.getAgent(snapshot.id),
     writeProfile: (id, patch, expected) =>
       store.runtime.runPromise(repo.update(id, patch, expected)),
+    extensions: () => [
+      defineExtension({
+        name: "codemode",
+        tools: [
+          defineTool({
+            name: "codemode",
+            callers: ["model"],
+            description: "Enable codemode filtering",
+            parameters: Type.Object({}),
+            execute: async () => ({ output: [] }),
+          }),
+        ],
+      }),
+    ],
   });
   faux.setResponses([
     (context) => {
@@ -226,7 +314,7 @@ test("each chat turn receives a fresh server clock and timezone", async () => {
       ...prompt.matchAll(/Current server time \(UTC\): ([\dT:.Z-]+)/g),
     ];
 
-    expect(times).toHaveLength(1);
+    expect(times).toHaveLength(index + 1);
     const timestamp = Date.parse(times.at(-1)![1]!);
     expect(timestamp).toBeGreaterThanOrEqual(boundaries[index]![0]);
     expect(timestamp).toBeLessThanOrEqual(boundaries[index]![1]);
@@ -639,8 +727,12 @@ test("an extension prompt section follows the extension across turns", async () 
   });
   const agent = makeAgent();
   const prompts: string[] = [];
-  const reply = (context: unknown) => {
-    prompts.push(JSON.stringify(context));
+  const reply = (context: { messages: Array<{ role: string }> }) => {
+    prompts.push(
+      JSON.stringify(
+        context.messages.filter((message) => message.role === "system").at(-1),
+      ),
+    );
 
     return fauxAssistantMessage("ok");
   };
@@ -663,6 +755,7 @@ test("an extension prompt section follows the extension across turns", async () 
     true,
     false,
   ]);
+  expect(prompts[2]).toContain("noted");
 });
 
 test("registered extension tools are offered, executed, recorded and revoked", async () => {
@@ -688,7 +781,7 @@ test("registered extension tools are offered, executed, recorded and revoked", a
 
   const a = makeAgent();
   const conversation = await runtime.openChat(a);
-  let offered: string[] = [];
+  let removed: unknown[] = [];
   faux.setResponses([
     (context) => {
       expect(JSON.stringify(context.messages)).toContain('"name":"example"');
@@ -699,10 +792,8 @@ test("registered extension tools are offered, executed, recorded and revoked", a
     },
     fauxAssistantMessage("finished"),
     (context) => {
-      offered = context.messages.flatMap((message) =>
-        message.role === "system"
-          ? (message.toolsAdded ?? []).map((tool) => tool.name)
-          : [],
+      removed = context.messages.flatMap((message) =>
+        message.role === "system" ? (message.toolsRemoved ?? []) : [],
       );
 
       return fauxAssistantMessage("revoked");
@@ -735,8 +826,7 @@ test("registered extension tools are offered, executed, recorded and revoked", a
       )
     ).status,
   ).toBe("done");
-  expect(offered.length).toBeGreaterThan(0);
-  expect(offered).not.toContain("example");
+  expect(removed).toEqual([{ name: "example" }]);
 });
 
 test("hides in-flight assistant text and cancellation settles the submission", async () => {
@@ -884,7 +974,13 @@ test("a turn running in another conversation leaves the chat's answers in its hi
 
   const a = makeAgent();
   const chat = await runtime.openChat(a);
-  const other = await runtime.openConversation(a);
+  const harness = await runtime.documents(a);
+  const root = await harness.root(BACKGROUND_CONTEXT);
+  const child = await root.commit(
+    (tx) => tx.createConversation({ ownership: { kind: "ownerless" } }),
+    BACKGROUND_CONTEXT,
+  );
+  const other = formatEntryId(a.id, Number(child.id));
   faux.setResponses([
     fauxAssistantMessage([fauxToolCall("blocked", {})], {
       stopReason: "toolUse",

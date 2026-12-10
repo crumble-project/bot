@@ -88,6 +88,7 @@ const noIntegrations = mocked(McpIntegrations, {
   failure: () => null,
   extensionsForAgent: () =>
     Promise.reject(unreached("McpIntegrations.extensionsForAgent")),
+  codemodeNamespaces: () => [],
   disconnect: () => Effect.void,
 });
 

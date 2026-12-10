@@ -108,11 +108,11 @@ export function LoginsSettings({
         newLabel: "New login",
         pillsLabel: "Whose logins",
         empty:
-          "None yet. The bot asks for one when a desktop job needs to sign in.",
+          "None yet. Login settings remain available for Station integration.",
         noMatch: "No logins match your search.",
-        note: `Desktop jobs fill a login only into https pages on its hosts, and never see its password. Fills are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
+        note: `Desktop jobs are unavailable until Station integration. Login settings are retained. Earlier fills are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
         deleteDescription:
-          "Desktop jobs can no longer fill it, and its fills are deleted. This cannot be undone.",
+          "The saved login and its fill history are deleted. This cannot be undone.",
       }}
       initialBot={initialBot}
       queryOf={loginsQuery}

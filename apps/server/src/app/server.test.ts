@@ -1,10 +1,7 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Effect } from "effect";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import {
-  canRunAxon,
-  scriptedSomaServer,
-} from "../../test/support/axon-runtime";
+import { scriptedSomaServer } from "../../test/support/runtime";
 import { Store } from "../../test/support/store";
 import { agentInput } from "../contract/agents";
 import { scheduleInput } from "../contract/schedules";
@@ -572,7 +569,7 @@ test.serial(
   },
 );
 
-test.serial.skipIf(!canRunAxon)(
+test.serial(
   "an account recovers script runs and dispatches due scripts into the bot chat",
   async () => {
     using soma = scriptedSomaServer();

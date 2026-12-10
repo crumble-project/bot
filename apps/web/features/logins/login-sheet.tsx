@@ -263,7 +263,9 @@ function NameAndHosts({
             onChange({ name: event.target.value.toLowerCase() })
           }
         />
-        <FieldDescription>How desktop jobs refer to it.</FieldDescription>
+        <FieldDescription>
+          Login name retained for Station integration.
+        </FieldDescription>
       </Field>
       <Field>
         <FieldLabel htmlFor="login-hosts">Hosts</FieldLabel>
@@ -336,7 +338,7 @@ function LoginFields({
         label="Password"
         {...secrets.password.field}
         valuePlaceholder={keepPlaceholder(existing?.fields.password)}
-        valueDescription="Stored encrypted and never shown again. Desktop jobs fill it without seeing it."
+        valueDescription="Stored encrypted and never shown again. Desktop jobs are unavailable until Station integration."
       />
       <Field orientation="horizontal">
         <FieldLabel htmlFor="login-has-code">One-time code</FieldLabel>

@@ -5,6 +5,8 @@ sidebar:
   order: 2
 ---
 
+> Bot chat runs only on Pi, in-process. No Axon binary or runtime selector is required. Coding and desktop jobs are unavailable until Station integration; their API contracts remain unchanged.
+
 The server (`apps/server`) is one Bun process that serves the `/v1` API and the
 web app (`apps/web`). Inside it, each account runs in its own private runtime
 with its own storage, so most of the code never has to think about other
@@ -18,7 +20,7 @@ flowchart TD
   API --> Services["Effect services<br/>Bots, BotRuntime, BotSkills, Scheduler"]
   Services --> Product["Product SQLite<br/>store.sqlite via Drizzle<br/>bot settings, skills,<br/>schedules, credentials, changes"]
   Services --> Profiles["Profile folders<br/>bot identity, instructions, memory"]
-  Services --> Pi["Pi Durable SQLite stores<br/>per-bot transcripts,<br/>coding and desktop jobs, reviews"]
+  Services --> Pi["Pi Durable SQLite stores<br/>per-bot chat transcripts,<br/>working context and reviews"]
   Pi --> Workspaces["MachineWorkspaces<br/>Microsandbox microVM or Railway sandbox,<br/>credential proxy and Xvnc"]
 ```
 
@@ -70,7 +72,7 @@ over `ProductDatabase`, then feature services (`Bots`, `BotRuntime`,
 register their bot tools in `BotExtensions`. Tagged errors (`shared/errors.ts`)
 map to HTTP status codes at the Hono boundary.
 
-### Product Store and Pi Durable
+### Product store and Pi Durable
 
 The profile folder holds identity, memory, the avatar definition, and bot-specific skills. The product database holds host configuration, and Pi Durable holds conversation history.
 
@@ -78,12 +80,12 @@ The profile folder holds identity, memory, the avatar definition, and bot-specif
 | ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. `skills/` holds bot-specific instructions and references. |
 | Product SQLite      | `store.sqlite`           | Bot settings, skill IDs and lifecycle metadata, shared skill records, `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                                     |
-| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding and desktop job conversations, and post-turn reviews.                                                                                                     |
+| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, historical job conversations, and post-turn reviews.                                                                                                             |
 
 ### Plugins
 
 `plugins.ts` and `providers/`. Compiled-in plugins contribute providers
-(Melious, Soma), job kinds (coding, desktop), and
+(Melious, Soma) and
 [message gateway adapters](/contributing/message-gateway-adapters).
 
 ### Workspaces and the Credential Proxy

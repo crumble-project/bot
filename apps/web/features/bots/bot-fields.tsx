@@ -371,6 +371,10 @@ function DesktopModelFields({
     <div className="flex flex-col gap-4 bg-muted/30 py-3 pr-3 pl-8">
       <Field>
         <FieldLabel htmlFor="desktop-provider">Desktop job provider</FieldLabel>
+        <FieldDescription>
+          Retained settings. Desktop jobs are unavailable until Station
+          integration.
+        </FieldDescription>
         <ProviderSelect
           id="desktop-provider"
           providers={providers}

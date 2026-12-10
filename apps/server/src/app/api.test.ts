@@ -1,14 +1,7 @@
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import {
-  inertControl,
-  inertCredentials,
-  inertLogins,
-} from "../../test/support/job-wiring";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Store } from "../../test/support/store";
-import { codingPlugin } from "../jobs/coding";
-import { desktopPlugin } from "../bot-desktop/desktop-jobs";
 import { desktopControlAccess } from "../bot-desktop/desktop-control";
 import { pathRegister } from "./api-requests";
 import { handleApiError } from "./api-errors";
@@ -124,7 +117,6 @@ function setup(options: TestServices = {}) {
     abort: async () => {},
     deleteAgent: async () => {},
     history: async () => ({ messages: [] }),
-    jobs: async () => [],
     close: async () => {},
   };
 
@@ -181,7 +173,103 @@ const req = (app: any, path: string, init: TestRequestInit = {}) =>
   });
 
 describe("HTTP API for bots, chats, and activity", () => {
-  test("reports whether the server can run coding jobs", async () => {
+  test.each(["coding", "desktop"])(
+    "%s job listings are empty",
+    async (kind) => {
+      const { app, store } = setup();
+      const agent = store.createAgent(agentInput("Ada"));
+
+      const response = await req(app, `/v1/agents/${agent.id}/${kind}-jobs`);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ jobs: [] });
+    },
+  );
+
+  test.each(["coding", "desktop"])("%s job history is empty", async (kind) => {
+    const { app, store } = setup();
+    const agent = store.createAgent(agentInput("Ada"));
+
+    const response = await req(
+      app,
+      `/v1/agents/${agent.id}/${kind}-jobs/old/history`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      messages: [],
+      items: [],
+      hasMore: false,
+      oldestEntryId: null,
+    });
+  });
+
+  test("answering a job reports unavailable instead of accepting an answer", async () => {
+    const { app, store } = setup();
+    const agent = store.createAgent(agentInput("Ada"));
+
+    const response = await req(
+      app,
+      `/v1/agents/${agent.id}/coding-jobs/old/answer`,
+      {
+        method: "POST",
+        body: JSON.stringify({ questionId: "question", text: "answer" }),
+      },
+    );
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringMatching(/unavailable/i),
+    });
+  });
+  test.each(["coding", "desktop"])(
+    "%s job history rejects unknown bots",
+    async (kind) => {
+      const { app } = setup();
+      const response = await req(
+        app,
+        `/v1/agents/${crypto.randomUUID()}/${kind}-jobs/old/history`,
+      );
+
+      expect(response.status).toBe(404);
+    },
+  );
+
+  test("answering a job rejects an unknown bot before reporting unavailable", async () => {
+    const { app } = setup();
+    const response = await req(
+      app,
+      `/v1/agents/${crypto.randomUUID()}/coding-jobs/old/answer`,
+      {
+        method: "POST",
+        body: JSON.stringify({ questionId: "question", text: "answer" }),
+      },
+    );
+
+    expect(response.status).toBe(404);
+  });
+
+  test.each([
+    ["GET", "coding-jobs"],
+    ["GET", "desktop-jobs"],
+    ["GET", "coding-jobs/old/history"],
+    ["GET", "desktop-jobs/old/history"],
+    ["POST", "coding-jobs/old/answer"],
+  ])("job endpoint %s %s requires authentication", async (method, path) => {
+    const { app, store } = setup();
+    const agent = store.createAgent(agentInput("Ada"));
+    const response = await app.request(`/v1/agents/${agent.id}/${path}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      ...(method === "POST"
+        ? { body: JSON.stringify({ questionId: "question", text: "answer" }) }
+        : {}),
+    });
+
+    expect(response.status).toBe(401);
+  });
+
+  test("reports workspace capabilities without advertising job execution", async () => {
     const { app, store, runtime } = setup();
     const service = standaloneBots(store, runtime);
 
@@ -197,14 +285,6 @@ describe("HTTP API for bots, chats, and activity", () => {
     const withDesktop = testAPI(service, token, {
       scheduler,
       workspaces: workspacesWith({ desktop: true }),
-      plugins: [
-        codingPlugin(workspacesWith({}), inertCredentials),
-        desktopPlugin(
-          workspacesWith({ desktop: true }),
-          inertControl,
-          inertLogins,
-        ),
-      ],
     });
 
     const without = await req(app, "/v1/capabilities");
@@ -221,7 +301,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(await (await req(withDesktop, "/v1/capabilities")).json()).toEqual({
       coding: true,
       desktop: true,
-      jobKinds: ["coding", "desktop"],
+      jobKinds: [],
     });
   });
 
@@ -418,45 +498,19 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(restarted).toEqual([]);
   });
 
-  test("lists a bot's desktop jobs", async () => {
-    const { app, store, runtime } = setup();
+  test.each(["coding", "desktop"])(
+    "%s job listings reject unknown bots",
+    async (kind) => {
+      const { app } = setup();
 
-    const agent = store.createAgent({
-      name: "Desk",
-      description: "",
-      instructions: "",
-      provider: "soma",
-      model: "default",
-      enabled: true,
-      tools: ["desktop"],
-      mcpServers: [],
-      delegates: [],
-    });
+      const response = await req(
+        app,
+        `/v1/agents/${crypto.randomUUID()}/${kind}-jobs`,
+      );
 
-    runtime.jobs = async (owner: RuntimeAgent) => [
-      {
-        name: "github-login",
-        conversationId: `${owner.id}:desktop`,
-        status: "idle",
-      },
-    ];
-
-    const res = await req(app, `/v1/agents/${agent.id}/desktop-jobs`);
-
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      jobs: [
-        {
-          name: "github-login",
-          conversationId: `${agent.id}:desktop`,
-          status: "idle",
-        },
-      ],
-    });
-    expect(
-      (await req(app, `/v1/agents/${crypto.randomUUID()}/desktop-jobs`)).status,
-    ).toBe(404);
-  });
+      expect(response.status).toBe(404);
+    },
+  );
 
   test("lists bundled and editable shared skills in one catalog", async () => {
     const dir = mkdtempSync(join("/tmp", "bot-api-common-"));
@@ -1931,6 +1985,7 @@ describe("MCP server tokens from a password manager", () => {
       oauthClient: undefined,
       failure: () => null,
       extensionsForAgent: async () => [],
+      codemodeNamespaces: () => [],
       disconnect: (serverId) =>
         Effect.sync(() => {
           disconnected.push(serverId);

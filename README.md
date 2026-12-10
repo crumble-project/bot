@@ -2,6 +2,8 @@
 
 Self-hosted AI bots with persistent memory, continuous chats, and isolated workspaces, built on Bun, SQLite, and Pi Durable.
 
+Bot chat uses workspace tools directly. Coding and desktop jobs are unavailable until Station integration; workspace configuration doesn't enable them.
+
 Documentation lives at [docs.crumbli.ng](https://docs.crumbli.ng) ([`apps/docs`](apps/docs)).
 
 ## Quick start

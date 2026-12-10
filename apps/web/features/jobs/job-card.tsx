@@ -25,7 +25,11 @@ export function jobOf(message: Message) {
     : null;
 }
 
-export function JobStatus({ working }: { working: boolean }) {
+export function JobStatus({ working }: { working: boolean | undefined }) {
+  if (working === undefined) {
+    return <span className="text-xs text-muted-foreground">Unavailable</span>;
+  }
+
   return working ? (
     <span className="flex items-center gap-1 text-xs text-muted-foreground">
       <Spinner className="size-3" />
@@ -44,7 +48,7 @@ function JobCard({
   chat: CardChat;
 }) {
   const { icon: Icon, label } = JOB_KINDS[job.kind];
-  const status = chat.jobStatus(job) ?? job.status;
+  const status = chat.jobStatus(job);
 
   return (
     <button
@@ -57,7 +61,9 @@ function JobCard({
         <span className="truncate text-sm font-medium">{job.name}</span>
         <span className="text-xs text-muted-foreground">{label}</span>
       </span>
-      <JobStatus working={status === "working"} />
+      <JobStatus
+        working={status === undefined ? undefined : status === "working"}
+      />
     </button>
   );
 }

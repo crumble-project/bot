@@ -89,6 +89,7 @@ test("client-secret updates fence old exchanges and deletion rejects old snapsho
     oauthClient: undefined,
     failure: () => null,
     extensionsForAgent: async () => [],
+    codemodeNamespaces: () => [],
     disconnect: () => Effect.promise(() => disconnect.wait()),
   });
 
@@ -183,6 +184,7 @@ test("token-only updates disconnect before publishing other changes", async () =
     oauthClient: undefined,
     failure: () => null,
     extensionsForAgent: async () => [],
+    codemodeNamespaces: () => [],
     disconnect: () => Effect.promise(() => disconnect.wait()),
   });
 
@@ -239,6 +241,7 @@ test("client update rejects old snapshots and admits the published client during
     oauthClient: undefined,
     failure: () => null,
     extensionsForAgent: async () => [],
+    codemodeNamespaces: () => [],
     disconnect: () => Effect.promise(() => disconnect.wait()),
   });
 

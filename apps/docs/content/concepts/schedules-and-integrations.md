@@ -5,6 +5,8 @@ sidebar:
   order: 9
 ---
 
+> Coding and desktop jobs are unavailable until Station integration. Job delegation and question behavior described here document retained contracts. Direct bot messaging and prompt automations remain available.
+
 This page covers the three ways a bot reaches past its own chat: on a
 schedule, to your other bots, and to outside tools.
 
@@ -40,7 +42,7 @@ or resume it. To run it again, give it a new time or use **Run now**.
 ### Script Automations
 
 A script automation runs a shell command in its bot's
-[workspace](/concepts/workspaces) instead of sending a prompt. The installation must support coding jobs. A bot can create script automations only for itself. The
+[workspace](/concepts/workspaces) instead of sending a prompt. The installation must support direct workspace commands; coding jobs aren't required. A bot can create script automations only for itself. The
 command runs in `/workspace` with that bot's
 [credentials](/concepts/credentials).
 
@@ -69,16 +71,9 @@ Delegation goes one level deep. A bot that received delegated work can't pass
 it on, which keeps a chain of bots from handing a task around until nobody
 remembers who asked.
 
-When the receiving bot starts a coding or desktop job for the task, the
-delegation stays pending until the job reports and the receiving bot answers
-the report. The delegating bot then gets that answer too. If the job fails or
-is stopped, the delegation fails with the reason.
+The receiving bot works in its chat using its available tools. It can't start coding or desktop jobs today.
 
-A coding job's questions go to the bot that delegated the task first, since it
-wrote the brief. It answers from what it knows, or tells you when only you can
-decide. The question also appears in the receiving bot's chat, and you can
-answer it there yourself; the first answer wins. The delegating bot gets each
-question once. If the delegating bot is disabled, the question goes only to you.
+The retained job contract kept delegation pending until the receiving bot answered a job's report. A failed or stopped job failed the delegation. Job questions went to the delegating bot first and also appeared in the receiving bot's chat; the first answer won. If the delegating bot was disabled, only the owner received the question. This reference doesn't enable job delegation before Station integration.
 
 ## Discord Messages
 

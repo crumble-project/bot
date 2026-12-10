@@ -171,21 +171,27 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
         messages: yield* withReferences(agentId, page.messages),
       };
     }),
-    jobs: (agentId: string, kind: JobKindName) =>
-      withAgent(agentId, (owner) => runtime.jobs(owner, kind)),
+    jobs: Effect.fn("Bots.jobs")(function* (
+      agentId: string,
+      _kind: JobKindName,
+    ) {
+      yield* lookup.agent(agentId);
+
+      return [];
+    }),
     jobHistory: Effect.fn("Bots.jobHistory")(function* (
       agentId: string,
-      kind: JobKindName,
-      name: string,
-      options: PageOptions,
+      _kind: JobKindName,
+      _name: string,
+      _options: PageOptions,
     ) {
-      const page = yield* withAgent(agentId, (owner) =>
-        runtime.jobHistory(owner, kind, name, options),
-      );
+      yield* lookup.agent(agentId);
 
       return {
-        ...page,
-        messages: yield* withReferences(agentId, page.messages),
+        messages: [],
+        items: [],
+        hasMore: false,
+        oldestEntryId: null,
       };
     }),
     attachment: (agentId: string, entryId: string, index: number) =>

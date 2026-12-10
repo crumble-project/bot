@@ -1,5 +1,6 @@
 import { IconMessageQuestion } from "@tabler/icons-react";
-import { SettledCard, useFreshRequest } from "@/components/request-card";
+import { useQuery } from "@tanstack/react-query";
+import { SettledCard } from "@/components/request-card";
 import { messageCard } from "@/features/chat/message-card";
 import { JobQuestionAnswer } from "./job-question-answer";
 import { jobsQuery } from "./api";
@@ -17,11 +18,8 @@ function JobQuestionCard({
   const waitingIn = (jobs: Array<Job>) =>
     jobs.find((job) => job.question?.id === question.id)?.question;
 
-  const { data, reading } = useFreshRequest(
-    jobsQuery(botId, "coding"),
-    (jobs) => waitingIn(jobs) !== undefined,
-  );
-
+  const { data, isPending } = useQuery(jobsQuery(botId, "coding"));
+  const current = data?.find((job) => job.name === question.job);
   const waiting = data && waitingIn(data);
 
   if (waiting) {
@@ -34,7 +32,7 @@ function JobQuestionCard({
     <SettledCard
       icon={IconMessageQuestion}
       title={text}
-      outcome={reading ?? "Answered"}
+      outcome={isPending ? "Loading…" : current ? "Answered" : "Unavailable"}
     />
   );
 }

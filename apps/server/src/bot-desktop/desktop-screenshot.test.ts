@@ -6,7 +6,7 @@ import {
   fauxProvider,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { axonRuntime, axonTest } from "../../test/support/axon-runtime";
+import { agentRuntime } from "../../test/support/runtime";
 import { defaultAvatarDefinition } from "../contract/avatar";
 import { latestMessagePreview } from "../transcript/transcript";
 import type { AgentRuntimeService } from "../bots/runtime";
@@ -203,7 +203,7 @@ function chat(workspaces: ScreenshotWorkspaces) {
   const models = createModels();
   models.setProvider(faux.provider);
 
-  const runtime = axonRuntime({
+  const runtime = agentRuntime({
     models,
     extensions: (agent) => [
       desktopScreenshotExtension(agent.id, workspaces, fillsOf()),
@@ -213,7 +213,7 @@ function chat(workspaces: ScreenshotWorkspaces) {
   return { runtime, faux };
 }
 
-axonTest(
+bunTest(
   "the owner gets the screenshot in the chat, and the turn ends with it",
   async () => {
     const { workspaces } = fakeWorkspaces();
@@ -259,7 +259,7 @@ axonTest(
   },
 );
 
-axonTest(
+bunTest(
   "a refused screenshot is an error the bot answers, with no image to read",
   async () => {
     const { workspaces } = fakeWorkspaces(false);

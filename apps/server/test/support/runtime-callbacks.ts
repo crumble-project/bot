@@ -4,13 +4,6 @@ import type { RuntimeCallbacks } from "../../src/bots/runtime";
 import type { BotSkills } from "../../src/skills/skills";
 import { InvalidInput, NotFound } from "../../src/shared/errors";
 import type { Library } from "../../src/files/library";
-import { defineExtension } from "@earendil-works/pi-durable";
-import { JOB_KINDS } from "../../src/shared/job-kinds";
-
-const installedJobKinds = [
-  defineExtension({ name: JOB_KINDS.coding.extension }),
-  defineExtension({ name: JOB_KINDS.desktop.extension }),
-];
 
 const unsupported = () =>
   Effect.die(new Error("no skill library in this test"));
@@ -60,6 +53,5 @@ export const runtimeCallbacks = (
     Effect.succeed(ids.map((id) => ({ file: { id, deleted: true as const } }))),
   existingFiles: () => Effect.succeed(new Set()),
   extensions: () => [],
-  jobExtensions: () => installedJobKinds,
   ...overrides,
 });

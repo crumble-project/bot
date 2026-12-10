@@ -6,7 +6,12 @@ import { MAX_IMAGE_BYTES, attachmentKind } from "../shared/attachment-rules";
 import { fileIdDigest } from "../shared/attachments";
 import { validTimezone } from "../contract/cron";
 import type { Execution } from "../shared/domain";
-import { Conflict, InvalidInput, REQUEST_ID_REUSED } from "../shared/errors";
+import {
+  Conflict,
+  InvalidInput,
+  REQUEST_ID_REUSED,
+  Unavailable,
+} from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import type { BotsAnnouncements } from "./bots-announcements";
 import type { BotsChat } from "./bots-chat";
@@ -50,7 +55,7 @@ const differsFrom = (
 
 export const botsSubmissions = (context: BotsContext, deps: SubmissionDeps) => {
   const { executions, runtime, settings, library } = context;
-  const { conversation, withAgent } = deps.lookup;
+  const { conversation, agent } = deps.lookup;
   const { changed } = deps.notifications;
   const { forkPreview } = deps.announcements;
   const { admit, chat } = deps;
@@ -177,14 +182,15 @@ export const botsSubmissions = (context: BotsContext, deps: SubmissionDeps) => {
     });
   });
 
-  const answerJob = (agentId: string, kind: string, answer: JobAnswerInput) =>
-    withAgent(agentId, (owner) => runtime.answerJob(owner, kind, answer)).pipe(
-      Effect.flatMap((answered) =>
-        answered
-          ? Effect.void
-          : conflict("The job no longer waits on this question"),
-      ),
-    );
+  const answerJob = Effect.fn("Bots.answerJob")(function* (
+    agentId: string,
+    _kind: string,
+    _answer: JobAnswerInput,
+  ) {
+    yield* agent(agentId);
+
+    return yield* new Unavailable({ message: "Job execution is unavailable" });
+  });
 
   return { send, notice, sendChat, dispatch, answerJob };
 };

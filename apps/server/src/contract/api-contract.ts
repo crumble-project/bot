@@ -858,6 +858,8 @@ export const routes = {
     method: "get",
     path: "/v1/agents/{id}/coding-jobs",
     operationId: "listCodingJobs",
+    description:
+      "Compatibility endpoint. Job execution is unavailable; returns an empty list.",
     request: { params: id },
     responses: { 200: json(codingJobsResponse) },
   }),
@@ -866,7 +868,7 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs/{name}/answer",
     operationId: "answerCodingJob",
     description:
-      "Answers the coding job's open question, which resumes the job. 409 when the job no longer waits on that question.",
+      "Compatibility endpoint. Job execution is unavailable; returns 503 without accepting an answer.",
     request: {
       params: id.extend({ name: z.string() }),
       body: body(jobAnswerInput),
@@ -877,6 +879,8 @@ export const routes = {
     method: "get",
     path: "/v1/agents/{id}/coding-jobs/{name}/history",
     operationId: "getCodingJobHistory",
+    description:
+      "Compatibility endpoint. Job execution is unavailable; returns an empty history.",
     request: { params: id.extend({ name: z.string() }), query: historyInput },
     responses: { 200: json(jobHistoryResponse) },
   }),
@@ -884,6 +888,8 @@ export const routes = {
     method: "get",
     path: "/v1/agents/{id}/desktop-jobs",
     operationId: "listDesktopJobs",
+    description:
+      "Compatibility endpoint. Job execution is unavailable; returns an empty list.",
     request: { params: id },
     responses: { 200: json(desktopJobsResponse) },
   }),
@@ -941,6 +947,8 @@ export const routes = {
     method: "get",
     path: "/v1/agents/{id}/desktop-jobs/{name}/history",
     operationId: "getDesktopJobHistory",
+    description:
+      "Compatibility endpoint. Job execution is unavailable; returns an empty history.",
     request: { params: id.extend({ name: z.string() }), query: historyInput },
     responses: { 200: json(jobHistoryResponse) },
   }),
