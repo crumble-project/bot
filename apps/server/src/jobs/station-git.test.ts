@@ -163,6 +163,7 @@ const fixture = async (defaultBranch = "main") => {
     jobId: "stable-job",
     target: { repository: "owner/repo", baseRef: defaultBranch, base },
     result: { kind: "patch", base, patch, sha256 },
+    summary: "Fix binary file handling\n\nPreserve the binary contents.",
     authority: identity,
   };
   return {
@@ -394,6 +395,85 @@ test("publication produces a verifiable signed binary change and reuses its PR o
   ).toBe("assigned-bot <bot@example.test>");
 });
 
+test("publication uses the summary for its subject and retains traceability in the body", async () => {
+  const f = await fixture();
+  const result = await f.publisher.publishResult(f.input);
+  if (result.kind !== "published") throw new Error("Expected publication");
+  const key = createHash("sha256").update(f.input.jobId).digest("hex");
+  expect(result.branch).toBe(`station/${key.slice(0, 12)}`);
+  expect(await git(f.bare, "show", "-s", "--format=%s", result.commit)).toBe(
+    "Fix binary file handling",
+  );
+  expect(f.pulls[0]).toMatchObject({
+    title: "Fix binary file handling",
+    body: `${f.input.summary}\n\nStation-Job: ${f.input.jobId}\nPatch-SHA256: ${f.input.result.kind === "patch" ? f.input.result.sha256 : ""}`,
+  });
+});
+
+test.each([
+  ["# Fix   binary handling\r\nDetails", "Fix binary handling"],
+  ["", "Station coding job"],
+  [null, "Station coding job"],
+  ["A".repeat(90), "A".repeat(69) + "…"],
+])(
+  "publication derives a bounded readable subject from %j",
+  async (summary, subject) => {
+    const f = await fixture();
+    const result = await f.publisher.publishResult({ ...f.input, summary });
+    if (result.kind !== "published") throw new Error("Expected publication");
+    expect(f.pulls[0]).toMatchObject({ title: subject });
+    expect(await git(f.bare, "show", "-s", "--format=%s", result.commit)).toBe(
+      subject,
+    );
+  },
+);
+
+test("publication resumes a previously signed long branch without creating another", async () => {
+  const f = await fixture();
+  if (f.input.result.kind !== "patch") throw new Error("Expected patch");
+  const key = createHash("sha256").update(f.input.jobId).digest("hex");
+  const branch = `station/${key}`;
+  const tree = await git(f.source, "write-tree");
+  const timestamp =
+    Number(await git(f.bare, "show", "-s", "--format=%ct", f.base)) + 1;
+  const author = `assigned-bot <bot@example.test> ${timestamp} +0000`;
+  const headers = `tree ${tree}\nparent ${f.base}\nauthor ${author}\ncommitter ${author}\n`;
+  const message = `Station job ${key}\n\nPatch-SHA256: ${f.input.result.sha256}\nTarget: owner/repo:main\n`;
+  const signature = sshSign(
+    f.privateKey,
+    Buffer.from(`${headers}\n${message}`),
+    "git",
+  )
+    .trimEnd()
+    .replaceAll("\n", "\n ");
+  const object = join(f.root, "legacy-commit");
+  await writeFile(object, `${headers}gpgsig ${signature}\n\n${message}`);
+  const commit = await git(f.bare, "hash-object", "-t", "commit", "-w", object);
+  await git(f.source, "commit", "-m", "fixture patch objects");
+  await git(f.source, "push", f.bare, "HEAD:refs/test/patch");
+  await git(f.bare, "update-ref", `refs/heads/${branch}`, commit);
+  f.pulls.push({
+    head: branch,
+    base: "main",
+    html_url: "https://example.test/pulls/old",
+  });
+  expect(await f.publisher.publishResult(f.input)).toEqual({
+    kind: "published",
+    branch,
+    commit,
+    url: "https://example.test/pulls/old",
+  });
+  expect(
+    await git(
+      f.bare,
+      "for-each-ref",
+      "--format=%(refname)",
+      "refs/heads/station/",
+    ),
+  ).toBe(`refs/heads/${branch}`);
+  expect(f.pulls).toHaveLength(1);
+});
+
 test("unauthorized publication returns reviewable patch without GitHub writes", async () => {
   const f = await fixture();
   const publisher = makeStationGit({
@@ -517,7 +597,7 @@ test("publication cannot fast-forward an existing job branch", async () => {
 
 test("creation-only publication rejects a ref created during receive", async () => {
   const f = await fixture();
-  const branch = `station/${createHash("sha256").update(f.input.jobId).digest("hex")}`;
+  const branch = `station/${createHash("sha256").update(f.input.jobId).digest("hex").slice(0, 12)}`;
   await writeFile(
     join(f.bare, "hooks", "pre-receive"),
     `#!/bin/sh\nunset GIT_QUARANTINE_PATH\ngit update-ref refs/heads/${branch} ${f.base}\n`,

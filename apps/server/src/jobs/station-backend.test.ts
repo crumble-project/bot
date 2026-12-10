@@ -247,6 +247,7 @@ test("publishes the retained target once before delivering a terminal result", a
     {
       agentId: "bot",
       jobId: "job",
+      summary: "Done",
       target: { repository: "org/repo", base: "initial", baseRef: "trunk" },
       result: {
         kind: "patch",
