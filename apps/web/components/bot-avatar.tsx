@@ -96,8 +96,6 @@ const QUESTION_STATE: AvatarStateDefinition = {
 const avatarState = (state: BotState): AvatarState | AvatarStateDefinition =>
   state === "question" ? QUESTION_STATE : state;
 
-const MATERIAL_MIN_SIZE = 32;
-
 export type AvatarBot = { id: string; avatar: BotAvatarDefinition };
 
 export function botColor(bot: AvatarBot) {
@@ -108,48 +106,43 @@ export function botStyle(color: string): CSSProperties {
   return { "--bot": color };
 }
 
-export function botMaterial(
-  look: BotAvatarDefinition,
-  size: number,
-): AvatarMaterial {
-  return size >= MATERIAL_MIN_SIZE
-    ? materials[look.material ?? "flat"]
-    : "flat";
+export function botMaterial(look: BotAvatarDefinition): AvatarMaterial {
+  return materials[look.material ?? "flat"];
 }
 
-function useLiveAvatar(
+function useMountedAvatar(
+  mounted: boolean,
   still: boolean,
   look: BotAvatarDefinition,
+  material: AvatarMaterial,
   state: BotState,
-  size: number,
 ) {
-  const material = botMaterial(look, size);
-
   const host = useRef<HTMLSpanElement>(null);
   const avatar = useRef<MountedAvatar | null>(null);
   const latest = useRef(state);
 
   useLayoutEffect(() => {
-    if (still || !host.current) {
+    if (!mounted || !host.current) {
       return;
     }
 
-    const mounted = mountAvatar(host.current, {
+    const instance = mountAvatar(host.current, {
       ...look,
       state: avatarState(latest.current),
       material,
+      still,
       reducedMotion: "system",
-      followPointer: true,
+      followPointer: !still,
       label: "",
     });
 
-    avatar.current = mounted;
+    avatar.current = instance;
 
     return () => {
-      mounted.destroy();
+      instance.destroy();
       avatar.current = null;
     };
-  }, [still, look, material]);
+  }, [mounted, still, look, material]);
 
   useLayoutEffect(() => {
     latest.current = state;
@@ -175,11 +168,13 @@ export function BotAvatar({
   const look = bot.avatar;
 
   const still = !live;
-  const host = useLiveAvatar(still, look, state, size);
+  const material = botMaterial(look);
+  const mounted = live || material !== "flat";
+  const host = useMountedAvatar(mounted, still, look, material, state);
 
   const svg = useMemo(
     () =>
-      still
+      !mounted
         ? renderAvatarSvg(look.definition, {
             color: look.color,
             eyeColor: look.eyeColor,
@@ -187,7 +182,7 @@ export function BotAvatar({
             reducedMotion: true,
           })
         : "",
-    [still, look, state],
+    [mounted, look, state],
   );
 
   return (
@@ -197,7 +192,7 @@ export function BotAvatar({
       className={cn("inline-block shrink-0", className)}
       style={{ width: size, height: size }}
     >
-      {still ? (
+      {!mounted ? (
         <img
           alt=""
           width={size}
