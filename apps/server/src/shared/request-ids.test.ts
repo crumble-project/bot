@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { turnSource } from "../transcript/origins";
 import {
   botRequestRequest,
   delegationRequest,
@@ -13,6 +14,32 @@ import {
   scheduleRequest,
   scriptRequest,
 } from "./request-ids";
+
+test("attributes the JSON delivery keys persisted by Station", () => {
+  expect(
+    parseRequestId(JSON.stringify(["owner", "job:123", "terminal"])),
+  ).toEqual({ kind: "station", jobId: "job:123", delivery: "terminal" });
+  expect(
+    parseRequestId(JSON.stringify(["owner", "job", "question", "q1"])),
+  ).toEqual({
+    kind: "station",
+    jobId: "job",
+    delivery: "question",
+    questionId: "q1",
+  });
+  expect(parseRequestId('["owner","job","terminal","extra"]')).toEqual({
+    kind: "other",
+  });
+});
+
+test("Station deliveries start coding turns instead of owner turns", () => {
+  expect(
+    turnSource({
+      requestId: JSON.stringify(["owner", "job", "terminal"]),
+      scheduleId: null,
+    }),
+  ).toEqual({ kind: "coding", name: "job" });
+});
 
 const due = "2026-11-05T07:00:00.000Z";
 

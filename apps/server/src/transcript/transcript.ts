@@ -1,3 +1,4 @@
+import { parseRequestId } from "../shared/request-ids";
 import { projectCitations } from "./citations";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
@@ -491,7 +492,11 @@ function normalizeModelEntry(
 ): Array<TranscriptMessage> {
   const data = record(entry.data);
   const input = inputMetadata.parse(data ?? {});
-  const origin = originOf(data?.["origin"]);
+  const request = parseRequestId(input.requestId ?? "");
+  const origin =
+    request.kind === "station"
+      ? { kind: "coding", name: request.jobId }
+      : originOf(data?.["origin"]);
   const attachments = attachmentsOf(data?.["attachments"]);
 
   const parsedFiles = z

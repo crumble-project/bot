@@ -3,6 +3,26 @@ import type { JsonValue } from "@earendil-works/chord";
 import { latestMessagePreview, readTranscript } from "./transcript";
 import type { Cursor, Harness } from "@earendil-works/pi-durable";
 
+test("old Station deliveries are attributed as coding results when read", async () => {
+  const page = await readTranscript(
+    fakeHarness([
+      {
+        id: 1,
+        conversationId: 1,
+        kind: "crumble.message",
+        data: {
+          text: "Job completed",
+          requestId: JSON.stringify(["owner", "job", "terminal"]),
+          origin: { kind: "owner" },
+        },
+        model: [{ role: "user", content: "Job completed" }],
+      },
+    ]),
+    "bot",
+  );
+  expect(page.messages[0]?.origin).toEqual({ kind: "coding", name: "job" });
+});
+
 type FakeCommunication = {
   executionId: string;
   fromAgentId: string;
