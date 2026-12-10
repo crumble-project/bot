@@ -59,6 +59,49 @@ for (const backend of WORKSPACE_BACKENDS) {
           .match(/\[(\d+)\]/)![1],
       );
 
+    type Tool = ReturnType<typeof cu>;
+    type DesktopWindow = { pid: number; window_id: number; title: string };
+
+    const call = (tool: Tool, name: string, args: Record<string, unknown>) =>
+      tool.run({ tool: name, args }, BACKGROUND_CONTEXT);
+
+    const windowOf = async (tool: Tool, title: RegExp) => {
+      let found: DesktopWindow | undefined;
+
+      await eventually(async () => {
+        const listed = json(await call(tool, "list_windows", {}))[
+          "windows"
+        ] as Array<DesktopWindow>;
+        found = listed.find((each) => title.test(each.title));
+
+        return found !== undefined;
+      });
+
+      if (!found) {
+        throw new Error(`No window titled ${title}`);
+      }
+
+      return { pid: found.pid, window_id: found.window_id };
+    };
+
+    const chromium = (tool: Tool) => windowOf(tool, / - Chromium$/);
+
+    const browserTab = async (tool: Tool) => {
+      const window = await chromium(tool);
+
+      await call(tool, "browser_prepare", {
+        ...window,
+        strategy: { kind: "existing_profile" },
+      });
+      const bound = json(await call(tool, "get_browser_state", window));
+      const tabs = bound["tabs"] as Array<{ tab_id: string; active: boolean }>;
+
+      return {
+        target_id: String(bound["target_id"]),
+        tab_id: (tabs.find((tab) => tab.active) ?? tabs[0]!).tab_id,
+      };
+    };
+
     const serveTask = async () => {
       await env().writeFile("/workspace/task.html", page, BACKGROUND_CONTEXT);
       await env().exec(
@@ -69,80 +112,41 @@ for (const backend of WORKSPACE_BACKENDS) {
     };
 
     test("opens a page, fills the form, and reads the result back", async () => {
-      await env().writeFile("/workspace/task.html", page, BACKGROUND_CONTEXT);
+      await serveTask();
       const tool = cu();
+      const tab = await browserTab(tool);
 
-      await tool.run(
-        { tool: "hotkey", args: { keys: ["ctrl", "l"] } },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        { tool: "type_text", args: { text: "file:///workspace/task.html" } },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        { tool: "press_key", args: { key: "return" } },
-        BACKGROUND_CONTEXT,
-      );
-      await Bun.sleep(1500);
+      await call(tool, "browser_navigate", {
+        ...tab,
+        url: "http://127.0.0.1:8123/task.html",
+      });
 
-      const state = json(
-        await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT),
-      );
-      const snapshotId = String(state["snapshot_id"]);
-      const tree = String(state["tree_markdown"] ?? "");
+      const refs = json(await call(tool, "get_browser_state", tab))[
+        "refs"
+      ] as Array<{ ref: string; label: string | null }>;
 
-      await tool.run(
-        {
-          tool: "set_value",
-          args: {
-            element_token: `${snapshotId}:${indexOf(tree, /entry "Name"/)}`,
-            value: "Ada Lovelace",
-          },
-        },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        {
-          tool: "click",
-          args: {
-            element_token: `${snapshotId}:${indexOf(tree, /combo box "City"/)}`,
-          },
-        },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        { tool: "type_text", args: { text: "Berlin" } },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        { tool: "press_key", args: { key: "return" } },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        {
-          tool: "click",
-          args: {
-            element_token: `${snapshotId}:${indexOf(tree, /check box "Agree"/)}`,
-          },
-        },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        {
-          tool: "click",
-          args: {
-            element_token: `${snapshotId}:${indexOf(tree, /button "Submit"/)}`,
-          },
-        },
-        BACKGROUND_CONTEXT,
-      );
+      const on = (label: string) => ({
+        ...tab,
+        ref: refs.find((each) => each.label?.includes(label))!.ref,
+      });
+
+      const inFront = { delivery_mode: "foreground" };
+
+      await call(tool, "browser_type", {
+        ...on("id=name"),
+        text: "Ada Lovelace",
+      });
+      await call(tool, "browser_select", { ...on("id=city"), value: "Berlin" });
+      await call(tool, "browser_click", { ...on("id=agree"), ...inFront });
+      await call(tool, "browser_click", { ...on("type=submit"), ...inFront });
+
+      const window = await chromium(tool);
 
       expect(
         await eventually(async () =>
-          text(
-            await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT),
-          ).includes("Ada Lovelace|Berlin|yes"),
+          text(await call(tool, "get_window_state", window)).includes(
+            "Ada Lovelace|Berlin|yes",
+          ),
         ),
       ).toBe(true);
     }, 120_000);
@@ -150,24 +154,17 @@ for (const backend of WORKSPACE_BACKENDS) {
     test("opens and reads a page with browser tools", async () => {
       await serveTask();
       const tool = cu();
+      const tab = await browserTab(tool);
 
-      await tool.run(
-        {
-          tool: "browser_navigate",
-          args: { url: "http://127.0.0.1:8123/task.html" },
-        },
-        BACKGROUND_CONTEXT,
-      );
+      await call(tool, "browser_navigate", {
+        ...tab,
+        url: "http://127.0.0.1:8123/task.html",
+      });
 
-      const read = text(
-        await tool.run(
-          { tool: "get_browser_state", args: { query: "Name" } },
-          BACKGROUND_CONTEXT,
-        ),
-      );
+      const read = text(await call(tool, "get_browser_state", tab));
 
       expect(read).toContain("http://127.0.0.1:8123/task.html");
-      expect(read).toContain("Name");
+      expect(read).toContain("id=name");
     }, 120_000);
 
     test("fill_login checks the real tab's URL and types nothing into an http page", async () => {
@@ -189,22 +186,20 @@ for (const backend of WORKSPACE_BACKENDS) {
         },
       });
 
-      await tool.run(
-        {
-          tool: "browser_navigate",
-          args: { url: "http://127.0.0.1:8123/task.html" },
-        },
-        BACKGROUND_CONTEXT,
-      );
+      const tab = await browserTab(tool);
+
+      await call(tool, "browser_navigate", {
+        ...tab,
+        url: "http://127.0.0.1:8123/task.html",
+      });
 
       const filled = text(
-        await tool.run(
-          {
-            tool: "fill_login",
-            args: { login: "local", field: "username", ref: "p1:1" },
-          },
-          BACKGROUND_CONTEXT,
-        ),
+        await call(tool, "fill_login", {
+          ...tab,
+          login: "local",
+          field: "username",
+          ref: "p1:1",
+        }),
       );
 
       expect(filled).toBe(
@@ -221,49 +216,26 @@ for (const backend of WORKSPACE_BACKENDS) {
       );
       const tool = cu();
 
-      const windows = json(
-        await tool.run({ tool: "list_windows" }, BACKGROUND_CONTEXT),
-      )["windows"] as Array<{ window_id: number; title: string }>;
-
-      const id = windows.find((w) => w.title === "Ask")!.window_id;
+      const dialog = await windowOf(tool, /^Ask$/);
 
       let snapshotId = "";
       let tree = "";
 
       await eventually(async () => {
-        const state = json(
-          await tool.run(
-            { tool: "get_window_state", args: { window_id: id } },
-            BACKGROUND_CONTEXT,
-          ),
-        );
+        const state = json(await call(tool, "get_window_state", dialog));
         snapshotId = String(state["snapshot_id"] ?? "");
         tree = String(state["tree_markdown"] ?? "");
 
         return /text box/.test(tree) && /button "OK"/.test(tree);
       });
 
-      await tool.run(
-        {
-          tool: "set_value",
-          args: {
-            window_id: id,
-            element_token: `${snapshotId}:${indexOf(tree, /text box/)}`,
-            value: "Ada",
-          },
-        },
-        BACKGROUND_CONTEXT,
-      );
-      await tool.run(
-        {
-          tool: "click",
-          args: {
-            window_id: id,
-            element_token: `${snapshotId}:${indexOf(tree, /button "OK"/)}`,
-          },
-        },
-        BACKGROUND_CONTEXT,
-      );
+      await call(tool, "set_value", {
+        element_token: `${snapshotId}:${indexOf(tree, /text box/)}`,
+        value: "Ada",
+      });
+      await call(tool, "click", {
+        element_token: `${snapshotId}:${indexOf(tree, /button "OK"/)}`,
+      });
       await Bun.sleep(500);
 
       let out = "";
@@ -290,7 +262,7 @@ for (const backend of WORKSPACE_BACKENDS) {
     }, 120_000);
 
     test("Chromium offers no session restore after a restart", async () => {
-      await cu().run({ tool: "get_window_state" }, BACKGROUND_CONTEXT);
+      await chromium(cu());
       await env().exec(
         "for i in $(seq 120); do test -f /workspace/.desktop/chromium/Default/Preferences && break; sleep 0.5; done",
         undefined,
@@ -298,11 +270,10 @@ for (const backend of WORKSPACE_BACKENDS) {
       );
       await Effect.runPromise(workspaces.restart("desk"));
       const tool = cu();
+      const window = await chromium(tool);
       await Bun.sleep(3000);
 
-      const tree = text(
-        await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT),
-      );
+      const tree = text(await call(tool, "get_window_state", window));
 
       expect(tree).toContain("Chromium");
       expect(tree).not.toContain("Restore pages");
@@ -348,7 +319,7 @@ for (const backend of WORKSPACE_BACKENDS) {
     test("a bot without its bot desktop gets no desktop stream", async () => {
       await expect(
         Effect.runPromise(workspaces.openDesktop("plain-stream")),
-      ).rejects.toThrow("no bot desktop");
+      ).rejects.toThrow("has no desktop");
     }, 120_000);
   });
 
@@ -526,7 +497,7 @@ for (const backend of WORKSPACE_BACKENDS) {
         const tool = createComputerUse(workspaces.env(agentId), { gate });
 
         expect(
-          (await tool.run({ tool: "get_window_state" }, BACKGROUND_CONTEXT))
+          (await tool.run({ tool: "list_windows" }, BACKGROUND_CONTEXT))
             .isError,
         ).toBe(false);
 

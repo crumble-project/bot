@@ -58,6 +58,7 @@ const browserStateSchema = z.object({
   target_id: loose(z.string()),
   tabs: loose(z.array(tabSchema)),
   page: loose(z.object({ url: loose(z.string()) })),
+  url: loose(z.string()),
 });
 
 const refused = (text: string): ComputerUseResult =>
@@ -171,7 +172,7 @@ async function livePage(
     ? tabs.find((each) => each.tab_id === tabIdArg)
     : (tabs.find((each) => each.active) ?? tabs[0]);
 
-  const url = tab?.url ?? parsed.data.page?.url;
+  const url = tab?.url ?? parsed.data.page?.url ?? parsed.data.url;
 
   if (!url) {
     return {

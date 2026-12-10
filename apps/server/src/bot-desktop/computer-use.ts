@@ -383,6 +383,26 @@ export const computerUseParameters = Type.Object({
 
 export type ComputerUseArgs = Static<typeof computerUseParameters>;
 
+const IMAGE_DATA_KEY = /_b64$/;
+
+function withoutImageData(raw: string) {
+  try {
+    const parsed = jsonObject.safeParse(JSON.parse(raw));
+
+    if (!parsed.success) {
+      return raw;
+    }
+    const entries = Object.entries(parsed.data);
+    const kept = entries.filter(([key]) => !IMAGE_DATA_KEY.test(key));
+
+    return kept.length === entries.length
+      ? raw
+      : JSON.stringify(Object.fromEntries(kept), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
 async function dispatch(
   state: ComputerUseState,
   input: ComputerUseArgs,
@@ -454,7 +474,10 @@ async function dispatch(
     screenshot,
   );
 
-  const text = raw.trim() || messageOf(reply) || "cua-driver returned nothing";
+  const text =
+    withoutImageData(raw).trim() ||
+    messageOf(reply) ||
+    "cua-driver returned nothing";
   const content: Array<TextContent | ImageContent> = [{ type: "text", text }];
 
   if (image) {

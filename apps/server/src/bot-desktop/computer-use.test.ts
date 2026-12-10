@@ -119,6 +119,29 @@ test("passes native cua-driver tools through with session and args, and marks re
   expect(text(refused)).toContain("stale_snapshot");
 });
 
+test("leaves the driver's embedded screenshot data out of what the model reads", async () => {
+  const guest = scriptedGuest({
+    get_window_state: [
+      {
+        snapshot_id: "s1",
+        screenshot_png_b64: "iVBORw0KGgo".repeat(2000),
+        tree_markdown: '- [2] button "Save"',
+      },
+    ],
+  });
+
+  const read = await createComputerUse(guest.shell).run(
+    { tool: "get_window_state", args: { pid: 7, window_id: 101 } },
+    BACKGROUND_CONTEXT,
+  );
+
+  expect(JSON.parse(text(read))).toEqual({
+    snapshot_id: "s1",
+    tree_markdown: '- [2] button "Save"',
+  });
+  expect(image(read)).toBeUndefined();
+});
+
 test("supports list_tools and describe, and rejects invalid tool names", async () => {
   const guest = scriptedGuest({});
   guest.state.descriptions["click"] =
@@ -253,6 +276,39 @@ test("ControlGate blocks non-observe tools after owner handback, but allows obse
     "list_windows",
     "click",
   ]);
+});
+
+test("fill_login reads the page address of a tab it is given by ID", async () => {
+  const guest = scriptedGuest({
+    get_browser_state: [
+      {
+        mode: "snapshot",
+        target_id: "t1",
+        tab_id: "tab1",
+        url: "http://github.com/login",
+      },
+    ],
+  });
+
+  const filled = await createComputerUse(guest.shell, {
+    logins: loginsOf(),
+  }).run(
+    {
+      tool: "fill_login",
+      args: {
+        login: "github",
+        field: "username",
+        ref: "p1:1",
+        target_id: "t1",
+        tab_id: "tab1",
+      },
+    },
+    BACKGROUND_CONTEXT,
+  );
+
+  expect(text(filled)).toBe(
+    "REFUSED: fill_login fills https pages only, and this page is http://github.com/login",
+  );
 });
 
 test("fill_login enforces https and host matching against live Chromium state without reading secrets on refusal", async () => {
