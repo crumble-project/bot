@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Station pull requests now use the stored job summary for readable titles and commit subjects of at most 70 characters. Descriptions retain the summary, actual job ID, and patch digest. New branches use `station/<12 hex characters>`; retries preserve existing publications, including older long branch names.
+
 - Station coding jobs now use the repository's default branch when no branch is requested, retaining the resolved branch for publication and retries. A missing branch error names the default branch; an empty repository asks for an initial commit instead of reporting a failed ref resolution.
 
 - Station coding jobs show a status card in bot chat again. Open it for activity, questions, and patch review. Job reports and pull request links appear with the card instead of as messages from you.

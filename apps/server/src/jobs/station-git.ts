@@ -28,6 +28,7 @@ export type StationPublication =
 export type StationPublishInput = {
   agentId: string;
   jobId: string;
+  summary?: string | null;
   target: StationTarget;
   result: NonNullable<StationJob["result"]>;
 };
@@ -233,7 +234,25 @@ export const makeStationGit = (dependencies: Dependencies) => {
         Number(await git("show", "-s", "--format=%ct", target.base)) + 1;
       const author = `${identity.name} <${identity.email}> ${timestamp} +0000`;
       const key = digest(input.jobId);
-      const branch = `station/${key}`;
+      const legacyBranch = `station/${key}`;
+      const legacyExists = await git(
+        "ls-remote",
+        "origin",
+        `refs/heads/${legacyBranch}`,
+      );
+      const branch = legacyExists
+        ? legacyBranch
+        : `station/${key.slice(0, 12)}`;
+      const firstLine = (input.summary ?? "").split(/[\r\n]/)[0] ?? "";
+      const readable = firstLine
+        .replace(/^\s{0,3}#{1,6}\s+/, "")
+        .replaceAll(/\s+/g, " ")
+        .trim();
+      const subject =
+        readable.length > 70
+          ? `${readable.slice(0, 69).trimEnd()}…`
+          : readable || "Station coding job";
+      const body = `${input.summary?.trim() ? `${input.summary.trim()}\n\n` : ""}Station-Job: ${input.jobId}\nPatch-SHA256: ${result.sha256}`;
       const defaultRef = await git("symbolic-ref", "refs/remotes/origin/HEAD");
       if (
         defaultRef === `refs/remotes/origin/${branch}` ||
@@ -241,7 +260,9 @@ export const makeStationGit = (dependencies: Dependencies) => {
       ) {
         throw new Error("Station publication branch is a protected target");
       }
-      const message = `Station job ${key}\n\nPatch-SHA256: ${result.sha256}\nTarget: ${repository}:${target.baseRef}\n${identity.trailer ? `\n${identity.trailer}\n` : ""}`;
+      const message = legacyExists
+        ? `Station job ${key}\n\nPatch-SHA256: ${result.sha256}\nTarget: ${repository}:${target.baseRef}\n${identity.trailer ? `\n${identity.trailer}\n` : ""}`
+        : `${subject}\n\n${body}\n${identity.trailer ? `\n${identity.trailer}\n` : ""}`;
       const headers = `tree ${tree}\nparent ${target.base}\nauthor ${author}\ncommitter ${author}\n`;
       const signature = sign(Buffer.from(`${headers}\n${message}`))
         .trimEnd()
@@ -276,10 +297,10 @@ export const makeStationGit = (dependencies: Dependencies) => {
       if (!pull) {
         try {
           pull = await request(pullSchema, identity, repository, "/pulls", {
-            title: `Station job ${key.slice(0, 12)}`,
+            title: subject,
             head: branch,
             base: target.baseRef,
-            body: `Station job ${key}\n\nPatch SHA256: ${result.sha256}`,
+            body,
           });
         } catch (error) {
           pull = await findPull();
@@ -313,7 +334,10 @@ export const makeStationGit = (dependencies: Dependencies) => {
     const authority =
       machine &&
       permissions?.permissions.push &&
-      permissions.default_branch !== `station/${digest(input.jobId)}`
+      ![
+        `station/${digest(input.jobId)}`,
+        `station/${digest(input.jobId).slice(0, 12)}`,
+      ].includes(permissions.default_branch)
         ? machine
         : null;
     return publish({ ...input, authority });

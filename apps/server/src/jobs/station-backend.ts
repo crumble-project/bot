@@ -92,6 +92,7 @@ export function makeStationBackend({
       const publication = await git.publishResult({
         agentId: row.agentId,
         jobId: row.id,
+        summary: job.summary,
         target: { repository: row.repo, base: row.base, baseRef: row.ref },
         result: job.result,
       });
