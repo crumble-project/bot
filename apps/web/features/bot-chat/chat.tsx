@@ -8,6 +8,7 @@ import { botsQuery } from "@/features/bots/api";
 import type { Bot } from "@/features/bots/api";
 import type { ChatSnapshot, Message } from "@/features/chat/api";
 import { useChatJobs } from "@/features/jobs/chat-jobs";
+import { withStationStarts } from "@/features/jobs/job-card";
 import { BotAvatar, botColor, botStyle } from "@/components/bot-avatar";
 import { LiveBotAvatar } from "./avatar";
 import { isBusy, workingAvatar, workingLabel, useWorking } from "./working";
@@ -323,7 +324,13 @@ function SidePanel({
 }
 
 export function Chat({ botId }: { botId: string }) {
-  const { snapshot, ...conversation } = useConversation(botId, shownInChat);
+  const { snapshot, ...rawConversation } = useConversation(botId, shownInChat);
+  const messages = withStationStarts(rawConversation.messages);
+  const conversation = {
+    ...rawConversation,
+    messages,
+    shown: messages.filter(shownInChat),
+  };
   const bots = useQuery(botsQuery);
   const bot = bots.data?.find((each) => each.id === botId);
 

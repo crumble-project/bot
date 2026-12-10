@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { Reply } from "@/components/markdown";
+import { parseRequestId } from "@crumble/server/shared/request-ids";
 import { Spinner } from "@/components/ui/spinner";
 import { JOB_KINDS } from "./kinds";
 import type { JobRef } from "./api";
@@ -12,16 +15,123 @@ import { toolDetailsOf } from "@/features/chat/tool-details";
 import { messageCard } from "@/features/chat/message-card";
 import type { CardChat } from "@/features/chat/message-card";
 
-export function jobOf(message: Message) {
-  const kind = JOB_KIND_NAMES.find(
-    (each) => JOB_KINDS[each].tool === message.toolName,
+export function withStationStarts(messages: Array<Message>): Array<Message> {
+  const starts = new Set(
+    messages.flatMap((message) =>
+      message.role === "assistant"
+        ? (message.blocks ?? []).flatMap((block) =>
+            block.type === "toolCall" &&
+            block.name === "coding_job" &&
+            block.arguments?.["action"] === "start"
+              ? [block.id]
+              : [],
+          )
+        : [],
+    ),
   );
+  const projected = messages.map((message) => {
+    if (
+      message.role !== "toolResult" ||
+      message.toolName !== "coding_job" ||
+      message.isError ||
+      !message.toolCallId ||
+      !starts.has(message.toolCallId)
+    ) {
+      return message;
+    }
+    try {
+      const receipt: unknown = JSON.parse(message.content);
+      if (
+        typeof receipt === "object" &&
+        receipt !== null &&
+        "id" in receipt &&
+        typeof receipt.id === "string" &&
+        receipt.id &&
+        "status" in receipt &&
+        typeof receipt.status === "string"
+      ) {
+        return { ...message, toolDetails: { name: receipt.id } };
+      }
+    } catch {
+      return message;
+    }
+    return message;
+  });
+  const cards = new Map<string, number>();
+  projected.forEach((message, index) => {
+    if (message.role === "toolResult" && message.toolName === "coding_job") {
+      const job = jobOf(message);
+      if (job) {
+        cards.set(job.name, index);
+      }
+    }
+  });
+  const attached = new Set<string>();
+  for (const message of projected) {
+    if (message.role !== "user") {
+      continue;
+    }
+    const request = parseRequestId(message.requestId ?? "");
+    if (request.kind !== "station") {
+      continue;
+    }
+    const index = cards.get(request.jobId);
+    if (index === undefined) {
+      continue;
+    }
+    const card = projected[index];
+    if (!card) {
+      continue;
+    }
+    const previous = jobOf(card)?.report;
+    projected[index] = {
+      ...card,
+      toolDetails: {
+        name: request.jobId,
+        report: [previous, message.content].filter(Boolean).join("\n\n"),
+      },
+    };
+    attached.add(message.id);
+  }
+  return projected.flatMap((message) => {
+    if (attached.has(message.id)) {
+      return [];
+    }
+    const request = parseRequestId(message.requestId ?? "");
+    return message.role === "user" && request.kind === "station"
+      ? [
+          {
+            ...message,
+            role: "event",
+            kind: "station-result",
+            origin: { kind: "coding", name: request.jobId },
+          },
+        ]
+      : [message];
+  });
+}
+
+const reportDetails = jobDetails.extend({ report: z.string().optional() });
+
+export function jobOf(message: Message) {
+  const kind =
+    message.toolName === "coding_job"
+      ? "coding"
+      : JOB_KIND_NAMES.find(
+          (each) => JOB_KINDS[each].tool === message.toolName,
+        );
 
   const details =
-    kind && toolDetailsOf(message, jobDetails, JOB_KINDS[kind].tool);
+    kind &&
+    toolDetailsOf(message, reportDetails, JOB_KINDS[kind].tool, "coding_job");
 
   return kind && details
-    ? { kind, name: details.name, status: details.status }
+    ? {
+        kind,
+        name: details.name,
+        status: details.status,
+        report: details.report,
+      }
     : null;
 }
 
@@ -70,8 +180,30 @@ function JobCard({
   );
 }
 
+function StationReport({ text }: { text: string }) {
+  return <Reply source={text} />;
+}
+
+export const stationReportEvent = messageCard(
+  (message) =>
+    message.kind === "station-result"
+      ? { text: message.content, name: message.origin?.name }
+      : null,
+  ({ result }) => (
+    <div>
+      <p className="text-xs text-muted-foreground">
+        Coding job · {result.name}
+      </p>
+      <StationReport text={result.text} />
+    </div>
+  ),
+);
+
 export const jobResult = messageCard(jobOf, ({ result, chat }) => (
-  <JobCard job={result} chat={chat} />
+  <div>
+    <JobCard job={result} chat={chat} />
+    {result.report && <StationReport text={result.report} />}
+  </div>
 ));
 
 function failureOf({ kind, origin, content }: Message) {

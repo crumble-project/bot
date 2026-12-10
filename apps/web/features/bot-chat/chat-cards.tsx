@@ -1,7 +1,11 @@
 import { botRequestResult } from "@/features/bot-requests/bot-request-card";
 import { desktopScreenshotResult } from "@/features/bot-desktop/desktop-screenshot";
 import { credentialRequestResult } from "@/features/credentials/credential-request";
-import { jobFailureEvent, jobResult } from "@/features/jobs/job-card";
+import {
+  jobFailureEvent,
+  jobResult,
+  stationReportEvent,
+} from "@/features/jobs/job-card";
 import { jobQuestionEvent } from "@/features/jobs/job-question";
 import { loginRequestResult } from "@/features/logins/login-request";
 import { isJobKind } from "@crumble/server/contract/tools";
@@ -19,7 +23,11 @@ const TOOL_RESULTS: Array<MessageCard> = [
   jobResult,
 ];
 
-const EVENTS: Array<MessageCard> = [jobQuestionEvent, jobFailureEvent];
+const EVENTS: Array<MessageCard> = [
+  jobQuestionEvent,
+  jobFailureEvent,
+  stationReportEvent,
+];
 
 function cardOf(message: Message, cards = TOOL_RESULTS) {
   for (const parse of cards) {

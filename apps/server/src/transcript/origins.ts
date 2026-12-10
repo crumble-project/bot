@@ -53,6 +53,7 @@ export const messageTag = (
 ) => (requestSource(originKind) ? `[message ${requestId}]\n${text}` : text);
 
 export type TurnSource =
+  | { kind: "coding"; name: string }
   | { kind: "event"; eventId: string; scheduleId: string }
   | { kind: "task"; scheduleId: string }
   | { kind: "bot"; agentId: string }
@@ -68,6 +69,10 @@ export function turnSource({
   scheduleId,
 }: Pick<Execution, "requestId" | "scheduleId">): TurnSource {
   const request = parseRequestId(requestId);
+
+  if (request.kind === "station") {
+    return { kind: "coding", name: request.jobId };
+  }
 
   if (request.kind === "event") {
     return request;

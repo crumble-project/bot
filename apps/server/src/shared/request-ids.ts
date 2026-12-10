@@ -1,3 +1,15 @@
+import { z } from "zod";
+
+const stationDeliveryKey = z.union([
+  z.tuple([z.string().min(1), z.string().min(1), z.literal("terminal")]),
+  z.tuple([
+    z.string().min(1),
+    z.string().min(1),
+    z.literal("question"),
+    z.string().min(1),
+  ]),
+]);
+
 export type NoticeKind = "credential" | "login" | "files";
 
 export const scheduleRequest = (scheduleId: string, due: string) =>
@@ -36,6 +48,12 @@ export const jobReportRequest = (jobKind: string, taskId: number) =>
   `${jobKind}-report:${taskId}`;
 
 export type ParsedRequest =
+  | {
+      kind: "station";
+      jobId: string;
+      delivery: "terminal" | "question";
+      questionId?: string;
+    }
   | { kind: "schedule"; scheduleId: string; due: string }
   | { kind: "script"; scheduleId: string; runId: string }
   | { kind: "event"; eventId: string; scheduleId: string }
@@ -105,6 +123,23 @@ const PREFIXES = new Map<string, PrefixParser>([
 ]);
 
 export function parseRequestId(requestId: string): ParsedRequest {
+  if (requestId.startsWith("[")) {
+    try {
+      const parsed = stationDeliveryKey.safeParse(JSON.parse(requestId));
+      if (parsed.success) {
+        const [, jobId, delivery, questionId] = parsed.data;
+        return {
+          kind: "station",
+          jobId,
+          delivery,
+          ...(questionId && { questionId }),
+        };
+      }
+    } catch {
+      return { kind: "other" };
+    }
+    return { kind: "other" };
+  }
   const [prefix, subject, ...rest] = requestId.split(":");
   const detail = rest.join(":");
 

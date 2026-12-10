@@ -4,6 +4,8 @@
 
 - Station coding jobs now use the repository's default branch when no branch is requested, retaining the resolved branch for publication and retries. A missing branch error names the default branch; an empty repository asks for an initial commit instead of reporting a failed ref resolution.
 
+- Station coding jobs show a status card in bot chat again. Open it for activity, questions, and patch review. Job reports and pull request links appear with the card instead of as messages from you.
+
 - Fix Station repository snapshots and publication in the server image: use a fresh OS temporary directory, removed after success or failure, instead of writing under `/app`. The image now includes Git and CA certificates for repository operations.
 
 - Fix Station coding job starts: Crumble uses the bot's configured Soma chat model, so the bot no longer needs to discover or supply a model ID. Bots without a chat model available through Soma receive instructions to change their settings before any job is sent.
