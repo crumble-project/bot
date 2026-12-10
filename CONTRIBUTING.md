@@ -67,7 +67,7 @@ To report a security vulnerability, follow [`SECURITY.md`](SECURITY.md). Don't o
 You need:
 
 - **Bun:** the exact version in [`.bun-version`](.bun-version). Git hooks and CI enforce it.
-- **Bot chat:** runs in-process on Pi. No separate agent binary or runtime selector is required. Station coding jobs are optional and off by default; configure `CRUMBLE_STATION_URL` and `CRUMBLE_STATION_TOKEN` to connect. Desktop jobs remain deferred. Pi chat and direct workspace tools don't require Station.
+- **Bot chat:** runs in-process on Pi. No separate agent binary or runtime selector is required. Coding jobs also run in-process on Pi and need only a workspace. Desktop jobs are unavailable; keep their existing API contracts.
 - **Workspaces (optional):** Apple silicon on macOS or `/dev/kvm` on Linux for Microsandbox workspaces, or a Railway token and environment ID for Railway sandboxes.
 
 To start the server:

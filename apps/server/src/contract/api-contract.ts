@@ -859,7 +859,7 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs",
     operationId: "listCodingJobs",
     description:
-      "List retained coding jobs, oldest first. Empty when Station is unavailable.",
+      "List the bot's coding jobs, oldest first, each working or idle. Empty for a bot without a workspace.",
     request: { params: id },
     responses: { 200: json(codingJobsResponse) },
   }),
@@ -868,7 +868,7 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs/{name}/answer",
     operationId: "answerCodingJob",
     description:
-      "Answer the current coding job question. Returns 503 when Station is unavailable.",
+      "Compatibility endpoint. Coding jobs don't ask questions; returns 503 without accepting an answer.",
     request: {
       params: id.extend({ name: z.string() }),
       body: body(jobAnswerInput),
@@ -880,7 +880,7 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs/{name}/cancel",
     operationId: "cancelCodingJob",
     description:
-      "Stop a coding job without publishing its work. Returns 503 when Station is unavailable.",
+      "Stop a coding job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
     request: { params: id.extend({ name: z.string() }) },
     responses: { 204: empty },
   }),
@@ -889,7 +889,7 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs/{name}/history",
     operationId: "getCodingJobHistory",
     description:
-      "Projected coding job activity, not the agent transcript. The messages array is empty.",
+      "The steps of a coding job's own conversation: its tasks, replies, and tool calls.",
     request: { params: id.extend({ name: z.string() }), query: historyInput },
     responses: { 200: json(jobHistoryResponse) },
   }),
@@ -898,7 +898,7 @@ export const routes = {
     path: "/v1/agents/{id}/desktop-jobs",
     operationId: "listDesktopJobs",
     description:
-      "Compatibility endpoint. Job execution is unavailable; returns an empty list.",
+      "Compatibility endpoint. Desktop jobs are unavailable; returns an empty list.",
     request: { params: id },
     responses: { 200: json(desktopJobsResponse) },
   }),
@@ -957,7 +957,7 @@ export const routes = {
     path: "/v1/agents/{id}/desktop-jobs/{name}/history",
     operationId: "getDesktopJobHistory",
     description:
-      "Compatibility endpoint. Job execution is unavailable; returns an empty history.",
+      "Compatibility endpoint. Desktop jobs are unavailable; returns an empty history.",
     request: { params: id.extend({ name: z.string() }), query: historyInput },
     responses: { 200: json(jobHistoryResponse) },
   }),

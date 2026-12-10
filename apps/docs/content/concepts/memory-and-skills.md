@@ -5,8 +5,6 @@ sidebar:
   order: 4
 ---
 
-> Pi chat uses memory and skills unchanged. Station coding jobs receive only their bounded task prompt and repository snapshot, not chat memory or skills. Desktop jobs remain deferred.
-
 Memory is what a bot knows, and skills are how it does things. Both grow as
 you use the bot, and you can see and undo every change to either.
 
@@ -45,7 +43,7 @@ use the same check: send the `profileRevision` from `GET /v1/agents/{id}` as
 `expectedProfileRevision` in the PATCH body. A stale revision returns HTTP 409
 without applying the patch. Omitting the revision skips the check.
 
-[Station coding jobs](/concepts/workspaces#jobs) don't receive the bot's memory. Include necessary task context in the job prompt.
+A [coding job](/concepts/workspaces#coding-jobs) starts with the bot's memory but can't write to it.
 
 Facts about a bot's workspace machine, such as where it cloned a
 repository, aren't memories: the bot keeps them in
@@ -67,7 +65,7 @@ A bot can write its own skills. When it changes a default skill, it makes its
 own copy, which takes the original's place for that bot only. Your other bots
 keep the original.
 
-Station coding jobs don't receive the bot's skill list or access to its skills.
+A [coding job](/concepts/workspaces#coding-jobs) can use the bot's skills but can't change them.
 
 Inspect, pin, or delete skills in **Settings** > **Skills**. To add or change
 a bot's skills, chat with the bot—skills are behavior, so the bot manages its

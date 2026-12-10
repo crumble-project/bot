@@ -1,13 +1,13 @@
 ---
 title: Workspaces and Jobs
-description: Use direct workspace tools and optional Station coding jobs beside your bot chat.
+description: Use workspace tools in bot chat, and hand longer work to coding jobs.
 sidebar:
   order: 5
 ---
 
-Bot chat runs on Pi and can use workspace tools directly. Optional Station coding
-jobs run separately, beside the chat. Station is off by default; enabling it
-doesn't change Pi chat or direct workspace tools. Desktop jobs remain deferred.
+A bot can use workspace tools directly in its chat, and start coding jobs
+for work that runs beside the chat. **Desktop jobs are unavailable.**
+Configuring a desktop image doesn't enable them.
 
 Each bot has a **workspace**: a Linux machine with a persistent `/workspace`
 disk private to that bot. The machine starts when a workspace tool needs it
@@ -24,7 +24,8 @@ The server must support workspaces before bots can use them. See
 
 When workspaces are configured, a bot can read and edit files and run shell
 commands directly in its chat. You see each step as tool activity in the
-transcript. Ask the bot to do the work in chat; there is no job to start.
+transcript. For work that would block the chat for long, or several tasks at
+once, the bot starts a [coding job](#coding-jobs) instead.
 Chatting alone never starts the machine; the first workspace operation does.
 
 To let workspace commands use an API key without exposing its value, give the
@@ -42,50 +43,54 @@ file's location, so chatting never starts the machine just to read notes.
 
 ## Jobs
 
-A coding job runs a bounded task in Station against a snapshot of an explicit
-GitHub repository. Crumble uses the bot's configured chat model with its exact
-Soma model ID; the bot sends only the repository and task prompt. If the chat
-model isn't available through Soma, no job starts. Choose a Soma chat model
-in the bot's settings before trying again. Configure the optional
-[Station connection](/self-hosting/configuration#station-coding-jobs) first.
+| Job             | Purpose                                                          | Available                    |
+| --------------- | ---------------------------------------------------------------- | ---------------------------- |
+| **Coding job**  | Edit files and run shell commands beside the chat.               | When the bot has a workspace |
+| **Desktop job** | Operate a graphical desktop with a browser, mouse, and keyboard. | No                           |
 
-Jobs start from the repository's default branch unless you request a specific
-branch. Crumble records that branch as the target for publication, even if the
-default changes later. If a requested branch doesn't exist, the error names the
-default branch. Empty repositories need an initial commit before a job can start.
+## Coding jobs
 
-Station jobs don't share the bot's persistent workspace. They don't receive
-chat history, memory, skills, workspace notes, or library access. They receive
-no grants: no Crumble credentials, GitHub tokens, signing keys, or Soma tokens.
+A coding job is a separate background agent with its own conversation. It
+works in the bot's `/workspace` with file reading, writing, editing, and shell
+commands, plus the bot's skills and web search. Coding jobs need only a
+configured workspace: there is nothing else to set up. A bot without a
+workspace has no coding jobs.
 
-Repository assignments are untrusted hints, not permission to publish. Crumble
-checks the assigned machine account's current GitHub repository push access at
-publish time. With access and a server-side signing key, Crumble publishes a
-signed commit and opens a pull request once, reusing it on retries. Otherwise,
-the result remains a patch for review or download. No-change results create no pull request.
+The bot starts a job and gives it a name of lowercase letters, digits, and
+hyphens. The job starts with the bot's standing instructions, memory, and
+skills. It doesn't see the chat's messages, so the bot writes the whole task
+into the job's first message.
 
-New pull requests and commits use the summary's first line as their subject,
-limited to 70 characters. Descriptions include the summary, job ID, and patch
-SHA-256 digest. New branches use `station/` followed by 12 hexadecimal characters.
-Retries reuse existing branches and pull requests, including older long branch names
-and their original commits.
+Jobs run in the background, so the bot stays free to chat. When a job
+answers, its report arrives in the bot chat as a message from the job, and the
+bot tells you the outcome. A job survives a server restart, and its report
+still arrives.
 
-When the bot starts a job, its chat shows a **Coding job** card. Open the card
-to inspect activity, answer a question, stop work, or review a patch. When the
-job finishes, its report and any pull request link appear with the card. The panel doesn't expose the Station agent's transcript.
-Job activity and artifacts are retained for 30 days. Desktop jobs remain deferred.
+While a job exists, the bot can:
 
-## Questions from coding jobs
+- Send it another message, either steering its current work or queued as a
+  follow-up.
+- Stop its current work.
+- Check whether it's working or idle.
 
-A Station job question appears in the chat and job panel with answer choices.
-Select an answer to resume work. The first valid answer wins; an outdated
-question can't overwrite the current answer. Questions survive server restarts.
+A stopped or finished job stays, and the bot can give it more work.
 
-For delegated work, the reporter received the question first, while the owner
-could still answer it. See
-[Messaging other bots](/concepts/schedules-and-integrations#messaging-other-bots).
+In the web app, a job appears as a card in the bot chat. Select the card to
+open the job pane, which shows the job's tasks, replies, and tool calls, and
+updates while the job works. Select **Stop** to stop a working job. You can
+also download the job's transcript from the pane.
 
-The workspace question grace setting doesn't control Station jobs.
+### What coding jobs can't do
+
+- **Ask questions.** When only you can decide something, the job finishes
+  what doesn't depend on it and says what it needs in its report. The bot then
+  asks you in chat.
+- **Reach beyond the workspace.** A job can't start other jobs, write memory
+  or skills, delegate to other bots, schedule automations, or use
+  integrations.
+- **Publish work on its own.** A job doesn't commit, push, or open pull
+  requests automatically. Like any workspace command, it can run `git` with
+  the bot's [credentials](/concepts/credentials) when the task asks for it.
 
 ## What's on the bot desktop
 
@@ -93,7 +98,7 @@ The desktop image contains XFCE, Chromium, Files (Thunar), Terminal,
 Mousepad, and Ristretto. Files and Terminal start in `/workspace`; Chromium
 saves downloads to `/workspace/Downloads`. Thunar deletes files permanently.
 
-Earlier desktop jobs read web pages through their elements and operated other
+Desktop jobs are unavailable. Earlier desktop jobs read web pages through their elements and operated other
 apps through their accessibility trees. They could operate any installed app,
 not only the browser.
 

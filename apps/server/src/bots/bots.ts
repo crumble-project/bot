@@ -2,9 +2,7 @@ import type { Working } from "./working";
 import type { BotStatus } from "../contract/bot-status";
 import type { BotStatusChange } from "./bots-status";
 import { Context, Effect, Layer } from "effect";
-import type { JobAnswer } from "../jobs/job-types";
-import { StationJobs } from "../jobs/station-api";
-import type { StationJob, StationJobPage } from "../jobs/station-api";
+import type { Job, JobAnswer, JobPage } from "../jobs/job-types";
 import type { JobKindName } from "../shared/job-kinds";
 import type { Agent } from "../contract/agents";
 import type { Execution } from "../shared/domain";
@@ -114,14 +112,17 @@ export class Bots extends Context.Service<
     readonly jobs: (
       agentId: string,
       kind: JobKindName,
-    ) => Effect.Effect<Array<StationJob>, AppError>;
+    ) => Effect.Effect<Array<Job>, AppError>;
     readonly jobHistory: (
       agentId: string,
       kind: JobKindName,
       name: string,
       options: PageOptions,
-    ) => Effect.Effect<StationJobPage, AppError>;
-    readonly cancelJob: (
+    ) => Effect.Effect<
+      Omit<JobPage, "messages"> & { messages: Array<ReferencedMessage> },
+      AppError
+    >;
+    readonly stopJob: (
       agentId: string,
       name: string,
     ) => Effect.Effect<void, AppError>;
@@ -178,7 +179,7 @@ export class Bots extends Context.Service<
     Bots,
     Effect.gen(function* () {
       const context = yield* botsContext;
-      const bots = botsService(context, yield* StationJobs);
+      const bots = botsService(context);
 
       yield* context.notices.handle((agentId, text, requestId) =>
         bots.notice(agentId, text, requestId),

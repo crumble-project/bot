@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-> Coding jobs require an optional Station connection. Desktop job terms describe retained contracts; desktop jobs remain deferred.
+> Desktop job terms describe retained domain contracts. Desktop jobs are unavailable.
 
 These definitions are copied from the canonical [glossary](https://github.com/crumble-project/bot/blob/main/GLOSSARY.md) in `crumble-project/bot`. If they differ, that file wins.
 
@@ -98,12 +98,6 @@ Avoid: Auto-save, self-update.
 Work a bot hands to a separate agent in its workspace, for work that runs beside the chat: several tasks at once, or one that would block the chat for long. The job's answer returns to the bot's chat.
 
 Avoid: Subagent, session, sub-chat.
-
-### Job question
-
-A question a coding job asks the owner when the answer changes what it builds. The job waits until the owner answers in the bot chat or on the job's panel, then continues.
-
-Avoid: Prompt, approval, held action.
 
 ### Automation
 

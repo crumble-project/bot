@@ -173,25 +173,28 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
     }),
     jobs: Effect.fn("Bots.jobs")(function* (
       agentId: string,
-      _kind: JobKindName,
+      kind: JobKindName,
     ) {
-      yield* lookup.agent(agentId);
+      const owner = yield* lookup.agent(agentId);
 
-      return [];
+      return kind === "coding" ? yield* pi(() => runtime.jobs(owner)) : [];
     }),
     jobHistory: Effect.fn("Bots.jobHistory")(function* (
       agentId: string,
-      _kind: JobKindName,
-      _name: string,
-      _options: PageOptions,
+      kind: JobKindName,
+      name: string,
+      options: PageOptions,
     ) {
-      yield* lookup.agent(agentId);
+      const owner = yield* lookup.agent(agentId);
+
+      if (kind !== "coding") {
+        return { messages: [], items: [], hasMore: false, oldestEntryId: null };
+      }
+      const page = yield* pi(() => runtime.jobHistory(owner, name, options));
 
       return {
-        messages: [],
-        items: [],
-        hasMore: false,
-        oldestEntryId: null,
+        ...page,
+        messages: yield* withReferences(agentId, page.messages),
       };
     }),
     attachment: (agentId: string, entryId: string, index: number) =>

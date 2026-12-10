@@ -22,32 +22,6 @@ import { InvalidInput, Forbidden, NotFound, Conflict } from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import { MAX_MESSAGE_CHARS, MAX_WAIT_SECONDS } from "../shared/limits";
 import { delegationStore } from "./delegation-store";
-import { LiveDoc } from "@earendil-works/pi-durable";
-import type { StationToolIO } from "../jobs/station-tools";
-
-export const stationReporter = Effect.gen(function* () {
-  const executions = yield* ExecutionRepository;
-  const reporter: StationToolIO["reporter"] = async (api, caller) => {
-    const inputs = await api.commit(async (tx) => {
-      const live = await tx.doc(LiveDoc, api.conversationId);
-      return [...(live.run?.inputs ?? [])];
-    }, caller.context);
-    if (inputs.length !== 1) {
-      return undefined;
-    }
-    const execution = await Effect.runPromise(
-      executions.findBySubmission(caller.agentId, String(inputs[0])),
-    );
-    if (!execution) {
-      return undefined;
-    }
-    const origin = parseRequestId(execution.requestId);
-    return origin.kind === "delegate"
-      ? { agentId: origin.sourceAgentId, executionId: execution.id }
-      : undefined;
-  };
-  return reporter;
-});
 
 type Receipt = {
   executionId: string;

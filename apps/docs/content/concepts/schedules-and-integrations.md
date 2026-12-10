@@ -5,8 +5,6 @@ sidebar:
   order: 9
 ---
 
-> Coding jobs require an optional Station connection. Desktop jobs remain deferred. Direct bot messaging and prompt automations don't require Station.
-
 This page covers the three ways a bot reaches past its own chat: on a
 schedule, to your other bots, and to outside tools.
 
@@ -71,9 +69,7 @@ Delegation goes one level deep. A bot that received delegated work can't pass
 it on, which keeps a chain of bots from handing a task around until nobody
 remembers who asked.
 
-The receiving bot works in its chat using its available tools. With Station configured, it can start a coding job.
-
-Delegated Station jobs retain their reporter. Job questions reach the reporter and appear in the receiving bot's chat for the owner to answer. The first valid answer wins; stale answers can't overwrite it. Terminal results return to the bot chat.
+The receiving bot works in its chat using its available tools. A [coding job](/concepts/workspaces#coding-jobs) can't delegate to other bots.
 
 ## Discord Messages
 

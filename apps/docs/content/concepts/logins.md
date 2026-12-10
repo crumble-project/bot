@@ -1,11 +1,11 @@
 ---
 title: Logins
-description: Retained login settings and desktop sign-in contracts for Station integration.
+description: Retained login settings and desktop sign-in contracts. Desktop jobs are unavailable.
 sidebar:
   order: 7
 ---
 
-> Desktop jobs are unavailable until Station integration. Login settings and API contracts remain, but the job workflow described here is not currently runnable.
+> Desktop jobs are unavailable. Login settings and API contracts remain, but the job workflow described here is not currently runnable.
 
 A login is a username and password, with an optional one-time code, that you
 give one bot for a list of hosts. Under the retained desktop job contract, Crumble filled the login into sign-in pages on those hosts without showing the bot the password. This workflow is unavailable today.
@@ -49,7 +49,7 @@ as ada@example.com" tells the bot the username.
 
 ## Configure a login
 
-You can retain or edit login settings for Station integration. Saving a login doesn't enable website sign-in today.
+You can retain or edit login settings. Saving a login doesn't enable website sign-in today.
 
 Open **Settings** > **Logins**, select **New login**, pick the bot, and fill
 in:

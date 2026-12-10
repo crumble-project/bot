@@ -34,6 +34,7 @@ import type { Scheduler } from "../automations/scheduler";
 import type { ScriptRuns } from "../automations/script-runs";
 import type { CoreServices } from "./core-layer";
 import type { OwnerSkills } from "../skills/owner-skills";
+import { JOB_KINDS } from "../shared/job-kinds";
 import type { Runner } from "../shared/runner";
 import { registerActivityRoutes } from "../activity/activity-api";
 import { registerSkillChangeRoutes } from "../skills/skill-changes-api";
@@ -104,7 +105,6 @@ function apiContext(
     run: core,
     workspaces: Context.get(services, BotWorkspaces),
     plugins,
-    jobKinds: [],
     requiresBaseUrl: new Set(
       pluginProviders(plugins).flatMap(({ provider, requiresBaseUrl }) =>
         requiresBaseUrl ? [provider.id] : [],
@@ -136,7 +136,7 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
         {
           coding: api.workspaces !== undefined,
           desktop: api.workspaces?.desktop === true,
-          jobKinds: api.jobKinds,
+          jobKinds: api.workspaces ? [JOB_KINDS.coding.kind] : [],
         },
         200,
       ),

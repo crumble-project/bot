@@ -16,7 +16,6 @@ import { queryClient } from "@/lib/api";
 import { settle, waitFor, waitForIdle } from "@/test/wait-for";
 import type { ChatSnapshot, Message } from "./api";
 import { requestPath } from "@/test/request-path";
-import { stationTranscript } from "@crumble/server/transcript/station-test-fixture";
 
 const GLOBALS = [
   "window",
@@ -404,130 +403,6 @@ test("a bot left while it works stays followed until it finishes", async () => {
     },
   );
 });
-
-test("a Station start renders one card that opens its live question panel and answers", async () => {
-  const { id, messages } = await stationTranscript();
-  let answered: unknown;
-  let status = "question";
-  await render(
-    "/bots/bot",
-    new Map<string, Answer>([
-      ["/v1/agents", Response.json([bot])],
-      ["/v1/agents/bot/chat", Response.json(chatSnapshot("idle", messages))],
-      [
-        "/v1/agents/bot/coding-jobs",
-        () =>
-          Response.json({
-            jobs: [
-              {
-                name: id,
-                conversationId: `station:${id}`,
-                status,
-                ...(status === "question" && {
-                  question: {
-                    id: "q-1",
-                    text: "Which parser?",
-                    askedAt: 1,
-                    options: ["JSON", "YAML"],
-                  },
-                }),
-              },
-            ],
-          }),
-      ],
-      [
-        `/v1/agents/bot/coding-jobs/${id}/history?limit=100`,
-        Response.json({
-          messages: [],
-          items: [
-            { kind: "reply", id: "activity-1", text: "Inspecting the parser" },
-          ],
-          hasMore: false,
-          oldestEntryId: "activity-1",
-        }),
-      ],
-      [
-        `/v1/agents/bot/coding-jobs/${id}/answer`,
-        (init) => {
-          answered = JSON.parse(String(init?.body));
-          status = "working";
-          return new Response(null, { status: 204 });
-        },
-      ],
-    ]),
-    loadChat,
-    async (container) => {
-      await waitFor(shows(container, "Started the parser fix"));
-      const cards = () =>
-        [...container.querySelectorAll("button")].filter((button) =>
-          button.textContent?.includes("Coding job"),
-        );
-      expect(cards()).toHaveLength(1);
-      await waitFor(
-        () => cards()[0]?.textContent?.includes("Needs an answer") === true,
-      );
-      await act(async () => cards()[0]!.click());
-      await waitFor(() => Boolean(container.querySelector("aside")));
-      const panel = container.querySelector("aside")!;
-      expect(panel.getAttribute("aria-label")).toBe(id);
-      await waitFor(shows(panel, "Which parser?"));
-      await waitFor(shows(panel, "Inspecting the parser"));
-      const option = [...panel.querySelectorAll("button")].find(
-        (button) => button.textContent === "JSON",
-      )!;
-      await act(async () => option.click());
-      await waitFor(() => answered !== undefined);
-      expect(answered).toEqual({ questionId: "q-1", text: "JSON" });
-      await waitFor(shows(panel, "Working"));
-      expect(panel.textContent).not.toContain("Which parser?");
-      expect(cards()).toHaveLength(1);
-    },
-  );
-});
-
-test.each([true, false])(
-  "Station result keeps its PR visible with start present=%s",
-  async (hasStart) => {
-    const { id, messages } = await stationTranscript();
-    const report: Message = {
-      id: "bot:999:0",
-      entryId: "bot:999",
-      role: "user",
-      kind: "crumble.message",
-      requestId: JSON.stringify(["owner", id, "terminal"]),
-      origin: { kind: "owner" },
-      content: "Parser fixed\nhttps://github.com/acme/parser/pull/42",
-      replyReferences: [],
-    };
-    await render(
-      "/bots/bot",
-      new Map<string, Answer>([
-        ["/v1/agents", Response.json([bot])],
-        [
-          "/v1/agents/bot/chat",
-          Response.json(
-            chatSnapshot("idle", [...(hasStart ? messages : []), report]),
-          ),
-        ],
-        ["/v1/agents/bot/coding-jobs", Response.json({ jobs: [] })],
-      ]),
-      loadChat,
-      async (container) => {
-        await waitFor(shows(container, "Parser fixed"));
-        expect(
-          container.querySelectorAll(
-            'a[href="https://github.com/acme/parser/pull/42"]',
-          ),
-        ).toHaveLength(1);
-        expect(container.textContent?.match(/Parser fixed/g)).toHaveLength(1);
-        const cards = [...container.querySelectorAll("button")].filter(
-          (button) => button.textContent?.includes("Coding job"),
-        );
-        expect(cards).toHaveLength(hasStart ? 1 : 0);
-      },
-    );
-  },
-);
 
 const jobResult = (id: number, toolName: string) => ({
   id: `bot:${id}:0`,

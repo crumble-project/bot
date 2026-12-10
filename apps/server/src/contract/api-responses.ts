@@ -314,19 +314,7 @@ const jobsResponse = (kind: "Coding" | "Desktop") =>
             .object({
               name: z.string(),
               conversationId: z.string(),
-              status: z.enum([
-                "queued",
-                "working",
-                "question",
-                "idle",
-                "completed",
-                "failed",
-                "cancelled",
-              ]),
-              patch: z.object({ text: z.string() }).optional().openapi({
-                description:
-                  "Reviewable patch only; never published automatically.",
-              }),
+              status: z.enum(["working", "idle"]),
               model: z
                 .object({ provider: z.string(), model: z.string() })
                 .optional()

@@ -26,15 +26,16 @@ import {
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller";
 import { Spinner } from "@/components/ui/spinner";
-import { jobPath, useJobs } from "./api";
+import { invalidateJobs, jobPath, useJobs } from "./api";
 import type { Job } from "./api";
 import { JobStatus } from "./job-card";
 import { historyPage } from "@/features/chat/api";
+import type { Message } from "@/features/chat/api";
 import { api, send } from "@/lib/api";
-import { invalidateJobs } from "./api";
 import { JOB_KINDS } from "./kinds";
 import type { JobRef } from "./api";
 import { Reply } from "@/components/markdown";
+import { blocksOf } from "@/features/chat/tool-details";
 import { costLine } from "@/features/chat/usage";
 import { usageDocument } from "@crumble/server/contract/tool-details";
 
@@ -166,7 +167,7 @@ function useJobHistory(botId: string, job: JobRef, status?: string) {
     getNextPageParam: (page) =>
       page.hasMore && page.oldestEntryId ? page.oldestEntryId : undefined,
 
-    refetchInterval: job.kind === "coding" ? STEP_REFRESH_MS : false,
+    refetchInterval: status === "working" ? STEP_REFRESH_MS : false,
   });
 
   const items = (history.data?.pages ?? [])
@@ -243,20 +244,34 @@ function fenced(text: string, info = "") {
   return `${fence}${info}\n${text}\n${fence}`;
 }
 
-export function itemMarkdown(item: Item): string {
-  if (item.kind === "task") {
-    return `## Task\n\n${item.text}`;
+function messageMarkdown(message: Message) {
+  if (message.role === "user") {
+    return [`## Task\n\n${message.content}`];
   }
-  if (item.kind === "reply") {
-    return item.text;
+
+  if (message.role === "toolResult") {
+    return [
+      `${message.isError ? "Failed:\n\n" : ""}${fenced(message.content)}`,
+    ];
   }
-  return [
-    `### ${item.label}`,
-    item.subject,
-    item.result ? fenced(item.result.content) : "",
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+
+  if (message.role !== "assistant") {
+    return [];
+  }
+
+  return blocksOf(message).flatMap((block) => {
+    if (block.type === "text" && block.text?.trim()) {
+      return [block.text];
+    }
+
+    if (block.type === "toolCall" && block.name) {
+      return [
+        `### ${block.name}\n\n${fenced(JSON.stringify(block.arguments ?? {}, null, 2), "json")}`,
+      ];
+    }
+
+    return [];
+  });
 }
 
 async function fullHistory(botId: string, job: JobRef) {
@@ -275,16 +290,16 @@ async function fullHistory(botId: string, job: JobRef) {
     before = page.hasMore ? page.oldestEntryId : null;
   } while (before);
 
-  return pages.toReversed().flatMap((page) => page.items);
+  return pages.toReversed().flatMap((page) => page.messages);
 }
 
-async function downloadActivity(botId: string, job: JobRef) {
+async function downloadTranscript(botId: string, job: JobRef) {
   const messages = await fullHistory(botId, job);
 
   const markdown = [
     `# ${job.name}`,
     JOB_KINDS[job.kind].label,
-    ...messages.map(itemMarkdown),
+    ...messages.flatMap(messageMarkdown),
   ]
     .join("\n\n")
     .concat("\n");
@@ -299,66 +314,6 @@ async function downloadActivity(botId: string, job: JobRef) {
   link.download = `${job.name}.md`;
   link.click();
   URL.revokeObjectURL(url);
-}
-
-export function JobPatch({ name, text }: { name: string; text: string }) {
-  return (
-    <details className="shrink-0 border-b p-4">
-      <summary className="cursor-pointer text-sm font-medium">
-        Review patch
-      </summary>
-      <p className="my-2 text-xs text-muted-foreground">
-        Not published. Review before applying.
-      </p>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          const url = URL.createObjectURL(
-            new Blob([text], { type: "text/plain" }),
-          );
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = `${name}.patch`;
-          link.click();
-          URL.revokeObjectURL(url);
-        }}
-      >
-        Download patch
-      </Button>
-      <pre className="mt-2 max-h-64 overflow-auto font-mono text-xs whitespace-pre-wrap">
-        {text}
-      </pre>
-    </details>
-  );
-}
-
-export function StopJob({ botId, job }: { botId: string; job: JobRef }) {
-  const stop = useMutation({
-    mutationFn: () =>
-      send<"cancelCodingJob">(
-        `${jobPath(botId, "coding", job.name)}/cancel`,
-        "POST",
-      ),
-    onSettled: () => invalidateJobs(botId, "coding"),
-  });
-  return (
-    <div className="flex flex-col gap-1">
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={stop.isPending}
-        onClick={() => stop.mutate()}
-      >
-        {stop.isPending ? "Stopping…" : "Stop"}
-      </Button>
-      {stop.isError && (
-        <span role="alert" className="text-xs text-destructive">
-          {stop.error.message}
-        </span>
-      )}
-    </div>
-  );
 }
 
 function JobTitle({ job, current }: { job: JobRef; current: Job | undefined }) {
@@ -386,7 +341,7 @@ function JobTitle({ job, current }: { job: JobRef; current: Job | undefined }) {
 
 function DownloadButton({ botId, job }: { botId: string; job: JobRef }) {
   const download = useMutation({
-    mutationFn: () => downloadActivity(botId, job),
+    mutationFn: () => downloadTranscript(botId, job),
   });
 
   return (
@@ -395,13 +350,36 @@ function DownloadButton({ botId, job }: { botId: string; job: JobRef }) {
       size="icon-sm"
       title={
         download.isError
-          ? "Couldn't download activity. Try again."
-          : "Download activity"
+          ? "Couldn't download the transcript. Try again."
+          : "Download transcript"
       }
       disabled={download.isPending}
       onClick={() => download.mutate()}
     >
       {download.isPending ? <Spinner /> : <IconDownload />}
+    </Button>
+  );
+}
+
+function StopButton({ botId, job }: { botId: string; job: JobRef }) {
+  const stop = useMutation({
+    mutationFn: () =>
+      send<"cancelCodingJob">(
+        `${jobPath(botId, "coding", job.name)}/cancel`,
+        "POST",
+      ),
+    onSettled: () => invalidateJobs(botId, "coding"),
+  });
+
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      title={stop.isError ? "Couldn't stop the job. Try again." : undefined}
+      disabled={stop.isPending}
+      onClick={() => stop.mutate()}
+    >
+      {stop.isPending ? "Stopping…" : "Stop"}
     </Button>
   );
 }
@@ -424,9 +402,7 @@ function JobPanelHeader({
       <JobTitle job={job} current={current} />
       <div className="ml-auto flex shrink-0 items-center gap-1">
         <span className="mr-1">
-          <JobStatus
-            status={working === undefined ? undefined : current?.status}
-          />
+          <JobStatus working={working} />
         </span>
         {JOB_KINDS[job.kind].onDesktop && (
           <Button
@@ -439,11 +415,9 @@ function JobPanelHeader({
             <IconDeviceDesktop />
           </Button>
         )}
-        {job.kind === "coding" &&
-          current &&
-          ["queued", "working", "question"].includes(current.status) && (
-            <StopJob botId={botId} job={job} />
-          )}
+        {job.kind === "coding" && working && (
+          <StopButton botId={botId} job={job} />
+        )}
         <DownloadButton botId={botId} job={job} />
         <Button variant="ghost" size="icon-sm" title="Close" onClick={onClose}>
           <IconX />
@@ -463,9 +437,7 @@ export function JobPanel({
   onClose: () => void;
 }) {
   const jobs = useJobs(botId, job.kind);
-  const current = jobs.isError
-    ? undefined
-    : jobs.data?.find((each) => each.name === job.name);
+  const current = jobs.data?.find((each) => each.name === job.name);
   const working = current ? current.status === "working" : undefined;
   const { history, items } = useJobHistory(botId, job, current?.status);
 
@@ -481,18 +453,9 @@ export function JobPanel({
         working={working}
         onClose={onClose}
       />
-      {jobs.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>Job status unavailable. Retrying…</AlertDescription>
-        </Alert>
-      )}
-      {job.kind === "coding" && current?.patch && (
-        <JobPatch name={job.name} text={current.patch.text} />
-      )}
       {job.kind === "coding" && current?.question && (
         <div className="shrink-0 border-b p-4">
           <JobQuestionAnswer
-            key={current.question.id}
             botId={botId}
             job={job.name}
             question={current.question}
