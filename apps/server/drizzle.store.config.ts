@@ -15,6 +15,6 @@ const schema = readdirSync("./src", { withFileTypes: true })
 
 export default defineConfig({
   dialect: "sqlite",
-  schema,
+  schema: [...schema, "./drizzle/preserved-schema.ts"],
   out: "./drizzle/store",
 });

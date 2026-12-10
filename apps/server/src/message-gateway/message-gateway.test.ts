@@ -202,6 +202,7 @@ async function fixture(
           jobs: unexpected,
           jobHistory: unexpected,
           answerJob: unexpected,
+          cancelJob: unexpected,
           attachment: unexpected,
           watch: unexpected,
           notice: unexpected,

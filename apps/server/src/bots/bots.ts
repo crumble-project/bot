@@ -3,6 +3,7 @@ import type { BotStatus } from "../contract/bot-status";
 import type { BotStatusChange } from "./bots-status";
 import { Context, Effect, Layer } from "effect";
 import type { JobAnswer } from "../jobs/job-types";
+import type { StationJob, StationJobPage } from "../jobs/station-api";
 import type { JobKindName } from "../shared/job-kinds";
 import type { Agent } from "../contract/agents";
 import type { Execution } from "../shared/domain";
@@ -112,21 +113,17 @@ export class Bots extends Context.Service<
     readonly jobs: (
       agentId: string,
       kind: JobKindName,
-    ) => Effect.Effect<Array<never>, AppError>;
+    ) => Effect.Effect<Array<StationJob>, AppError>;
     readonly jobHistory: (
       agentId: string,
       kind: JobKindName,
       name: string,
       options: PageOptions,
-    ) => Effect.Effect<
-      {
-        messages: Array<ReferencedMessage>;
-        items: Array<never>;
-        hasMore: boolean;
-        oldestEntryId: string | null;
-      },
-      AppError
-    >;
+    ) => Effect.Effect<StationJobPage, AppError>;
+    readonly cancelJob: (
+      agentId: string,
+      name: string,
+    ) => Effect.Effect<void, AppError>;
     readonly answerJob: (
       agentId: string,
       kind: string,

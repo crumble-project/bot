@@ -1953,9 +1953,26 @@
           "status": {
             "type": "string",
             "enum": [
+              "queued",
               "working",
-              "idle"
+              "question",
+              "idle",
+              "completed",
+              "failed",
+              "cancelled"
             ]
+          },
+          "patch": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "description": "Reviewable patch only; never published automatically."
           },
           "model": {
             "type": "object",
@@ -2170,9 +2187,26 @@
           "status": {
             "type": "string",
             "enum": [
+              "queued",
               "working",
-              "idle"
+              "question",
+              "idle",
+              "completed",
+              "failed",
+              "cancelled"
             ]
+          },
+          "patch": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "description": "Reviewable patch only; never published automatically."
           },
           "model": {
             "type": "object",
@@ -13596,7 +13630,7 @@
     "/v1/agents/{id}/coding-jobs": {
       "get": {
         "operationId": "listCodingJobs",
-        "description": "Compatibility endpoint. Job execution is unavailable; returns an empty list.",
+        "description": "List retained coding jobs, oldest first. Empty when Station is unavailable.",
         "security": [
           {
             "BearerAuth": []
@@ -13712,7 +13746,7 @@
     "/v1/agents/{id}/coding-jobs/{name}/answer": {
       "post": {
         "operationId": "answerCodingJob",
-        "description": "Compatibility endpoint. Job execution is unavailable; returns 503 without accepting an answer.",
+        "description": "Answer the current coding job question. Returns 503 when Station is unavailable.",
         "security": [
           {
             "BearerAuth": []
@@ -13851,10 +13885,127 @@
         }
       }
     },
+    "/v1/agents/{id}/coding-jobs/{name}/cancel": {
+      "post": {
+        "operationId": "cancelCodingJob",
+        "description": "Stop a coding job without publishing its work. Returns 503 when Station is unavailable.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success, no response body"
+          },
+          "400": {
+            "description": "Invalid request or operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid account session",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Resource is read-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agents/{id}/coding-jobs/{name}/history": {
       "get": {
         "operationId": "getCodingJobHistory",
-        "description": "Compatibility endpoint. Job execution is unavailable; returns an empty history.",
+        "description": "Projected coding job activity, not the agent transcript. The messages array is empty.",
         "security": [
           {
             "BearerAuth": []

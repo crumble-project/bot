@@ -57,6 +57,65 @@ function restoreLegacyProfile(
 }
 
 describe("Store", () => {
+  test("preserves existing call requests when adding Station tables", () => {
+    const dir = make();
+    const first = new Store(dir);
+    const agent = first.createAgent(input);
+    first.close();
+
+    const db = new Database(join(dir, "store.sqlite"));
+    db.run(`DROP TABLE station_cursors;
+      DROP TABLE station_deliveries;
+      DROP TABLE station_jobs;
+      DELETE FROM __drizzle_migrations WHERE name LIKE '%_station_jobs'`);
+    const request = db
+      .query(
+        `INSERT INTO call_requests
+          (id, agent_id, number, callee, goal, opening, status, call_id, requested_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+      )
+      .get(
+        "existing-request",
+        agent.id,
+        "+15555550123",
+        "Existing callee",
+        "Keep this request",
+        "Hello",
+        "approved",
+        "existing-call",
+        "2026-12-09T12:00:00.000Z",
+      );
+    db.close();
+
+    const reopened = new Store(dir);
+    const migrated = new Database(join(dir, "store.sqlite"));
+    try {
+      expect(migrated.query("SELECT * FROM call_requests").all()).toEqual([
+        request,
+      ]);
+      expect(
+        migrated
+          .query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'call_requests' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+          )
+          .all(),
+      ).toEqual([
+        { name: "call_requests_by_agent" },
+        { name: "call_requests_by_call" },
+      ]);
+      migrated.run(
+        "INSERT INTO station_cursors (owner, after) VALUES ('owner', 42)",
+      );
+      expect(migrated.query("SELECT * FROM station_cursors").get()).toEqual({
+        owner: "owner",
+        after: 42,
+      });
+    } finally {
+      migrated.close();
+      reopened.close();
+    }
+  });
+
   test("upgrades skill provenance without changing existing skills", () => {
     const dir = make();
     const first = new Store(dir);
@@ -88,7 +147,9 @@ describe("Store", () => {
       DROP TABLE rescue_connections;
       DROP TABLE deleted_library_files;
       DROP TABLE library_files;
-      DROP TABLE call_requests;
+      DROP TABLE station_cursors;
+      DROP TABLE station_deliveries;
+      DROP TABLE station_jobs;
       DROP TABLE relayed_job_questions;
       DROP TABLE delegation_receipts;
       DROP TABLE bot_message_requests;
@@ -101,6 +162,7 @@ describe("Store", () => {
       ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN review_model text;
       ALTER TABLE agents ADD COLUMN review text;
+      DROP TABLE call_requests;
       ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
       ALTER TABLE skills ADD COLUMN origin text;
       CREATE TABLE review_results (execution_id text PRIMARY KEY, agent_id text NOT NULL, change_ids text NOT NULL, created_at text NOT NULL);
@@ -258,7 +320,9 @@ describe("Store", () => {
       DROP TABLE rescue_connections;
       DROP TABLE deleted_library_files;
       DROP TABLE library_files;
-      DROP TABLE call_requests;
+      DROP TABLE station_cursors;
+      DROP TABLE station_deliveries;
+      DROP TABLE station_jobs;
       DROP TABLE relayed_job_questions;
       DROP TABLE delegation_receipts;
       DROP TABLE bot_message_requests;
@@ -271,6 +335,7 @@ describe("Store", () => {
       ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN review_model text;
       ALTER TABLE agents ADD COLUMN review text;
+      DROP TABLE call_requests;
       ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
       ALTER TABLE skills ADD COLUMN copied_from_skill_id text;
       ALTER TABLE skills ADD COLUMN origin text;

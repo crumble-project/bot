@@ -6,7 +6,20 @@ sidebar:
   order: 1
 ---
 
-> Coding and desktop jobs are unavailable until Station integration. Job panels and actions described here remain for compatibility, not as currently runnable jobs.
+> Coding jobs require a configured Station connection. Desktop jobs remain unavailable.
+
+## Coding job panels
+
+Select a coding job card in the bot chat to open its panel.
+The panel refreshes job status and projected activity every three seconds while visible.
+It doesn't expose the agent's transcript. If refreshing fails, status becomes **Unavailable** instead of showing stale progress.
+
+Answer the current job question in its card or panel. Select **Stop** to stop active work; the job remains in history.
+An outdated question can't replace the current question's answer.
+
+When a job returns a patch, select **Review patch** to inspect it or **Download patch** to save it.
+Reviewing and downloading a patch don't require repository credentials. Crumble doesn't publish the patch.
+Select **Download activity** to save the projected activity as Markdown.
 
 The server serves the web app at its root, such as `http://127.0.0.1:7337`.
 Select **Sign in with Authentik**. Your first sign-in creates your Crumble account.

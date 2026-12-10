@@ -859,7 +859,7 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs",
     operationId: "listCodingJobs",
     description:
-      "Compatibility endpoint. Job execution is unavailable; returns an empty list.",
+      "List retained coding jobs, oldest first. Empty when Station is unavailable.",
     request: { params: id },
     responses: { 200: json(codingJobsResponse) },
   }),
@@ -868,11 +868,20 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs/{name}/answer",
     operationId: "answerCodingJob",
     description:
-      "Compatibility endpoint. Job execution is unavailable; returns 503 without accepting an answer.",
+      "Answer the current coding job question. Returns 503 when Station is unavailable.",
     request: {
       params: id.extend({ name: z.string() }),
       body: body(jobAnswerInput),
     },
+    responses: { 204: empty },
+  }),
+  cancelCodingJob: define({
+    method: "post",
+    path: "/v1/agents/{id}/coding-jobs/{name}/cancel",
+    operationId: "cancelCodingJob",
+    description:
+      "Stop a coding job without publishing its work. Returns 503 when Station is unavailable.",
+    request: { params: id.extend({ name: z.string() }) },
     responses: { 204: empty },
   }),
   codingJobHistory: define({
@@ -880,7 +889,7 @@ export const routes = {
     path: "/v1/agents/{id}/coding-jobs/{name}/history",
     operationId: "getCodingJobHistory",
     description:
-      "Compatibility endpoint. Job execution is unavailable; returns an empty history.",
+      "Projected coding job activity, not the agent transcript. The messages array is empty.",
     request: { params: id.extend({ name: z.string() }), query: historyInput },
     responses: { 200: json(jobHistoryResponse) },
   }),
