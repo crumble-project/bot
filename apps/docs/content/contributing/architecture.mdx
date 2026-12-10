@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-> Bot chat runs only on Pi, in-process. No Axon binary or runtime selector is required. Coding and desktop jobs are unavailable until Station integration; their API contracts remain unchanged.
+> Bot chat runs only on Pi, in-process. No Axon binary or runtime selector is required. Optional Station coding jobs run separately. Station is off by default and doesn't change Pi chat or direct workspace tools. Desktop jobs remain deferred.
 
 The server (`apps/server`) is one Bun process that serves the `/v1` API and the
 web app (`apps/web`). Inside it, each account runs in its own private runtime

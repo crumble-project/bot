@@ -50,7 +50,7 @@ Use Bun 1.4.4 and Node.js 24 or later. Bot chat runs in-process on Pi, without a
 5. Send the bot a message.
 
 Emulate returns scripted responses through Pi's real HTTP transport, without provider keys or model inference.
-Coding and desktop jobs are unavailable until Station integration; keep existing job contracts unchanged.
+Station coding jobs require a separately configured connection and aren't emulated by this profile. Station is optional and off by default; desktop jobs remain deferred.
 The model picker offers only these local scenarios:
 
 | Model          | Behavior                                                                                |

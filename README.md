@@ -2,7 +2,7 @@
 
 Self-hosted AI bots with persistent memory, continuous chats, and isolated workspaces, built on Bun, SQLite, and Pi Durable.
 
-Bot chat uses workspace tools directly. Coding and desktop jobs are unavailable until Station integration; workspace configuration doesn't enable them.
+Bot chat runs on Pi and uses workspace tools directly. Optional Station coding jobs run beside the chat; desktop jobs remain deferred. Station is off by default. See [Station setup](https://docs.crumbli.ng/self-hosting/configuration#station-coding-jobs).
 
 Documentation lives at [docs.crumbli.ng](https://docs.crumbli.ng) ([`apps/docs`](apps/docs)).
 

@@ -18,8 +18,8 @@ Answer the current job question in its card or panel. Select **Stop** to stop ac
 An outdated question can't replace the current question's answer.
 
 When a job returns a patch, select **Review patch** to inspect it or **Download patch** to save it.
-Reviewing and downloading a patch don't require repository credentials. Crumble doesn't publish the patch.
-Select **Download activity** to save the projected activity as Markdown.
+Reviewing and downloading a patch don't require repository credentials. Crumble publishes a signed commit and pull request once only when the assigned machine account has current GitHub repository push access. Otherwise, the result stays a patch.
+Select **Download activity** to save the projected activity as Markdown. Activity and artifacts are retained for 30 days.
 
 The server serves the web app at its root, such as `http://127.0.0.1:7337`.
 Select **Sign in with Authentik**. Your first sign-in creates your Crumble account.

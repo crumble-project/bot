@@ -5,7 +5,7 @@ sidebar:
   order: 9
 ---
 
-> Coding and desktop jobs are unavailable until Station integration. Job delegation and question behavior described here document retained contracts. Direct bot messaging and prompt automations remain available.
+> Coding jobs require an optional Station connection. Desktop jobs remain deferred. Direct bot messaging and prompt automations don't require Station.
 
 This page covers the three ways a bot reaches past its own chat: on a
 schedule, to your other bots, and to outside tools.
@@ -71,9 +71,9 @@ Delegation goes one level deep. A bot that received delegated work can't pass
 it on, which keeps a chain of bots from handing a task around until nobody
 remembers who asked.
 
-The receiving bot works in its chat using its available tools. It can't start coding or desktop jobs today.
+The receiving bot works in its chat using its available tools. With Station configured, it can start a coding job.
 
-The retained job contract kept delegation pending until the receiving bot answered a job's report. A failed or stopped job failed the delegation. Job questions went to the delegating bot first and also appeared in the receiving bot's chat; the first answer won. If the delegating bot was disabled, only the owner received the question. This reference doesn't enable job delegation before Station integration.
+Delegated Station jobs retain their reporter. Job questions reach the reporter and appear in the receiving bot's chat for the owner to answer. The first valid answer wins; stale answers can't overwrite it. Terminal results return to the bot chat.
 
 ## Discord Messages
 
