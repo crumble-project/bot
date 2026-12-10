@@ -264,7 +264,7 @@ function NameAndHosts({
           }
         />
         <FieldDescription>
-          Login name retained for Station integration.
+          Lowercase name the login is saved under.
         </FieldDescription>
       </Field>
       <Field>
@@ -338,7 +338,7 @@ function LoginFields({
         label="Password"
         {...secrets.password.field}
         valuePlaceholder={keepPlaceholder(existing?.fields.password)}
-        valueDescription="Stored encrypted and never shown again. Desktop jobs are unavailable until Station integration."
+        valueDescription="Stored encrypted and never shown again."
       />
       <Field orientation="horizontal">
         <FieldLabel htmlFor="login-has-code">One-time code</FieldLabel>

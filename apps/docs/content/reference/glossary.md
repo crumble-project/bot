@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-> Desktop job terms describe retained domain contracts. Desktop jobs are unavailable.
+> Desktop jobs don't fill logins at present. Login filling describes a retained domain contract.
 
 These definitions are copied from the canonical [glossary](https://github.com/crumble-project/bot/blob/main/GLOSSARY.md) in `crumble-project/bot`. If they differ, that file wins.
 

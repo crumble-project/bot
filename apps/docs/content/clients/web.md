@@ -6,8 +6,6 @@ sidebar:
   order: 1
 ---
 
-> Desktop jobs are unavailable. Desktop job panels and actions described here remain for compatibility, not as currently runnable jobs.
-
 The server serves the web app at its root, such as `http://127.0.0.1:7337`.
 Select **Sign in with Authentik**. Your first sign-in creates your Crumble account.
 If you have an older local account, follow the [account linking procedure](/self-hosting/configuration#link-existing-accounts) instead.
@@ -19,7 +17,7 @@ If you have an older local account, follow the [account linking procedure](/self
 | **Header**      | The **Activity** and **Settings** icons. On a phone, a **Search** icon too.                                                                                                                                                                         |
 | **Pinned bots** | Up to nine bots as round portraits, three per row, above the list so they stay in view while you scroll. Right-click a portrait, or press and hold it, then select **Unpin**. Drag one onto another to reorder. Your other apps show the same pins. |
 | **Automations** | Every automation with its schedule, next run, and status, plus a **Runs** tab with recent runs.                                                                                                                                                     |
-| **Bots**        | Each unpinned bot's chat, with its coding jobs and retained desktop UI. Select **+** to create a bot, or **More** > **Pin** on a bot to pin it.                                                                                                     |
+| **Bots**        | Each unpinned bot's chat, with its coding jobs and desktop jobs. Select **+** to create a bot, or **More** > **Pin** on a bot to pin it.                                                                                                            |
 
 **Activity** lists everything bots did, by day. Filter by kind or bot, and
 revert a change to a skill or memory.
@@ -52,6 +50,16 @@ chat. Select the card to open the job pane, which shows the job's tasks,
 replies, and tool calls, and updates while the job works. Select **Stop** to
 stop a working job, or download the job's transcript from the pane.
 
+## Desktop jobs
+
+A [desktop job](/concepts/workspaces#desktop-jobs) also appears as a card in
+the bot chat. Its job pane shows the job's steps live, and has a **Stop**
+button while the job works, a button that opens the bot desktop, and the
+transcript download.
+
+On the bot desktop, select **Take control** to operate it yourself. The
+desktop job's actions wait until you select **Hand back**.
+
 ## Request Cards
 
 When a bot needs a decision from you, it puts a card in the bot chat.
@@ -82,13 +90,13 @@ Signing out ends your Crumble session only. Your Authentik session remains activ
 Turn on browser notifications in **Settings** > **General**. The browser asks
 for permission the first time.
 
-You're notified of bot replies from chats you don't have open. Notification sounds also retain event types for unavailable desktop jobs:
+You're notified of bot replies from chats you don't have open. Each event has
+its own sound:
 
-| Event                                      | Sound             |
-| ------------------------------------------ | ----------------- |
-| A bot replies                              | A reply sound     |
-| A desktop action waits (retained contract) | A bell            |
-| A bot asks for a credential or a login     | A mechanical bell |
+| Event                       | Sound             |
+| --------------------------- | ----------------- |
+| A bot replies               | A reply sound     |
+| A bot asks for a credential | A mechanical bell |
 
 Turn the sounds off with **Sound** in the same section.
 

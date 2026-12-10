@@ -33,7 +33,7 @@ export const rescueRequest = (taskId: string, detail: string) =>
   `rescue:${taskId}:${detail}`;
 
 export const jobReportRequest = (
-  jobKind: "coding",
+  jobKind: "coding" | "desktop",
   name: string,
   taskId: number,
 ) => `${jobKind}-report:${name}:${taskId}`;
@@ -49,7 +49,7 @@ export type ParsedRequest =
   | { kind: "gateway"; adapterId: string; id: string }
   | { kind: "review"; executionId: string }
   | { kind: "rescue"; taskId: string; detail: string }
-  | { kind: "job-report"; job: "coding"; name: string }
+  | { kind: "job-report"; job: "coding" | "desktop"; name: string }
   | { kind: "other" };
 
 export function askingBot(request: ParsedRequest) {
@@ -74,6 +74,11 @@ const noticeOf =
     name,
     id,
   });
+
+const jobReportOf =
+  (job: "coding" | "desktop"): PrefixParser =>
+  (name, taskId) =>
+    taskId ? { kind: "job-report", job, name } : { kind: "other" };
 
 const PREFIXES = new Map<string, PrefixParser>([
   ["schedule", (scheduleId, due) => ({ kind: "schedule", scheduleId, due })],
@@ -101,11 +106,8 @@ const PREFIXES = new Map<string, PrefixParser>([
   ["bot-request", (botRequestId) => ({ kind: "bot-request", botRequestId })],
   ["gateway", (adapterId, id) => ({ kind: "gateway", adapterId, id })],
   ["review", (executionId) => ({ kind: "review", executionId })],
-  [
-    "coding-report",
-    (name, taskId) =>
-      taskId ? { kind: "job-report", job: "coding", name } : { kind: "other" },
-  ],
+  ["coding-report", jobReportOf("coding")],
+  ["desktop-report", jobReportOf("desktop")],
   [
     "rescue",
     (taskId, detail) =>

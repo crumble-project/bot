@@ -11,7 +11,7 @@ defaults, and the ones that don't are the ones this page spends time on.
 When you run `bun run dev`, the coding and desktop images default to their
 published `:main` versions. Every other startup command leaves both images
 unset. Bot chat runs only on Pi, in-process, with no separate binary or runtime selector.
-Coding jobs also run in-process and need only a workspace. Desktop jobs are unavailable, regardless of workspace configuration.
+Coding jobs also run in-process and need only a workspace. Desktop jobs run the same way and also need the desktop image.
 
 ## Expose the server
 
@@ -181,7 +181,7 @@ and unread counters are unchanged.
 | `CRUMBLE_MASTER_KEY`              | Unset            | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key). |
 | `CRUMBLE_SKILLS_DIR`              | `./skills`       | Directory of default skills (reloaded live; follows symlinked folders).                                   |
 | `CRUMBLE_WORKSPACE_IMAGE`         | Unset            | Microsandbox image for direct workspace tools and coding jobs.                                            |
-| `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset            | Microsandbox image with a desktop. Does not enable desktop jobs.                                          |
+| `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset            | Microsandbox image with a desktop. Enables desktop jobs.                                                  |
 | `NODE_ENV`                        | Unset            | Set to `production` to minify the web app.                                                                |
 
 ## Restore Pi chat

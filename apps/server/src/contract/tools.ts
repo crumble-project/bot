@@ -22,6 +22,10 @@ export const SKILL_MANAGE_TOOL_NAME = "skill_manage";
 export const SCHEDULE_TOOL_NAME = "schedule";
 export const EVENT_PAYLOAD_TOOL_NAME = "event_payload";
 
+export const JOB_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  COMPUTER_USE_TOOL_NAME,
+]);
+
 export const mcpToolPrefix = (serverId: string) =>
   `mcp_${serverId.replaceAll("-", "").slice(0, 8)}_`;
 

@@ -136,7 +136,10 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
         {
           coding: api.workspaces !== undefined,
           desktop: api.workspaces?.desktop === true,
-          jobKinds: api.workspaces ? [JOB_KINDS.coding.kind] : [],
+          jobKinds: [
+            ...(api.workspaces ? [JOB_KINDS.coding.kind] : []),
+            ...(api.workspaces?.desktop ? [JOB_KINDS.desktop.kind] : []),
+          ],
         },
         200,
       ),

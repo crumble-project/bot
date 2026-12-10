@@ -6,7 +6,6 @@ import {
   credentialsAccess,
   credentialExtension,
 } from "../credentials/credentials";
-import { loginExtension, loginsAccess } from "../logins/logins";
 import { runnerOf } from "../shared/runner";
 import type { CoreServices } from "../app/core-layer";
 import { BotWorkspaces } from "./workspace";
@@ -20,7 +19,6 @@ export const workspaceTools = Layer.effectDiscard(
     }
     const run = runnerOf(yield* Effect.context<CoreServices>());
     const credentials = credentialsAccess(run);
-    const logins = loginsAccess(run);
 
     yield* (yield* BotExtensions).register(
       ExtensionPosition.workspace,
@@ -37,7 +35,6 @@ export const workspaceTools = Layer.effectDiscard(
           ],
         }),
         credentialExtension(agent.id, credentials),
-        ...(workspaces.desktop ? [loginExtension(agent.id, logins)] : []),
       ],
     );
   }),

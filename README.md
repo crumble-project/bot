@@ -2,7 +2,7 @@
 
 Self-hosted AI bots with persistent memory, continuous chats, and isolated workspaces, built on Bun, SQLite, and Pi Durable.
 
-Bot chat uses workspace tools directly, and a bot with a workspace can start coding jobs that work in the background. Desktop jobs are unavailable.
+Bot chat uses workspace tools directly, and a bot with a workspace can start coding jobs that work in the background. On a server with a bot desktop, a bot can also start desktop jobs that operate a graphical desktop with mouse and keyboard.
 
 Documentation lives at [docs.crumbli.ng](https://docs.crumbli.ng) ([`apps/docs`](apps/docs)).
 

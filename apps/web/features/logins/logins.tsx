@@ -107,10 +107,9 @@ export function LoginsSettings({
         searchLabel: "Search logins",
         newLabel: "New login",
         pillsLabel: "Whose logins",
-        empty:
-          "None yet. Login settings remain available for Station integration.",
+        empty: "None yet. Desktop jobs don't fill logins at present.",
         noMatch: "No logins match your search.",
-        note: `Desktop jobs are unavailable until Station integration. Login settings are retained. Earlier fills are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
+        note: `Desktop jobs don't fill logins at present. Saved logins are kept. Earlier fills are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
         deleteDescription:
           "The saved login and its fill history are deleted. This cannot be undone.",
       }}

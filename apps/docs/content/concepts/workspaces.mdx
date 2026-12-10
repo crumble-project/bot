@@ -1,13 +1,13 @@
 ---
 title: Workspaces and Jobs
-description: Use workspace tools in bot chat, and hand longer work to coding jobs.
+description: Use workspace tools in bot chat, and hand longer work to coding jobs and desktop jobs.
 sidebar:
   order: 5
 ---
 
 A bot can use workspace tools directly in its chat, and start coding jobs
-for work that runs beside the chat. **Desktop jobs are unavailable.**
-Configuring a desktop image doesn't enable them.
+for work that runs beside the chat. On a server with a bot desktop, it can
+also start desktop jobs for work that needs a screen.
 
 Each bot has a **workspace**: a Linux machine with a persistent `/workspace`
 disk private to that bot. The machine starts when a workspace tool needs it
@@ -43,10 +43,10 @@ file's location, so chatting never starts the machine just to read notes.
 
 ## Jobs
 
-| Job             | Purpose                                                          | Available                    |
-| --------------- | ---------------------------------------------------------------- | ---------------------------- |
-| **Coding job**  | Edit files and run shell commands beside the chat.               | When the bot has a workspace |
-| **Desktop job** | Operate a graphical desktop with a browser, mouse, and keyboard. | No                           |
+| Job             | Purpose                                                          | Available                         |
+| --------------- | ---------------------------------------------------------------- | --------------------------------- |
+| **Coding job**  | Edit files and run shell commands beside the chat.               | When the bot has a workspace      |
+| **Desktop job** | Operate a graphical desktop with a browser, mouse, and keyboard. | When the server has a bot desktop |
 
 ## Coding jobs
 
@@ -92,34 +92,78 @@ also download the job's transcript from the pane.
   requests automatically. Like any workspace command, it can run `git` with
   the bot's [credentials](/concepts/credentials) when the task asks for it.
 
+## Desktop jobs
+
+A desktop job is a separate background agent with its own conversation. It
+operates the bot desktop with mouse and keyboard, plus the bot's skills and
+web search. It has no file or shell tools of its own. Desktop jobs need only
+a server with a bot desktop: there is nothing else to set up. See
+[Set up workspaces](/self-hosting/workspaces).
+
+Desktop jobs work like coding jobs. The bot starts a job, names it with
+lowercase letters, digits, and hyphens, and writes the whole task into the
+job's first message, because the job starts with the bot's standing
+instructions, memory, and skills, not the chat's messages. The job runs in
+the background, and its report arrives in the bot chat as a message from the
+job. The bot can send the job more messages, stop its current work, and check
+whether it's working or idle. A job survives a server restart.
+
+Only one desktop job works at a time for each bot. If the bot starts or
+messages a second job while another works, it's refused.
+
+The bot desktop starts when a desktop job starts working, and the workspace
+stays awake while the job works.
+
+A desktop job runs with the bot's desktop job model, which you set in the
+bot's profile. Without one, the job uses the bot's chat model.
+
+In the web app, a desktop job appears as a card in the bot chat. Select the
+card to open the job pane, which shows the job's steps live. The pane has a
+**Stop** button while the job works, a button that opens the bot desktop, and
+the transcript download.
+
+### What desktop jobs can't do
+
+- **Sign in to sites.** Desktop jobs don't fill [logins](/concepts/logins).
+  When a page needs a sign-in, a captcha, or a payment, the job stops and
+  reports what it needs. You can [take control](#taking-control) of the bot
+  desktop to do it yourself.
+- **Have their actions checked.** Nothing reviews or holds a desktop job's
+  actions before they happen. The job is instructed to stop before anything
+  that buys, pays, sends, submits, or deletes unless the task asked for it,
+  and the bot is instructed to ask you before giving a job such a task. These
+  are instructions, not enforcement.
+- **Ask questions.** The job stops and says what it needs in its report. The
+  bot then asks you in chat.
+- **Reach beyond the bot desktop.** A job can't start other jobs, write
+  memory or skills, delegate to other bots, schedule automations, or use
+  integrations.
+
 ## What's on the bot desktop
 
 The desktop image contains XFCE, Chromium, Files (Thunar), Terminal,
 Mousepad, and Ristretto. Files and Terminal start in `/workspace`; Chromium
 saves downloads to `/workspace/Downloads`. Thunar deletes files permanently.
 
-Desktop jobs are unavailable. Earlier desktop jobs read web pages through their elements and operated other
-apps through their accessibility trees. They could operate any installed app,
-not only the browser.
+A desktop job can operate any installed app, not only the browser. Browser
+sessions and files persist between jobs.
 
 ## Watching the bot desktop
 
-The web app's desktop view remains as compatibility UI, not a way to start
-desktop jobs.
+You can watch the bot desktop live in the web app's viewer. Open it from the
+job pane of a desktop job.
 
 The screenshot tool only captures an already-running desktop; it doesn't
-start one. It refuses screenshots after a password fill until the browser
-restarts. Screenshot images appear in the web app, not Discord.
+start one. Screenshot images appear in the web app, not Discord.
 
 ## Taking control
 
-Under the retained contract, **Take control** paused desktop work so the owner
-could interact with the desktop. **Hand back** resumed it. The pause survived
-closing the page or restarting the server. These controls don't start or
-resume desktop jobs today.
+In the viewer, select **Take control** to operate the bot desktop yourself.
+While you hold control, the desktop job's actions wait. Select **Hand back**
+to let the job continue.
 
 ## Giving the bot a secret
 
 [Credentials](/concepts/credentials) work with direct workspace commands.
-[Logins](/concepts/logins) retain the configuration and API contract for
-website sign-in. Saving a login doesn't enable desktop jobs.
+Desktop jobs don't fill [logins](/concepts/logins) at present, so saving a
+login doesn't let a job sign in to a site.
