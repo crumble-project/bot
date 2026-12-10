@@ -35,7 +35,9 @@ export function useChatJobs(botId: string, messages: Array<Message>) {
   }, [botId, jobMessages]);
 
   return ({ kind, name }: JobRef) =>
-    lists[JOB_KIND_NAMES.indexOf(kind)]?.data?.find(
-      (each) => each.name === name,
-    )?.status;
+    lists[JOB_KIND_NAMES.indexOf(kind)]?.isError
+      ? undefined
+      : lists[JOB_KIND_NAMES.indexOf(kind)]?.data?.find(
+          (each) => each.name === name,
+        )?.status;
 }

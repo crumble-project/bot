@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-> Bot chat runs on Pi. Coding and desktop jobs are unavailable until Station integration. Existing job endpoints and schemas remain as compatibility contracts, not a promise that jobs can run.
+> Bot chat runs on Pi. Coding jobs require an optional [Station connection](/self-hosting/configuration#station-coding-jobs). Desktop jobs remain deferred; their endpoints remain compatibility contracts.
 
 Everything the web app does goes through the HTTP API under `/v1`, so anything
 you can click, you can script. Every server serves its full contract at

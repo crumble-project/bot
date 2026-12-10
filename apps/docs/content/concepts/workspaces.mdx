@@ -1,13 +1,13 @@
 ---
 title: Workspaces and Jobs
-description: Use workspace tools in bot chat, and read the retained job contracts for Station integration.
+description: Use direct workspace tools and optional Station coding jobs beside your bot chat.
 sidebar:
   order: 5
 ---
 
-Bot chat runs on Pi and can use workspace tools directly. **Coding and desktop
-jobs are unavailable until Station integration.** Configuring workspace images
-doesn't enable jobs.
+Bot chat runs on Pi and can use workspace tools directly. Optional Station coding
+jobs run separately, beside the chat. Station is off by default; enabling it
+doesn't change Pi chat or direct workspace tools. Desktop jobs remain deferred.
 
 Each bot has a **workspace**: a Linux machine with a persistent `/workspace`
 disk private to that bot. The machine starts when a workspace tool needs it
@@ -42,39 +42,36 @@ file's location, so chatting never starts the machine just to read notes.
 
 ## Jobs
 
-This section records the earlier job behavior and retained contracts for
-Station integration. It is not a workflow you can use today, and it doesn't
-promise which behavior Station will enable.
+A coding job runs a bounded task in Station against a snapshot of an explicit
+GitHub repository. The bot selects an exact Soma model ID from discovered models
+and sends the task prompt. Configure the optional
+[Station connection](/self-hosting/configuration#station-coding-jobs) first.
 
-| Job             | Retained purpose                                                 | Workspace infrastructure |
-| --------------- | ---------------------------------------------------------------- | ------------------------ |
-| **Coding job**  | Edit files and run shell commands beside the chat.               | Coding workspace image   |
-| **Desktop job** | Operate a graphical desktop with a browser, mouse, and keyboard. | Desktop workspace image  |
+Station jobs don't share the bot's persistent workspace. They don't receive
+chat history, memory, skills, workspace notes, or library access. They receive
+no grants: no Crumble credentials, GitHub tokens, signing keys, or Soma tokens.
 
-Previously, the bot selected a job kind and returned its result to the chat.
-Jobs received standing instructions, memory, skills, recent chat messages,
-and the first 4 KB of workspace notes. They could load skills but couldn't
-change skills or memory, start other jobs, message bots, or schedule automations.
-Coding jobs maintained workspace notes; desktop jobs only read them.
+Repository assignments are untrusted hints, not permission to publish. Crumble
+checks the assigned machine account's current GitHub repository push access at
+publish time. With access and a server-side signing key, Crumble publishes a
+signed commit and opens a pull request once, reusing it on retries. Otherwise,
+the result remains a patch for review or download. No-change results create no pull request.
 
-Jobs shared the bot's machine and persistent files. Coding jobs could reuse
-repository clones and leave servers running for desktop jobs to inspect.
-Reusable repository knowledge belonged in the bot's
-[skills](/concepts/memory-and-skills), not workspace notes.
+Open the job's card to inspect status and projected activity, stop work, or
+review its result. The panel doesn't expose the Station agent's transcript.
+Job activity and artifacts are retained for 30 days. Desktop jobs remain deferred.
 
 ## Questions from coding jobs
 
-Under the retained contract, a job question appeared in the chat and job panel,
-with suggested answers or free text. The first answer resumed the job;
-questions survived server restarts. These actions don't resume jobs today.
+A Station job question appears in the chat and job panel with answer choices.
+Select an answer to resume work. The first valid answer wins; an outdated
+question can't overwrite the current answer. Questions survive server restarts.
 
 For delegated work, the reporter received the question first, while the owner
 could still answer it. See
 [Messaging other bots](/concepts/schedules-and-integrations#messaging-other-bots).
 
-The retained question grace setting kept a waiting job's workspace running
-for 15 minutes by default. After that, the workspace could stop and restart
-with its files when an answer arrived. This setting doesn't enable jobs.
+The workspace question grace setting doesn't control Station jobs.
 
 ## What's on the bot desktop
 

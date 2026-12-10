@@ -4,7 +4,6 @@ import { SettledCard } from "@/components/request-card";
 import { messageCard } from "@/features/chat/message-card";
 import { JobQuestionAnswer } from "./job-question-answer";
 import { jobsQuery } from "./api";
-import type { Job } from "./api";
 
 function JobQuestionCard({
   botId,
@@ -15,16 +14,21 @@ function JobQuestionCard({
   question: { id: string; job: string };
   text: string;
 }) {
-  const waitingIn = (jobs: Array<Job>) =>
-    jobs.find((job) => job.question?.id === question.id)?.question;
-
-  const { data, isPending } = useQuery(jobsQuery(botId, "coding"));
-  const current = data?.find((job) => job.name === question.job);
-  const waiting = data && waitingIn(data);
+  const { data, isPending, isError } = useQuery(jobsQuery(botId, "coding"));
+  const current = isError
+    ? undefined
+    : data?.find((job) => job.name === question.job);
+  const waiting =
+    current?.question?.id === question.id ? current.question : undefined;
 
   if (waiting) {
     return (
-      <JobQuestionAnswer botId={botId} job={question.job} question={waiting} />
+      <JobQuestionAnswer
+        key={waiting.id}
+        botId={botId}
+        job={question.job}
+        question={waiting}
+      />
     );
   }
 

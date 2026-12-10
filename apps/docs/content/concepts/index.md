@@ -30,7 +30,7 @@ Some features need a configured provider, workspace, or integration:
 | **Web search**   | Search the web and read pages.                                         | [Web Search](/concepts/web-search)                                                |
 | **Create bots**  | Propose new bots, which you edit, approve, or decline in the bot chat. | [Request Cards](/clients/web#request-cards)                                       |
 
-Direct workspace tools need a server that supports workspaces. Coding and desktop jobs are unavailable until Station integration. See
+Direct workspace tools need a server that supports workspaces. Optional coding jobs need a [Station connection](/self-hosting/configuration#station-coding-jobs). Desktop jobs remain deferred. See
 [Set Up Workspaces](/self-hosting/workspaces).
 
 ## Visuals and Reactions

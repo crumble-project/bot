@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-> Bot chat runs on Pi. Workspaces support direct chat tools, but coding and desktop jobs are unavailable until Station integration. Configuring either backend does not enable jobs. Job-specific settings here remain for compatibility.
+> Bot chat runs on Pi. Workspaces support direct chat tools. Optional [Station coding jobs](/self-hosting/configuration#station-coding-jobs) run separately and don't require either workspace backend. Desktop jobs remain deferred.
 
 Bots use direct tools in [workspaces](/concepts/workspaces), and the
 backend you pick decides whose hardware they run on.
@@ -15,7 +15,7 @@ backend you pick decides whose hardware they run on.
 | Microsandbox (default) | The server's own hardware, one microVM per bot          | Apple silicon on macOS, or `/dev/kvm` on Linux |
 | Railway                | [Railway sandboxes](https://docs.railway.com/sandboxes) | A Railway Hobby or Pro plan                    |
 
-Without either backend, bots still chat but can't use workspace tools. Jobs are unavailable with either backend too.
+Without either backend, bots still chat but can't use workspace tools. Station coding jobs use their own execution environment.
 
 ## Microsandbox
 
@@ -29,7 +29,7 @@ bun run start
 ```
 
 `CRUMBLE_WORKSPACE_IMAGE` configures workspaces for direct chat tools. `CRUMBLE_WORKSPACE_DESKTOP_IMAGE`
-adds desktop infrastructure. Neither enables coding or desktop jobs.
+adds desktop infrastructure. Neither enables Station coding jobs or desktop jobs.
 
 From a checkout, `bun run dev` selects the published `:main` coding and
 desktop images for you. Microsandbox downloads each image the first time it's
@@ -105,7 +105,7 @@ workspace infrastructure. Images don't enable jobs.
 | --------------------- | ------------------------- | -------------------------------------------------------------------------- |
 | Workspace size        | 2 CPUs, 4 GB              | When a workspace's machine is next created. A running one keeps its size.  |
 | Coding image          | `CRUMBLE_WORKSPACE_IMAGE` | Microsandbox only. Railway builds its own images and ignores this setting. |
-| Question grace period | 15 minutes                | Retained job setting; no effect on unavailable jobs.                       |
+| Question grace period | 15 minutes                | Retained setting; doesn't control Station jobs.                            |
 
 A new coding image never replaces a machine while it works. Each running
 workspace switches at its next idle stop, keeping `/workspace`, and a stopped

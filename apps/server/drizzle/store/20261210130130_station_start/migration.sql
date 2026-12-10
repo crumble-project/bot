@@ -1,0 +1,1 @@
+ALTER TABLE `station_jobs` ADD `start` text;
