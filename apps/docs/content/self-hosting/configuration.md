@@ -11,28 +11,7 @@ defaults, and the ones that don't are the ones this page spends time on.
 When you run `bun run dev`, the coding and desktop images default to their
 published `:main` versions. Every other startup command leaves both images
 unset. Bot chat runs only on Pi, in-process, with no separate binary or runtime selector.
-Station coding jobs are optional and off by default. Desktop jobs remain deferred, regardless of workspace configuration.
-
-## Station coding jobs
-
-Station is optional and off by default. To connect it, set both variables and restart Crumble:
-
-```bash
-CRUMBLE_STATION_URL=https://station.example
-CRUMBLE_STATION_TOKEN=STATION_TOKEN
-```
-
-Replace `STATION_TOKEN` with your Station bearer token and the example URL with your Station server's URL.
-Keep the token in the server's secret environment, not a bot's workspace.
-Pi chat and direct workspace tools work without Station and keep their existing configuration.
-Workspace images don't enable Station jobs. Desktop jobs remain deferred.
-
-Assign a [machine account](/concepts/credentials#machine-accounts) to the bot for signed publication.
-Crumble checks that account's current GitHub repository push access at publish time; repository assignments are untrusted hints.
-With access and its server-side signing key, Crumble publishes a signed commit and opens a pull request once.
-Otherwise, the result stays a reviewable, downloadable patch. Retries reuse the publication instead of opening another pull request.
-Station receives a repository snapshot and bounded task prompt, without credential, signing-key, or provider-token grants.
-Job activity and artifacts are retained for 30 days. See [coding jobs](/concepts/workspaces#jobs).
+Coding jobs also run in-process and need only a workspace. Desktop jobs are unavailable, regardless of workspace configuration.
 
 ## Expose the server
 
@@ -201,10 +180,8 @@ and unread counters are unchanged.
 | `CRUMBLE_AUTH_MIGRATION`          | Unset             | Set to `1` temporarily to link existing local accounts.                                                   |
 | `CRUMBLE_MASTER_KEY`              | Unset             | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key). |
 | `CRUMBLE_SKILLS_DIR`              | `./skills`        | Directory of default skills (reloaded live; follows symlinked folders).                                   |
-| `CRUMBLE_STATION_URL`             | Unset             | Optional Station server URL for coding jobs; set with `CRUMBLE_STATION_TOKEN`.                            |
-| `CRUMBLE_STATION_TOKEN`           | Unset             | Server-side Station bearer token. Station is off by default.                                              |
 | `CRUMBLE_WORKSPACE_BACKEND`       | Microsandbox      | Set to `railway` to run workspaces on Railway. See [Set Up Workspaces](/self-hosting/workspaces).         |
-| `CRUMBLE_WORKSPACE_IMAGE`         | Unset             | Microsandbox image for direct workspace tools. Does not enable jobs.                                      |
+| `CRUMBLE_WORKSPACE_IMAGE`         | Unset             | Microsandbox image for direct workspace tools and coding jobs.                                            |
 | `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset             | Microsandbox image with a desktop. Does not enable desktop jobs.                                          |
 | `CRUMBLE_RAILWAY_REGION`          | Railway's default | Region for new Railway workspaces, such as `europe-west4`.                                                |
 | `NODE_ENV`                        | Unset             | Set to `production` to minify the web app.                                                                |
@@ -216,7 +193,6 @@ Back up the complete data directory before upgrading. Bot chat reads the existin
 Earlier Pi chats resume from these stores. Chats created during the Axon-only period are lost; they are not imported into Pi.
 Profiles, memory, skills, files, and schedules remain unchanged.
 
-Coding jobs use the optional Station connection. Desktop jobs remain deferred.
 There is no runtime switch or Axon binary to configure.
 
 ## Upgrade from group chats

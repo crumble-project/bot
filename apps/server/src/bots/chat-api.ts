@@ -52,7 +52,8 @@ const registerChatReadRoutes = (options: ChatRoutesOptions) => {
     return c.body(null, 204);
   });
   register.plain(routes.cancelCodingJob, async (c) => {
-    await service.cancelJob(c.req.param("id"), c.req.param("name"));
+    await service.stopJob(c.req.param("id"), c.req.param("name"));
+
     return c.body(null, 204);
   });
   register.plain(routes.codingJobHistory, async (c) =>

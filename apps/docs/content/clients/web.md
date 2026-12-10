@@ -6,20 +6,7 @@ sidebar:
   order: 1
 ---
 
-> Coding jobs require a configured Station connection. Desktop jobs remain unavailable.
-
-## Coding job panels
-
-Select a coding job card in the bot chat to open its panel.
-The panel refreshes job status and projected activity every three seconds while visible.
-It doesn't expose the agent's transcript. If refreshing fails, status becomes **Unavailable** instead of showing stale progress.
-
-Answer the current job question in its card or panel. Select **Stop** to stop active work; the job remains in history.
-An outdated question can't replace the current question's answer.
-
-When a job returns a patch, select **Review patch** to inspect it or **Download patch** to save it.
-Reviewing and downloading a patch don't require repository credentials. Crumble publishes a signed commit and pull request once only when the assigned machine account has current GitHub repository push access. Otherwise, the result stays a patch.
-Select **Download activity** to save the projected activity as Markdown. Activity and artifacts are retained for 30 days.
+> Desktop jobs are unavailable. Desktop job panels and actions described here remain for compatibility, not as currently runnable jobs.
 
 The server serves the web app at its root, such as `http://127.0.0.1:7337`.
 Select **Sign in with Authentik**. Your first sign-in creates your Crumble account.
@@ -32,7 +19,7 @@ If you have an older local account, follow the [account linking procedure](/self
 | **Header**      | The **Activity** and **Settings** icons. On a phone, a **Search** icon too.                                                                                                                                                                         |
 | **Pinned bots** | Up to nine bots as round portraits, three per row, above the list so they stay in view while you scroll. Right-click a portrait, or press and hold it, then select **Unpin**. Drag one onto another to reorder. Your other apps show the same pins. |
 | **Automations** | Every automation with its schedule, next run, and status, plus a **Runs** tab with recent runs.                                                                                                                                                     |
-| **Bots**        | Each unpinned bot's chat, with retained job history and desktop UI. Select **+** to create a bot, or **More** > **Pin** on a bot to pin it.                                                                                                         |
+| **Bots**        | Each unpinned bot's chat, with its coding jobs and retained desktop UI. Select **+** to create a bot, or **More** > **Pin** on a bot to pin it.                                                                                                     |
 
 **Activity** lists everything bots did, by day. Filter by kind or bot, and
 revert a change to a skill or memory.
@@ -57,6 +44,13 @@ select **Search** in the sidebar header. The palette jumps to a bot, workspace
 page, or settings section, creates a bot, and switches the theme. To search
 inside conversations, ask a bot. It
 [searches its transcripts](/concepts/chats#searching-the-transcript) for you.
+
+## Coding jobs
+
+A [coding job](/concepts/workspaces#coding-jobs) appears as a card in the bot
+chat. Select the card to open the job pane, which shows the job's tasks,
+replies, and tool calls, and updates while the job works. Select **Stop** to
+stop a working job, or download the job's transcript from the pane.
 
 ## Request Cards
 

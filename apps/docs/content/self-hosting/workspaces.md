@@ -5,17 +5,17 @@ sidebar:
   order: 2
 ---
 
-> Bot chat runs on Pi. Workspaces support direct chat tools. Optional [Station coding jobs](/self-hosting/configuration#station-coding-jobs) run separately and don't require either workspace backend. Desktop jobs remain deferred.
+> Desktop jobs are unavailable. Configuring a desktop image doesn't enable them.
 
-Bots use direct tools in [workspaces](/concepts/workspaces), and the
-backend you pick decides whose hardware they run on.
+Bots use direct tools and run coding jobs in [workspaces](/concepts/workspaces),
+and the backend you pick decides whose hardware they run on.
 
 | Backend                | Runs on                                                 | Needs                                          |
 | ---------------------- | ------------------------------------------------------- | ---------------------------------------------- |
 | Microsandbox (default) | The server's own hardware, one microVM per bot          | Apple silicon on macOS, or `/dev/kvm` on Linux |
 | Railway                | [Railway sandboxes](https://docs.railway.com/sandboxes) | A Railway Hobby or Pro plan                    |
 
-Without either backend, bots still chat but can't use workspace tools. Station coding jobs use their own execution environment.
+Without either backend, bots still chat but can't use workspace tools or start coding jobs. Coding jobs need no configuration beyond a workspace backend.
 
 ## Microsandbox
 
@@ -28,8 +28,8 @@ CRUMBLE_WORKSPACE_DESKTOP_IMAGE=ghcr.io/crumble-project/crumble-workspace-deskto
 bun run start
 ```
 
-`CRUMBLE_WORKSPACE_IMAGE` configures workspaces for direct chat tools. `CRUMBLE_WORKSPACE_DESKTOP_IMAGE`
-adds desktop infrastructure. Neither enables Station coding jobs or desktop jobs.
+`CRUMBLE_WORKSPACE_IMAGE` configures workspaces for direct chat tools and coding jobs. `CRUMBLE_WORKSPACE_DESKTOP_IMAGE`
+adds desktop infrastructure, but doesn't enable desktop jobs.
 
 From a checkout, `bun run dev` selects the published `:main` coding and
 desktop images for you. Microsandbox downloads each image the first time it's
@@ -84,7 +84,7 @@ RAILWAY_ENVIRONMENT_ID=...
 CRUMBLE_RAILWAY_REGION=...   # optional
 ```
 
-Railway supports workspace infrastructure, but does not enable coding or desktop jobs. It differs from
+Railway supports direct workspace tools and coding jobs. It differs from
 Microsandbox in a few ways:
 
 | Topic         | On Railway                                                              |
@@ -99,13 +99,13 @@ Microsandbox in a few ways:
 
 Admins set these for every workspace on the server in **Settings** >
 **Coding**, under **Workspaces**. That section also says when the server lacks
-workspace infrastructure. Images don't enable jobs.
+workspace infrastructure.
 
 | Setting               | Default                   | Applies                                                                    |
 | --------------------- | ------------------------- | -------------------------------------------------------------------------- |
 | Workspace size        | 2 CPUs, 4 GB              | When a workspace's machine is next created. A running one keeps its size.  |
 | Coding image          | `CRUMBLE_WORKSPACE_IMAGE` | Microsandbox only. Railway builds its own images and ignores this setting. |
-| Question grace period | 15 minutes                | Retained setting; doesn't control Station jobs.                            |
+| Question grace period | 15 minutes                | No effect. Coding jobs don't ask questions.                                |
 
 A new coding image never replaces a machine while it works. Each running
 workspace switches at its next idle stop, keeping `/workspace`, and a stopped

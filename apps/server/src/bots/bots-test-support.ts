@@ -1,7 +1,4 @@
 import { Effect, Layer, ManagedRuntime } from "effect";
-import type { StationJobApi } from "../jobs/station-api";
-import { botsContext } from "./bots-context";
-import { botsService } from "./bots-service";
 import type { EventRepository } from "../event-sources/event-repository";
 import type { ScheduleRepository } from "../automations/schedule-repository";
 import type { ScriptRunRepository } from "../automations/script-run-repository";
@@ -53,17 +50,9 @@ type StandaloneBots<S extends StandaloneStore, R> = BotsAccess & {
 export function standaloneBots<
   S extends StandaloneStore,
   R extends AgentRuntimeService = AgentRuntimeService,
->(store: S, runtime: R, station?: StationJobApi): StandaloneBots<S, R> {
+>(store: S, runtime: R): StandaloneBots<S, R> {
   const bots = ManagedRuntime.make(
-    (station
-      ? Layer.effect(
-          Bots,
-          Effect.gen(function* () {
-            return Bots.of(botsService(yield* botsContext, station));
-          }),
-        )
-      : Bots.layer
-    ).pipe(
+    Bots.layer.pipe(
       Layer.provideMerge(Layer.succeed(BotRuntime, runtime)),
       Layer.provideMerge(
         Layer.succeedContext(

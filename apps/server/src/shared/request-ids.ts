@@ -1,15 +1,3 @@
-import { z } from "zod";
-
-const stationDeliveryKey = z.union([
-  z.tuple([z.string().min(1), z.string().min(1), z.literal("terminal")]),
-  z.tuple([
-    z.string().min(1),
-    z.string().min(1),
-    z.literal("question"),
-    z.string().min(1),
-  ]),
-]);
-
 export type NoticeKind = "credential" | "login" | "files";
 
 export const scheduleRequest = (scheduleId: string, due: string) =>
@@ -44,16 +32,13 @@ export const reviewRequest = (executionId: string) => `review:${executionId}`;
 export const rescueRequest = (taskId: string, detail: string) =>
   `rescue:${taskId}:${detail}`;
 
-export const jobReportRequest = (jobKind: string, taskId: number) =>
-  `${jobKind}-report:${taskId}`;
+export const jobReportRequest = (
+  jobKind: "coding",
+  name: string,
+  taskId: number,
+) => `${jobKind}-report:${name}:${taskId}`;
 
 export type ParsedRequest =
-  | {
-      kind: "station";
-      jobId: string;
-      delivery: "terminal" | "question";
-      questionId?: string;
-    }
   | { kind: "schedule"; scheduleId: string; due: string }
   | { kind: "script"; scheduleId: string; runId: string }
   | { kind: "event"; eventId: string; scheduleId: string }
@@ -64,6 +49,7 @@ export type ParsedRequest =
   | { kind: "gateway"; adapterId: string; id: string }
   | { kind: "review"; executionId: string }
   | { kind: "rescue"; taskId: string; detail: string }
+  | { kind: "job-report"; job: "coding"; name: string }
   | { kind: "other" };
 
 export function askingBot(request: ParsedRequest) {
@@ -116,6 +102,11 @@ const PREFIXES = new Map<string, PrefixParser>([
   ["gateway", (adapterId, id) => ({ kind: "gateway", adapterId, id })],
   ["review", (executionId) => ({ kind: "review", executionId })],
   [
+    "coding-report",
+    (name, taskId) =>
+      taskId ? { kind: "job-report", job: "coding", name } : { kind: "other" },
+  ],
+  [
     "rescue",
     (taskId, detail) =>
       detail ? { kind: "rescue", taskId, detail } : { kind: "other" },
@@ -123,23 +114,6 @@ const PREFIXES = new Map<string, PrefixParser>([
 ]);
 
 export function parseRequestId(requestId: string): ParsedRequest {
-  if (requestId.startsWith("[")) {
-    try {
-      const parsed = stationDeliveryKey.safeParse(JSON.parse(requestId));
-      if (parsed.success) {
-        const [, jobId, delivery, questionId] = parsed.data;
-        return {
-          kind: "station",
-          jobId,
-          delivery,
-          ...(questionId && { questionId }),
-        };
-      }
-    } catch {
-      return { kind: "other" };
-    }
-    return { kind: "other" };
-  }
   const [prefix, subject, ...rest] = requestId.split(":");
   const detail = rest.join(":");
 

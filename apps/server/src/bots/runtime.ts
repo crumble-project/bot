@@ -62,7 +62,9 @@ import type {
   TranscriptMessage,
   TranscriptPage,
 } from "../transcript/transcript";
-import { InvalidInput } from "../shared/errors";
+import { InvalidInput, NotFound } from "../shared/errors";
+import { listCodingJobs } from "../jobs/coding-jobs";
+import { projectJobPage } from "./job-history";
 import { readsImages } from "../shared/attachment-rules";
 type BotTool = ReturnType<typeof defineTool>;
 
@@ -929,6 +931,59 @@ export class AgentRuntime {
       await stream.stop();
       throw error;
     }
+  }
+
+  async jobs(agent: Agent) {
+    const { harness } = await this.open(agent);
+
+    return (await listCodingJobs(harness)).map((job) => ({
+      ...job,
+      conversationId: formatEntryId(agent.id, Number(job.conversationId)),
+    }));
+  }
+
+  private async job(agent: Agent, name: string) {
+    const { harness } = await this.open(agent);
+
+    const job = (await listCodingJobs(harness)).find(
+      (each) => each.name === name,
+    );
+
+    if (!job) {
+      throw new NotFound({ message: "Coding job not found" });
+    }
+
+    return { harness, job };
+  }
+
+  async jobHistory(agent: Agent, name: string, options: HistoryOptions = {}) {
+    const { harness, job } = await this.job(agent, name);
+
+    const read = (page: PageOptions) =>
+      this.visible(
+        harness,
+        options,
+        () =>
+          readConversationTranscript(
+            harness,
+            agent.id,
+            job.conversationId,
+            page,
+          ),
+        false,
+      );
+
+    return projectJobPage(await read(options), options.before, (before) =>
+      read({ limit: 200, before }),
+    );
+  }
+
+  async stopJob(agent: Agent, name: string): Promise<void> {
+    const { harness, job } = await this.job(agent, name);
+
+    await (
+      await harness.conversation(job.conversationId, BACKGROUND_CONTEXT)
+    )?.abort(BACKGROUND_CONTEXT);
   }
 
   async abort(agent: Agent, conversationId: string): Promise<void> {

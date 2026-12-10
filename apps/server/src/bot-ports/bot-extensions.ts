@@ -54,6 +54,7 @@ export const ExtensionPosition = {
   reaction: 70,
   markQuestion: 72,
   workspace: 80,
+  jobs: 82,
   botRequests: 85,
   codemode: 90,
 } as const;

@@ -23,7 +23,7 @@ A bot's reply that it marked as a question it needs the owner to answer before i
 _Avoid_: Job question, prompt, notification
 
 **Bot status**:
-What a bot is doing (idle, thinking, or working) or that its latest turn failed, unless it needs the owner: it has a question (a job question or a chat question), or it is blocked by a request that waits for the owner's decision. A retry is working, not blocked.
+What a bot is doing (idle, thinking, or working) or that its latest turn failed, unless it needs the owner: it has a chat question, or it is blocked by a request that waits for the owner's decision. A retry is working, not blocked.
 _Avoid_: Presence, online status
 
 **Bot chat delivery**:
@@ -107,15 +107,11 @@ A change a bot or its review made to its own skills or memory, recorded with its
 _Avoid_: Auto-save, self-update
 
 **Coding job**:
-Work a bot hands to a separate agent in its workspace, for work that runs beside the chat: several tasks at once, or one that would block the chat for long. The job starts with the bot's standing instructions, memory, skills, and latest chat messages, so the bot gives it only the task. The job's answer returns to the bot's chat.
+Work a bot hands to a separate agent in its workspace, for work that runs beside the chat: several tasks at once, or one that would block the chat for long. A coding job cannot ask questions: it reports what it needs, and the bot asks the owner. The job starts with the bot's standing instructions, memory, and skills, but not the chat's messages, so the bot gives it the whole task. The job's answer returns to the bot's chat.
 _Avoid_: Subagent, session, sub-chat
 
-**Job question**:
-A question a coding job asks when the answer changes what it builds. When another bot delegated the job's task, the question goes to that reporter first; the owner sees it in the bot chat and on the job's panel either way. The job waits until the reporter or the owner answers, whichever comes first, then continues.
-_Avoid_: Prompt, approval, held action
-
 **Reporter**:
-The bot that delegated a task to another bot. A job started for that task asks the reporter its questions before the owner, and the delegation stays open until the job has reported.
+The bot that delegated a task to another bot.
 _Avoid_: Requester, parent bot, manager
 
 **Automation**:

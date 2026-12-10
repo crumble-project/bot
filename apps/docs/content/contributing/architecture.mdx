@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-> Bot chat runs only on Pi, in-process. No Axon binary or runtime selector is required. Optional Station coding jobs run separately. Station is off by default and doesn't change Pi chat or direct workspace tools. Desktop jobs remain deferred.
+> Bot chat runs only on Pi, in-process. No Axon binary or runtime selector is required. Coding jobs also run in-process on Pi, as background conversations in the bot's store. Desktop jobs are unavailable; their API contracts remain unchanged.
 
 The server (`apps/server`) is one Bun process that serves the `/v1` API and the
 web app (`apps/web`). Inside it, each account runs in its own private runtime
@@ -80,7 +80,7 @@ The profile folder holds identity, memory, the avatar definition, and bot-specif
 | ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. `skills/` holds bot-specific instructions and references. |
 | Product SQLite      | `store.sqlite`           | Bot settings, skill IDs and lifecycle metadata, shared skill records, `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                                     |
-| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, historical job conversations, and post-turn reviews.                                                                                                             |
+| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding job conversations, and post-turn reviews.                                                                                                                 |
 
 ### Plugins
 

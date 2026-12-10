@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { turnSource } from "../transcript/origins";
 import {
   botRequestRequest,
   delegationRequest,
@@ -15,32 +14,6 @@ import {
   scriptRequest,
 } from "./request-ids";
 
-test("attributes the JSON delivery keys persisted by Station", () => {
-  expect(
-    parseRequestId(JSON.stringify(["owner", "job:123", "terminal"])),
-  ).toEqual({ kind: "station", jobId: "job:123", delivery: "terminal" });
-  expect(
-    parseRequestId(JSON.stringify(["owner", "job", "question", "q1"])),
-  ).toEqual({
-    kind: "station",
-    jobId: "job",
-    delivery: "question",
-    questionId: "q1",
-  });
-  expect(parseRequestId('["owner","job","terminal","extra"]')).toEqual({
-    kind: "other",
-  });
-});
-
-test("Station deliveries start coding turns instead of owner turns", () => {
-  expect(
-    turnSource({
-      requestId: JSON.stringify(["owner", "job", "terminal"]),
-      scheduleId: null,
-    }),
-  ).toEqual({ kind: "coding", name: "job" });
-});
-
 const due = "2026-11-05T07:00:00.000Z";
 
 describe("request IDs", () => {
@@ -55,7 +28,7 @@ describe("request IDs", () => {
     [botRequestRequest("b1"), "bot-request:b1"],
     [gatewayRequest("discord", "u1"), "gateway:discord:u1"],
     [reviewRequest("x1"), "review:x1"],
-    [jobReportRequest("desktop", 42), "desktop-report:42"],
+    [jobReportRequest("coding", "fix-login", 42), "coding-report:fix-login:42"],
   ])("%s keeps its format", (built, stored) => {
     expect(built).toBe(stored);
   });
@@ -92,7 +65,11 @@ describe("request IDs", () => {
       { kind: "gateway", adapterId: "discord", id: "u1" },
     ],
     [reviewRequest("x1"), { kind: "review", executionId: "x1" }],
-    [jobReportRequest("desktop", 42), { kind: "other" }],
+    [
+      jobReportRequest("coding", "fix-login", 42),
+      { kind: "job-report", job: "coding", name: "fix-login" },
+    ],
+    ["coding-report:fix-login", { kind: "other" }],
     ["0b0e1f2a-5b1c-4a9e-8f00-000000000000", { kind: "other" }],
     ["delegate:", { kind: "other" }],
     ["event:e1", { kind: "other" }],

@@ -53,7 +53,6 @@ export const messageTag = (
 ) => (requestSource(originKind) ? `[message ${requestId}]\n${text}` : text);
 
 export type TurnSource =
-  | { kind: "coding"; name: string }
   | { kind: "event"; eventId: string; scheduleId: string }
   | { kind: "task"; scheduleId: string }
   | { kind: "bot"; agentId: string }
@@ -62,6 +61,7 @@ export type TurnSource =
   | { kind: "files" }
   | { kind: "bot_request" }
   | { kind: "rescue" }
+  | { kind: JobKindName; name: string }
   | { kind: "owner"; via?: string };
 
 export function turnSource({
@@ -69,10 +69,6 @@ export function turnSource({
   scheduleId,
 }: Pick<Execution, "requestId" | "scheduleId">): TurnSource {
   const request = parseRequestId(requestId);
-
-  if (request.kind === "station") {
-    return { kind: "coding", name: request.jobId };
-  }
 
   if (request.kind === "event") {
     return request;
@@ -108,6 +104,10 @@ export function turnSource({
 
   if (request.kind === "rescue") {
     return { kind: "rescue" };
+  }
+
+  if (request.kind === "job-report") {
+    return { kind: request.job, name: request.name };
   }
 
   return { kind: "owner" };

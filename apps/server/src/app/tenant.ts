@@ -46,8 +46,8 @@ import { coreLayer } from "./core-layer";
 import type { CoreServices } from "./core-layer";
 import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
-import { stationLayer } from "./station";
 import { workspaceTools } from "../workspaces/workspace-tools";
+import { codingJobTools } from "../jobs/coding-jobs";
 import {
   pluginProviders,
   Plugins,
@@ -250,6 +250,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const leaves = Layer.mergeAll(
     workspaceTools,
+    codingJobTools,
     coordinationTools,
     scheduleTools,
     eventPayloadTools,
@@ -292,9 +293,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     Layer.provideMerge(workspaceCleanup),
     Layer.provideMerge(bots),
     Layer.provideMerge(runtime),
-    Layer.provideMerge(
-      options.emulate ? Layer.empty : stationLayer(options.tenantId),
-    ),
     Layer.provideMerge(Layer.mergeAll(BotSkills.layer, OwnerSkills.layer)),
     Layer.provideMerge(sandboxedTools),
     Layer.provideMerge(signIns),

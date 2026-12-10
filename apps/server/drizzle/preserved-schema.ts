@@ -1,4 +1,11 @@
-import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { agents } from "../src/bot-store/schema";
 
 export const callRequests = sqliteTable(
@@ -26,3 +33,38 @@ export const callRequests = sqliteTable(
     index("call_requests_by_call").on(t.callId),
   ],
 );
+
+export const stationJobs = sqliteTable(
+  "station_jobs",
+  {
+    owner: text("owner").notNull(),
+    id: text("id").notNull(),
+    agentId: text("agent_id").notNull(),
+    name: text("name").notNull(),
+    base: text("base").notNull(),
+    repo: text("repo").notNull(),
+    reporter: text("reporter"),
+    ref: text("ref").notNull().default("main"),
+    digest: text("digest"),
+    start: text("start", { mode: "json" }),
+    card: text("card", { mode: "json" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.owner, t.id] }),
+    uniqueIndex("station_job_name").on(t.owner, t.agentId, t.name),
+  ],
+);
+
+export const stationCursors = sqliteTable("station_cursors", {
+  owner: text("owner").primaryKey(),
+  after: integer("after").notNull(),
+});
+
+export const stationDeliveries = sqliteTable("station_deliveries", {
+  key: text("key").primaryKey(),
+  owner: text("owner").notNull(),
+  jobId: text("job_id").notNull(),
+  kind: text("kind").notNull(),
+  job: text("job", { mode: "json" }).notNull(),
+  receipt: text("receipt"),
+});

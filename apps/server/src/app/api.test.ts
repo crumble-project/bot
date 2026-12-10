@@ -10,6 +10,7 @@ import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { testAPI, type TestServices } from "../../test/support/api";
 import { contractApp } from "../contract/api-contract";
+import { jobReportRequest } from "../shared/request-ids";
 import type { secretInput } from "../contract/secrets";
 import type { z } from "zod";
 import { registerMcpServerRoutes } from "../integrations/mcp-servers-api";
@@ -173,30 +174,103 @@ const req = (app: any, path: string, init: TestRequestInit = {}) =>
   });
 
 describe("HTTP API for bots, chats, and activity", () => {
-  test.each(["coding", "desktop"])(
-    "%s job listings are empty",
-    async (kind) => {
-      const { app, store } = setup();
-      const agent = store.createAgent(agentInput("Ada"));
-
-      const response = await req(app, `/v1/agents/${agent.id}/${kind}-jobs`);
-
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ jobs: [] });
-    },
-  );
-
-  test.each(["coding", "desktop"])("%s job history is empty", async (kind) => {
-    const { app, store } = setup();
+  test("coding jobs are listed with what the bot's runtime reports", async () => {
+    const { app, store, runtime } = setup();
     const agent = store.createAgent(agentInput("Ada"));
+    const job = { name: "fix-login", conversationId: "c1", status: "working" };
+    runtime.jobs = async () => [job];
+
+    const response = await req(app, `/v1/agents/${agent.id}/coding-jobs`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ jobs: [job] });
+  });
+
+  test("a coding job's history shows its steps", async () => {
+    const { app, store, runtime } = setup();
+    const agent = store.createAgent(agentInput("Ada"));
+    const items = [{ kind: "task", id: "1", text: "Repair the login form." }];
+    runtime.jobHistory = async (_agent: RuntimeAgent, name: string) => ({
+      messages: [],
+      items: name === "fix-login" ? items : [],
+      hasMore: false,
+      oldestEntryId: null,
+    });
 
     const response = await req(
       app,
-      `/v1/agents/${agent.id}/${kind}-jobs/old/history`,
+      `/v1/agents/${agent.id}/coding-jobs/fix-login/history`,
     );
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
+      messages: [],
+      items,
+      hasMore: false,
+      oldestEntryId: null,
+    });
+  });
+
+  test("stopping a coding job stops that job of that bot", async () => {
+    const { app, store, runtime } = setup();
+    const agent = store.createAgent(agentInput("Ada"));
+    const stopped: Array<[string, string]> = [];
+    runtime.stopJob = async (owner: RuntimeAgent, name: string) => {
+      stopped.push([owner.id, name]);
+    };
+
+    const response = await req(
+      app,
+      `/v1/agents/${agent.id}/coding-jobs/fix-login/cancel`,
+      { method: "POST" },
+    );
+
+    expect(response.status).toBe(204);
+    expect(stopped).toEqual([[agent.id, "fix-login"]]);
+  });
+
+  test("a coding job's report reaches the bot chat as a message from that job", async () => {
+    const { store, runtime, service } = setup();
+    const agent = store.createAgent(agentInput("Ada"));
+    const submitted: Array<unknown> = [];
+    runtime.submit = async (
+      _agent: RuntimeAgent,
+      _conversation: string,
+      text: string,
+      requestId: string,
+      options: { origin?: unknown },
+    ) => {
+      submitted.push({ text, origin: options.origin });
+
+      return `submission-${requestId}`;
+    };
+
+    await service.notice(
+      agent.id,
+      "[coding job fix-login reported]\nFixed.",
+      jobReportRequest("coding", "fix-login", 7),
+    );
+
+    expect(submitted).toEqual([
+      {
+        text: "[coding job fix-login reported]\nFixed.",
+        origin: { kind: "coding", name: "fix-login" },
+      },
+    ]);
+  });
+
+  test("desktop job listings and history are empty", async () => {
+    const { app, store } = setup();
+    const agent = store.createAgent(agentInput("Ada"));
+
+    const jobs = await req(app, `/v1/agents/${agent.id}/desktop-jobs`);
+    const history = await req(
+      app,
+      `/v1/agents/${agent.id}/desktop-jobs/old/history`,
+    );
+
+    expect(await jobs.json()).toEqual({ jobs: [] });
+    expect(await history.json()).toEqual({
       messages: [],
       items: [],
       hasMore: false,
@@ -255,6 +329,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     ["GET", "coding-jobs/old/history"],
     ["GET", "desktop-jobs/old/history"],
     ["POST", "coding-jobs/old/answer"],
+    ["POST", "coding-jobs/old/cancel"],
   ])("job endpoint %s %s requires authentication", async (method, path) => {
     const { app, store } = setup();
     const agent = store.createAgent(agentInput("Ada"));
@@ -269,7 +344,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(response.status).toBe(401);
   });
 
-  test("reports workspace capabilities without advertising job execution", async () => {
+  test("reports workspace capabilities and coding jobs only with a workspace", async () => {
     const { app, store, runtime } = setup();
     const service = standaloneBots(store, runtime);
 
@@ -296,12 +371,12 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(await (await req(withCoding, "/v1/capabilities")).json()).toEqual({
       coding: true,
       desktop: false,
-      jobKinds: [],
+      jobKinds: ["coding"],
     });
     expect(await (await req(withDesktop, "/v1/capabilities")).json()).toEqual({
       coding: true,
       desktop: true,
-      jobKinds: [],
+      jobKinds: ["coding"],
     });
   });
 

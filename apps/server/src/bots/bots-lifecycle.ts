@@ -47,6 +47,15 @@ export const botsLifecycle = (context: BotsContext, deps: LifecycleDeps) => {
   const abortChat = (agentId: string) =>
     chat(agentId).pipe(Effect.flatMap((opened) => abort(opened.id)));
 
+  const stopJob = Effect.fn("Bots.stopJob")(function* (
+    agentId: string,
+    name: string,
+  ) {
+    const owner = yield* agent(agentId);
+    yield* pi(() => runtime.stopJob(owner, name));
+    yield* context.needs.changed(agentId);
+  });
+
   const compact = Effect.fn("Bots.compact")(function* (agentId: string) {
     const owner = yield* agent(agentId);
     const opened = yield* chat(agentId);
@@ -79,5 +88,13 @@ export const botsLifecycle = (context: BotsContext, deps: LifecycleDeps) => {
     yield* clear;
   });
 
-  return { abort, abortChat, stopAgent, compact, recover, deleteAgent };
+  return {
+    abort,
+    abortChat,
+    stopJob,
+    stopAgent,
+    compact,
+    recover,
+    deleteAgent,
+  };
 };

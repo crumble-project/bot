@@ -1,9 +1,4 @@
 import { Effect } from "effect";
-import { unavailableJob } from "../jobs/station-api";
-import type { StationJobApi } from "../jobs/station-api";
-import type { JobKindName } from "../shared/job-kinds";
-import type { JobAnswerInput } from "./bots-submissions";
-import type { PageOptions } from "../transcript/transcript";
 import type { Bots } from "./bots";
 import { botsAdmission } from "./bots-admission";
 import { botsAnnouncements } from "./bots-announcements";
@@ -17,10 +12,7 @@ import { botsReads } from "./bots-reads";
 import { botsStatus } from "./bots-status";
 import { botsSubmissions } from "./bots-submissions";
 
-export const botsService = (
-  context: BotsContext,
-  station?: StationJobApi,
-): Bots["Service"] => {
+export const botsService = (context: BotsContext): Bots["Service"] => {
   const lookup = botsLookup(context);
   const reads = botsReads(context, lookup);
   const status = botsStatus(context, { snapshot: reads.snapshot });
@@ -89,45 +81,12 @@ export const botsService = (
     recordBotMessage: chat.recordBotMessage,
     chatSnapshot: chat.chatSnapshot,
     history: reads.history,
-    jobs: Effect.fn("Bots.jobs")(function* (
-      agentId: string,
-      kind: JobKindName,
-    ) {
-      yield* lookup.agent(agentId);
-      return kind === "coding" && station ? yield* station.list(agentId) : [];
-    }),
-    jobHistory: Effect.fn("Bots.jobHistory")(function* (
-      agentId: string,
-      kind: JobKindName,
-      name: string,
-      options: PageOptions,
-    ) {
-      yield* lookup.agent(agentId);
-      if (kind !== "coding" || !station) {
-        return yield* reads.jobHistory(agentId, kind, name, options);
-      }
-      const page = yield* station.history(agentId, name, options);
-      return { ...page, messages: [] };
-    }),
+    jobs: reads.jobs,
+    jobHistory: reads.jobHistory,
+    stopJob: lifecycle.stopJob,
     attachment: reads.attachment,
     watch: reads.watch,
-    answerJob: Effect.fn("Bots.answerJob")(function* (
-      agentId: string,
-      kind: string,
-      answer: JobAnswerInput,
-    ) {
-      yield* lookup.agent(agentId);
-      return yield* kind === "coding" && station
-        ? station.answer(agentId, answer)
-        : unavailableJob();
-    }),
-    cancelJob: Effect.fn("Bots.cancelJob")(function* (
-      agentId: string,
-      name: string,
-    ) {
-      yield* lookup.agent(agentId);
-      return yield* station ? station.cancel(agentId, name) : unavailableJob();
-    }),
+    answerJob: submissions.answerJob,
     sendChat: submissions.sendChat,
     notice: submissions.notice,
     send: submissions.send,

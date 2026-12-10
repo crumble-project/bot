@@ -20,8 +20,7 @@ export const jobsQuery = (id: string, kind: JobKind) =>
           { signal },
         )
       ).jobs,
-    staleTime: 3000,
-    refetchInterval: kind === "coding" ? 3000 : false,
+    staleTime: Infinity,
   });
 
 export const useJobs = (id: string, kind: JobKind) =>

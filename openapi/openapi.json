@@ -1953,26 +1953,9 @@
           "status": {
             "type": "string",
             "enum": [
-              "queued",
               "working",
-              "question",
-              "idle",
-              "completed",
-              "failed",
-              "cancelled"
+              "idle"
             ]
-          },
-          "patch": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "description": "Reviewable patch only; never published automatically."
           },
           "model": {
             "type": "object",
@@ -2187,26 +2170,9 @@
           "status": {
             "type": "string",
             "enum": [
-              "queued",
               "working",
-              "question",
-              "idle",
-              "completed",
-              "failed",
-              "cancelled"
+              "idle"
             ]
-          },
-          "patch": {
-            "type": "object",
-            "properties": {
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "text"
-            ],
-            "description": "Reviewable patch only; never published automatically."
           },
           "model": {
             "type": "object",
@@ -13630,7 +13596,7 @@
     "/v1/agents/{id}/coding-jobs": {
       "get": {
         "operationId": "listCodingJobs",
-        "description": "List retained coding jobs, oldest first. Empty when Station is unavailable.",
+        "description": "List the bot's coding jobs, oldest first, each working or idle. Empty for a bot without a workspace.",
         "security": [
           {
             "BearerAuth": []
@@ -13746,7 +13712,7 @@
     "/v1/agents/{id}/coding-jobs/{name}/answer": {
       "post": {
         "operationId": "answerCodingJob",
-        "description": "Answer the current coding job question. Returns 503 when Station is unavailable.",
+        "description": "Compatibility endpoint. Coding jobs don't ask questions; returns 503 without accepting an answer.",
         "security": [
           {
             "BearerAuth": []
@@ -13888,7 +13854,7 @@
     "/v1/agents/{id}/coding-jobs/{name}/cancel": {
       "post": {
         "operationId": "cancelCodingJob",
-        "description": "Stop a coding job without publishing its work. Returns 503 when Station is unavailable.",
+        "description": "Stop a coding job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
         "security": [
           {
             "BearerAuth": []
@@ -14005,7 +13971,7 @@
     "/v1/agents/{id}/coding-jobs/{name}/history": {
       "get": {
         "operationId": "getCodingJobHistory",
-        "description": "Projected coding job activity, not the agent transcript. The messages array is empty.",
+        "description": "The steps of a coding job's own conversation: its tasks, replies, and tool calls.",
         "security": [
           {
             "BearerAuth": []
@@ -14149,7 +14115,7 @@
     "/v1/agents/{id}/desktop-jobs": {
       "get": {
         "operationId": "listDesktopJobs",
-        "description": "Compatibility endpoint. Job execution is unavailable; returns an empty list.",
+        "description": "Compatibility endpoint. Desktop jobs are unavailable; returns an empty list.",
         "security": [
           {
             "BearerAuth": []
@@ -14879,7 +14845,7 @@
     "/v1/agents/{id}/desktop-jobs/{name}/history": {
       "get": {
         "operationId": "getDesktopJobHistory",
-        "description": "Compatibility endpoint. Job execution is unavailable; returns an empty history.",
+        "description": "Compatibility endpoint. Desktop jobs are unavailable; returns an empty history.",
         "security": [
           {
             "BearerAuth": []
