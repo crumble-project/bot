@@ -496,8 +496,10 @@ const COMPUTER_USE_DESCRIPTION =
   "Operate the bot desktop directly via cua-driver (XFCE with Chromium, Thunar, terminal, and X11 apps). " +
   "Pass any native cua-driver tool name in `tool` with its JSON `args`, or use `tool='list_tools'` and `tool='describe'` (with `args={ tool: '<name>' }`) to inspect schemas. " +
   "Common tools: list_windows, get_window_state, get_desktop_state, click, double_click, right_click, drag, scroll, type_text, press_key, hotkey, set_value, launch_app, list_apps, bring_to_front, browser_navigate, browser_click, browser_type, browser_pointer, get_browser_state, verify_state. " +
-  "Set `screenshot: true` to attach a JPEG screenshot. " +
-  "Use `tool='fill_login'` with `args={ login, field, ref }` to fill saved credentials into an https Chromium page without seeing the secret.";
+  "Set `screenshot: true` to attach a JPEG screenshot.";
+
+const FILL_LOGIN_DESCRIPTION =
+  " Use `tool='fill_login'` with `args={ login, field, ref }` to fill saved credentials into an https Chromium page without seeing the secret.";
 
 export function computerUseTool({
   gateFor,
@@ -512,7 +514,9 @@ export function computerUseTool({
 
   return defineTool({
     name: COMPUTER_USE_TOOL_NAME,
-    description: COMPUTER_USE_DESCRIPTION,
+    description: logins
+      ? COMPUTER_USE_DESCRIPTION + FILL_LOGIN_DESCRIPTION
+      : COMPUTER_USE_DESCRIPTION,
     parameters: computerUseParameters,
     callers: ["model"],
     replay: "unsafe",

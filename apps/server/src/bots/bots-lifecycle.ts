@@ -1,3 +1,4 @@
+import type { JobKindName } from "../shared/job-kinds";
 import { logged, pi } from "../shared/app-errors";
 import type { Execution } from "../shared/domain";
 import { Effect } from "effect";
@@ -49,10 +50,11 @@ export const botsLifecycle = (context: BotsContext, deps: LifecycleDeps) => {
 
   const stopJob = Effect.fn("Bots.stopJob")(function* (
     agentId: string,
+    kind: JobKindName,
     name: string,
   ) {
     const owner = yield* agent(agentId);
-    yield* pi(() => runtime.stopJob(owner, name));
+    yield* pi(() => runtime.stopJob(owner, kind, name));
     yield* context.needs.changed(agentId);
   });
 

@@ -14115,7 +14115,7 @@
     "/v1/agents/{id}/desktop-jobs": {
       "get": {
         "operationId": "listDesktopJobs",
-        "description": "Compatibility endpoint. Desktop jobs are unavailable; returns an empty list.",
+        "description": "List the bot's desktop jobs, oldest first, each working or idle. Empty for a bot without a bot desktop.",
         "security": [
           {
             "BearerAuth": []
@@ -14842,10 +14842,127 @@
         }
       }
     },
+    "/v1/agents/{id}/desktop-jobs/{name}/cancel": {
+      "post": {
+        "operationId": "cancelDesktopJob",
+        "description": "Stop a desktop job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "name",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success, no response body"
+          },
+          "400": {
+            "description": "Invalid request or operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid account session",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Resource is read-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/agents/{id}/desktop-jobs/{name}/history": {
       "get": {
         "operationId": "getDesktopJobHistory",
-        "description": "Compatibility endpoint. Desktop jobs are unavailable; returns an empty history.",
+        "description": "The steps of a desktop job's own conversation: its tasks, replies, and tool calls.",
         "security": [
           {
             "BearerAuth": []

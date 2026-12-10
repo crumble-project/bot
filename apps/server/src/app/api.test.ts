@@ -190,7 +190,11 @@ describe("HTTP API for bots, chats, and activity", () => {
     const { app, store, runtime } = setup();
     const agent = store.createAgent(agentInput("Ada"));
     const items = [{ kind: "task", id: "1", text: "Repair the login form." }];
-    runtime.jobHistory = async (_agent: RuntimeAgent, name: string) => ({
+    runtime.jobHistory = async (
+      _agent: RuntimeAgent,
+      _kind: string,
+      name: string,
+    ) => ({
       messages: [],
       items: name === "fix-login" ? items : [],
       hasMore: false,
@@ -215,7 +219,11 @@ describe("HTTP API for bots, chats, and activity", () => {
     const { app, store, runtime } = setup();
     const agent = store.createAgent(agentInput("Ada"));
     const stopped: Array<[string, string]> = [];
-    runtime.stopJob = async (owner: RuntimeAgent, name: string) => {
+    runtime.stopJob = async (
+      owner: RuntimeAgent,
+      _kind: string,
+      name: string,
+    ) => {
       stopped.push([owner.id, name]);
     };
 
@@ -259,23 +267,33 @@ describe("HTTP API for bots, chats, and activity", () => {
     ]);
   });
 
-  test("desktop job listings and history are empty", async () => {
-    const { app, store } = setup();
+  test("desktop jobs are listed and stopped separately from coding jobs", async () => {
+    const { app, store, runtime } = setup();
     const agent = store.createAgent(agentInput("Ada"));
+    const job = { name: "book", conversationId: "c2", status: "working" };
+    const stopped: Array<[string, string]> = [];
+    runtime.jobs = async (_agent: RuntimeAgent, kind: string) =>
+      kind === "desktop" ? [job] : [];
+    runtime.stopJob = async (
+      _agent: RuntimeAgent,
+      kind: string,
+      name: string,
+    ) => {
+      stopped.push([kind, name]);
+    };
 
-    const jobs = await req(app, `/v1/agents/${agent.id}/desktop-jobs`);
-    const history = await req(
+    const desktop = await req(app, `/v1/agents/${agent.id}/desktop-jobs`);
+    const coding = await req(app, `/v1/agents/${agent.id}/coding-jobs`);
+    const stop = await req(
       app,
-      `/v1/agents/${agent.id}/desktop-jobs/old/history`,
+      `/v1/agents/${agent.id}/desktop-jobs/book/cancel`,
+      { method: "POST" },
     );
 
-    expect(await jobs.json()).toEqual({ jobs: [] });
-    expect(await history.json()).toEqual({
-      messages: [],
-      items: [],
-      hasMore: false,
-      oldestEntryId: null,
-    });
+    expect(await desktop.json()).toEqual({ jobs: [job] });
+    expect(await coding.json()).toEqual({ jobs: [] });
+    expect(stop.status).toBe(204);
+    expect(stopped).toEqual([["desktop", "book"]]);
   });
 
   test("answering a job reports unavailable instead of accepting an answer", async () => {
@@ -330,6 +348,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     ["GET", "desktop-jobs/old/history"],
     ["POST", "coding-jobs/old/answer"],
     ["POST", "coding-jobs/old/cancel"],
+    ["POST", "desktop-jobs/old/cancel"],
   ])("job endpoint %s %s requires authentication", async (method, path) => {
     const { app, store } = setup();
     const agent = store.createAgent(agentInput("Ada"));
@@ -344,7 +363,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(response.status).toBe(401);
   });
 
-  test("reports workspace capabilities and coding jobs only with a workspace", async () => {
+  test("reports each job kind only on a server that can run it", async () => {
     const { app, store, runtime } = setup();
     const service = standaloneBots(store, runtime);
 
@@ -376,7 +395,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(await (await req(withDesktop, "/v1/capabilities")).json()).toEqual({
       coding: true,
       desktop: true,
-      jobKinds: ["coding"],
+      jobKinds: ["coding", "desktop"],
     });
   });
 

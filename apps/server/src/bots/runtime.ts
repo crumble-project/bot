@@ -63,7 +63,10 @@ import type {
   TranscriptPage,
 } from "../transcript/transcript";
 import { InvalidInput, NotFound } from "../shared/errors";
-import { listCodingJobs } from "../jobs/coding-jobs";
+import { listJobs } from "../jobs/jobs";
+import type { JobKindName } from "../shared/job-kinds";
+import { JOB_KINDS, jobKindTitle } from "../shared/job-kinds";
+import { JOB_ONLY_TOOLS } from "../contract/tools";
 import { projectJobPage } from "./job-history";
 import { readsImages } from "../shared/attachment-rules";
 type BotTool = ReturnType<typeof defineTool>;
@@ -541,7 +544,9 @@ export class AgentRuntime {
       ...(skills.length ? [record.skill] : []),
       record.skillManage,
       record.library,
-      ...offered.flatMap((extension) => extension.tools ?? []),
+      ...offered
+        .flatMap((extension) => extension.tools ?? [])
+        .filter((tool) => !JOB_ONLY_TOOLS.has(tool.name)),
     ];
 
     const conversation = await record.harness.conversation(
@@ -933,31 +938,38 @@ export class AgentRuntime {
     }
   }
 
-  async jobs(agent: Agent) {
+  async jobs(agent: Agent, kind: JobKindName) {
     const { harness } = await this.open(agent);
 
-    return (await listCodingJobs(harness)).map((job) => ({
+    return (await listJobs(harness, kind)).map((job) => ({
       ...job,
       conversationId: formatEntryId(agent.id, Number(job.conversationId)),
     }));
   }
 
-  private async job(agent: Agent, name: string) {
+  private async job(agent: Agent, kind: JobKindName, name: string) {
     const { harness } = await this.open(agent);
 
-    const job = (await listCodingJobs(harness)).find(
+    const job = (await listJobs(harness, kind)).find(
       (each) => each.name === name,
     );
 
     if (!job) {
-      throw new NotFound({ message: "Coding job not found" });
+      throw new NotFound({
+        message: `${jobKindTitle(JOB_KINDS[kind])} not found`,
+      });
     }
 
     return { harness, job };
   }
 
-  async jobHistory(agent: Agent, name: string, options: HistoryOptions = {}) {
-    const { harness, job } = await this.job(agent, name);
+  async jobHistory(
+    agent: Agent,
+    kind: JobKindName,
+    name: string,
+    options: HistoryOptions = {},
+  ) {
+    const { harness, job } = await this.job(agent, kind, name);
 
     const read = (page: PageOptions) =>
       this.visible(
@@ -978,8 +990,8 @@ export class AgentRuntime {
     );
   }
 
-  async stopJob(agent: Agent, name: string): Promise<void> {
-    const { harness, job } = await this.job(agent, name);
+  async stopJob(agent: Agent, kind: JobKindName, name: string): Promise<void> {
+    const { harness, job } = await this.job(agent, kind, name);
 
     await (
       await harness.conversation(job.conversationId, BACKGROUND_CONTEXT)

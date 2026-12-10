@@ -177,7 +177,7 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
     ) {
       const owner = yield* lookup.agent(agentId);
 
-      return kind === "coding" ? yield* pi(() => runtime.jobs(owner)) : [];
+      return yield* pi(() => runtime.jobs(owner, kind));
     }),
     jobHistory: Effect.fn("Bots.jobHistory")(function* (
       agentId: string,
@@ -186,11 +186,9 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
       options: PageOptions,
     ) {
       const owner = yield* lookup.agent(agentId);
-
-      if (kind !== "coding") {
-        return { messages: [], items: [], hasMore: false, oldestEntryId: null };
-      }
-      const page = yield* pi(() => runtime.jobHistory(owner, name, options));
+      const page = yield* pi(() =>
+        runtime.jobHistory(owner, kind, name, options),
+      );
 
       return {
         ...page,

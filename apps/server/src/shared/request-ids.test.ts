@@ -69,6 +69,10 @@ describe("request IDs", () => {
       jobReportRequest("coding", "fix-login", 42),
       { kind: "job-report", job: "coding", name: "fix-login" },
     ],
+    [
+      jobReportRequest("desktop", "book", 3),
+      { kind: "job-report", job: "desktop", name: "book" },
+    ],
     ["coding-report:fix-login", { kind: "other" }],
     ["0b0e1f2a-5b1c-4a9e-8f00-000000000000", { kind: "other" }],
     ["delegate:", { kind: "other" }],

@@ -5,8 +5,6 @@ sidebar:
   order: 1
 ---
 
-> Desktop jobs are unavailable. Desktop job endpoints and schemas remain as compatibility contracts and return empty results.
-
 Everything the web app does goes through the HTTP API under `/v1`, so anything
 you can click, you can script. Every server serves its full contract at
 `GET /openapi.json` (OpenAPI 3.1), matching the version it runs. The same file
@@ -68,23 +66,23 @@ Verify actual Authentik disablement and revocation behavior before deployment.
 
 ## Endpoints
 
-| Area                     | Paths                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Capabilities**         | `GET /v1/capabilities`                                                                                                                                                                                       |
-| **Message gateways**     | `GET /v1/message-gateways`, `PUT /v1/message-gateways/{id}`                                                                                                                                                  |
-| **Bots**                 | `/v1/agents`, `/v1/agents/{id}`, `POST /v1/agents/{id}/duplicate`                                                                                                                                            |
-| **Bot chat**             | `/v1/agents/{id}/chat`, `/v1/agents/{id}/chat/history`, `POST /v1/agents/{id}/messages`, `POST /v1/agents/{id}/abort`, `POST /v1/agents/{id}/compact`, `/v1/agents/{id}/attachments/{entryId}/{index}`       |
-| **Jobs**                 | `/v1/agents/{id}/coding-jobs`, `/v1/agents/{id}/coding-jobs/{name}/history`, `POST /v1/agents/{id}/coding-jobs/{name}/cancel`, `/v1/agents/{id}/desktop-jobs`, `/v1/agents/{id}/desktop-jobs/{name}/history` |
-| **Bot desktop**          | `POST /v1/agents/{id}/desktop/viewer`, `/v1/agents/{id}/desktop/control`, `GET /v1/agents/{id}/desktop/status`                                                                                               |
-| **Credentials**          | `/v1/agents/{id}/credentials`, `/v1/agents/{id}/credentials/{name}`, `/v1/agents/{id}/credentials/{name}/uses`                                                                                               |
-| **Logins**               | `/v1/agents/{id}/logins`, `/v1/agents/{id}/logins/{name}`, `/v1/agents/{id}/logins/{name}/uses`                                                                                                              |
-| **Skills**               | `GET /v1/skills`, `GET /v1/agents/{id}/skills`, `PATCH /v1/agents/{id}/skills/{skillId}`, `DELETE /v1/agents/{id}/skills/{skillId}`                                                                          |
-| **Changes**              | `/v1/changes`, `POST /v1/changes/{id}/revert`                                                                                                                                                                |
-| **Schedules & activity** | `GET /v1/schedules`, `PATCH /v1/schedules/{id}`, `DELETE /v1/schedules/{id}`, `POST /v1/schedules/{id}/run`, `/v1/executions`, `/v1/activity/feed`                                                           |
-| **Event relay**          | `/v1/event-relay`, `/v1/event-sources`, `/v1/event-sources/{id}`                                                                                                                                             |
-| **Providers & models**   | `/v1/providers`, `/v1/providers/{provider}`, `POST /v1/providers/soma/oauth`, `POST /v1/providers/soma/oauth/{id}`, `DELETE /v1/providers/soma/oauth/{id}`, `/v1/models`, `/v1/usage`                        |
-| **Password managers**    | `/v1/password-managers`, `/v1/password-managers/{id}`                                                                                                                                                        |
-| **MCP servers**          | `/v1/mcp-servers`, `/v1/mcp-servers/{id}`, `/v1/mcp-servers/{id}/oauth`, `POST /v1/mcp-servers/{id}/oauth/callback`                                                                                          |
+| Area                     | Paths                                                                                                                                                                                                                                                           |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Capabilities**         | `GET /v1/capabilities`                                                                                                                                                                                                                                          |
+| **Message gateways**     | `GET /v1/message-gateways`, `PUT /v1/message-gateways/{id}`                                                                                                                                                                                                     |
+| **Bots**                 | `/v1/agents`, `/v1/agents/{id}`, `POST /v1/agents/{id}/duplicate`                                                                                                                                                                                               |
+| **Bot chat**             | `/v1/agents/{id}/chat`, `/v1/agents/{id}/chat/history`, `POST /v1/agents/{id}/messages`, `POST /v1/agents/{id}/abort`, `POST /v1/agents/{id}/compact`, `/v1/agents/{id}/attachments/{entryId}/{index}`                                                          |
+| **Jobs**                 | `/v1/agents/{id}/coding-jobs`, `/v1/agents/{id}/coding-jobs/{name}/history`, `POST /v1/agents/{id}/coding-jobs/{name}/cancel`, `/v1/agents/{id}/desktop-jobs`, `/v1/agents/{id}/desktop-jobs/{name}/history`, `POST /v1/agents/{id}/desktop-jobs/{name}/cancel` |
+| **Bot desktop**          | `POST /v1/agents/{id}/desktop/viewer`, `/v1/agents/{id}/desktop/control`, `GET /v1/agents/{id}/desktop/status`                                                                                                                                                  |
+| **Credentials**          | `/v1/agents/{id}/credentials`, `/v1/agents/{id}/credentials/{name}`, `/v1/agents/{id}/credentials/{name}/uses`                                                                                                                                                  |
+| **Logins**               | `/v1/agents/{id}/logins`, `/v1/agents/{id}/logins/{name}`, `/v1/agents/{id}/logins/{name}/uses`                                                                                                                                                                 |
+| **Skills**               | `GET /v1/skills`, `GET /v1/agents/{id}/skills`, `PATCH /v1/agents/{id}/skills/{skillId}`, `DELETE /v1/agents/{id}/skills/{skillId}`                                                                                                                             |
+| **Changes**              | `/v1/changes`, `POST /v1/changes/{id}/revert`                                                                                                                                                                                                                   |
+| **Schedules & activity** | `GET /v1/schedules`, `PATCH /v1/schedules/{id}`, `DELETE /v1/schedules/{id}`, `POST /v1/schedules/{id}/run`, `/v1/executions`, `/v1/activity/feed`                                                                                                              |
+| **Event relay**          | `/v1/event-relay`, `/v1/event-sources`, `/v1/event-sources/{id}`                                                                                                                                                                                                |
+| **Providers & models**   | `/v1/providers`, `/v1/providers/{provider}`, `POST /v1/providers/soma/oauth`, `POST /v1/providers/soma/oauth/{id}`, `DELETE /v1/providers/soma/oauth/{id}`, `/v1/models`, `/v1/usage`                                                                           |
+| **Password managers**    | `/v1/password-managers`, `/v1/password-managers/{id}`                                                                                                                                                                                                           |
+| **MCP servers**          | `/v1/mcp-servers`, `/v1/mcp-servers/{id}`, `/v1/mcp-servers/{id}/oauth`, `POST /v1/mcp-servers/{id}/oauth/callback`                                                                                                                                             |
 
 ## Library files
 
@@ -170,8 +168,19 @@ Coding job endpoints live under `/v1/agents/{id}/coding-jobs`:
 | `POST /{name}/cancel` | Stops the job's current work and returns `204`. The job stays and can be given more work.               |
 | `POST /{name}/answer` | Returns `503`. Coding jobs don't ask questions; the endpoint remains only for compatibility.            |
 
-`GET /v1/capabilities` returns `jobKinds` as `["coding"]` when the server has
-workspaces, and `[]` otherwise. Desktop job endpoints return empty results.
+## Desktop jobs
+
+Desktop job endpoints live under `/v1/agents/{id}/desktop-jobs`:
+
+| Request               | Result                                                                                                   |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /`               | Lists the bot's desktop jobs, each with `name`, `conversationId`, and a `status` of `working` or `idle`. |
+| `GET /{name}/history` | Returns the job's steps.                                                                                 |
+| `POST /{name}/cancel` | Stops the job's current work and returns `204`.                                                          |
+
+`GET /v1/capabilities` returns `jobKinds`. It contains `coding` when the
+server has workspaces, and also `desktop` when the server has a bot desktop.
+Without workspaces, it's `[]`.
 
 Bot chat snapshots include `working`, which identifies the bot's current activity.
 Use this field for activity indicators instead of interpreting tool calls.

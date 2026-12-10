@@ -898,7 +898,7 @@ export const routes = {
     path: "/v1/agents/{id}/desktop-jobs",
     operationId: "listDesktopJobs",
     description:
-      "Compatibility endpoint. Desktop jobs are unavailable; returns an empty list.",
+      "List the bot's desktop jobs, oldest first, each working or idle. Empty for a bot without a bot desktop.",
     request: { params: id },
     responses: { 200: json(desktopJobsResponse) },
   }),
@@ -952,12 +952,21 @@ export const routes = {
     request: { params: id, query: desktopViewerInput },
     responses: { 201: json(desktopViewerResponse) },
   }),
+  cancelDesktopJob: define({
+    method: "post",
+    path: "/v1/agents/{id}/desktop-jobs/{name}/cancel",
+    operationId: "cancelDesktopJob",
+    description:
+      "Stop a desktop job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
+    request: { params: id.extend({ name: z.string() }) },
+    responses: { 204: empty },
+  }),
   desktopJobHistory: define({
     method: "get",
     path: "/v1/agents/{id}/desktop-jobs/{name}/history",
     operationId: "getDesktopJobHistory",
     description:
-      "Compatibility endpoint. Desktop jobs are unavailable; returns an empty history.",
+      "The steps of a desktop job's own conversation: its tasks, replies, and tool calls.",
     request: { params: id.extend({ name: z.string() }), query: historyInput },
     responses: { 200: json(jobHistoryResponse) },
   }),

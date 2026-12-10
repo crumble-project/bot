@@ -364,11 +364,11 @@ function DownloadButton({ botId, job }: { botId: string; job: JobRef }) {
 function StopButton({ botId, job }: { botId: string; job: JobRef }) {
   const stop = useMutation({
     mutationFn: () =>
-      send<"cancelCodingJob">(
-        `${jobPath(botId, "coding", job.name)}/cancel`,
+      send<"cancelCodingJob" | "cancelDesktopJob">(
+        `${jobPath(botId, job.kind, job.name)}/cancel`,
         "POST",
       ),
-    onSettled: () => invalidateJobs(botId, "coding"),
+    onSettled: () => invalidateJobs(botId, job.kind),
   });
 
   return (
@@ -415,9 +415,7 @@ function JobPanelHeader({
             <IconDeviceDesktop />
           </Button>
         )}
-        {job.kind === "coding" && working && (
-          <StopButton botId={botId} job={job} />
-        )}
+        {working && <StopButton botId={botId} job={job} />}
         <DownloadButton botId={botId} job={job} />
         <Button variant="ghost" size="icon-sm" title="Close" onClick={onClose}>
           <IconX />

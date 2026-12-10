@@ -124,6 +124,7 @@ export class Bots extends Context.Service<
     >;
     readonly stopJob: (
       agentId: string,
+      kind: JobKindName,
       name: string,
     ) => Effect.Effect<void, AppError>;
     readonly answerJob: (

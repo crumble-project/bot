@@ -5,14 +5,12 @@ sidebar:
   order: 2
 ---
 
-> Desktop jobs are unavailable. Configuring a desktop image doesn't enable them.
-
-Bots use direct tools and run coding jobs in [workspaces](/concepts/workspaces).
+Bots use direct tools and run coding jobs and desktop jobs in [workspaces](/concepts/workspaces).
 Each workspace is a Microsandbox microVM on the
 server's own hardware, one per bot. The server needs Apple silicon on macOS, or
 `/dev/kvm` on Linux.
 
-Without workspaces, bots still chat but can't use workspace tools or start coding jobs. Coding jobs need no configuration beyond workspaces.
+Without workspaces, bots still chat but can't use workspace tools or start coding jobs. Coding jobs need no configuration beyond workspaces. Desktop jobs also need the desktop image.
 
 ## Microsandbox
 
@@ -26,7 +24,7 @@ bun run start
 ```
 
 `CRUMBLE_WORKSPACE_IMAGE` configures workspaces for direct chat tools and coding jobs. `CRUMBLE_WORKSPACE_DESKTOP_IMAGE`
-adds desktop infrastructure, but doesn't enable desktop jobs.
+adds the bot desktop, which enables [desktop jobs](/concepts/workspaces#desktop-jobs). Desktop jobs need nothing else.
 
 From a checkout, `bun run dev` selects the published `:main` coding and
 desktop images for you. Microsandbox downloads each image the first time it's

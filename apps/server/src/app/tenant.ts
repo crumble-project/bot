@@ -47,7 +47,7 @@ import type { CoreServices } from "./core-layer";
 import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
 import { workspaceTools } from "../workspaces/workspace-tools";
-import { codingJobTools } from "../jobs/coding-jobs";
+import { jobTools } from "../jobs/job-tools";
 import {
   pluginProviders,
   Plugins,
@@ -250,7 +250,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const leaves = Layer.mergeAll(
     workspaceTools,
-    codingJobTools,
+    jobTools,
     coordinationTools,
     scheduleTools,
     eventPayloadTools,

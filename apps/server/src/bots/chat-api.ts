@@ -52,7 +52,7 @@ const registerChatReadRoutes = (options: ChatRoutesOptions) => {
     return c.body(null, 204);
   });
   register.plain(routes.cancelCodingJob, async (c) => {
-    await service.stopJob(c.req.param("id"), c.req.param("name"));
+    await service.stopJob(c.req.param("id"), "coding", c.req.param("name"));
 
     return c.body(null, 204);
   });
@@ -73,6 +73,11 @@ const registerChatReadRoutes = (options: ChatRoutesOptions) => {
     };
 
     return c.json(jobs, 200);
+  });
+  register.plain(routes.cancelDesktopJob, async (c) => {
+    await service.stopJob(c.req.param("id"), "desktop", c.req.param("name"));
+
+    return c.body(null, 204);
   });
   register.plain(routes.desktopJobHistory, async (c) =>
     c.json(

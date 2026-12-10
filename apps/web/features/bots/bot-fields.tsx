@@ -372,8 +372,8 @@ function DesktopModelFields({
       <Field>
         <FieldLabel htmlFor="desktop-provider">Desktop job provider</FieldLabel>
         <FieldDescription>
-          Retained settings. Desktop jobs are unavailable until Station
-          integration.
+          The model this bot&apos;s desktop jobs run with. Without one, they use
+          the chat model.
         </FieldDescription>
         <ProviderSelect
           id="desktop-provider"

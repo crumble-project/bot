@@ -170,9 +170,9 @@ function SettingsSheet({
 
 const HELP = {
   coding:
-    "Direct workspace tools need CRUMBLE_WORKSPACE_IMAGE on the server. Coding jobs are unavailable until Station integration.",
+    "Workspace tools and coding jobs need CRUMBLE_WORKSPACE_IMAGE on the server.",
   desktop:
-    "Desktop jobs are unavailable until Station integration. Configuring CRUMBLE_WORKSPACE_DESKTOP_IMAGE does not enable them.",
+    "The bot desktop and desktop jobs need CRUMBLE_WORKSPACE_DESKTOP_IMAGE on the server.",
 };
 
 function settingRows(data: ServerSettings) {
