@@ -31,22 +31,12 @@ permissions:
   contents: read
   packages: write
 
-env:
-  AXON_REF: 2c37239945031dc4b4e6f838dd1597bc9c78ad79
-
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: cheetahbyte/axon
-          ref: ${{ env.AXON_REF }}
-          token: ${{ secrets.AXON_REPO_TOKEN }}
-          path: axon-src
           persist-credentials: false
       - name: Tags
         id: tags
@@ -74,7 +64,6 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc
         with:
           context: .
-          build-contexts: axon=axon-src
           platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           push: ${{ github.event_name != 'pull_request' }}
           outputs: ${{ github.event_name == 'pull_request' && 'type=cacheonly' || '' }}
