@@ -83,7 +83,6 @@ function BotCommands({
         >
           <BotAvatar bot={bot} size={20} />
           <span className="truncate">{bot.name}</span>
-          {!bot.enabled && <CommandShortcut>Paused</CommandShortcut>}
         </CommandItem>
       ))}
     </CommandGroup>

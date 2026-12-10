@@ -77,7 +77,7 @@ const listBotsTool = (agent: Agent, messaging: Messaging) =>
   defineTool({
     name: "list_bots",
     description:
-      "List the enabled bots you may message, with their names, IDs, and descriptions. Use this to identify a bot named or @mentioned by the owner.",
+      "List the bots you may message, with their names, IDs, and descriptions. Use this to identify a bot named or @mentioned by the owner.",
     parameters: Type.Object({}),
     structuredOutputSchema: Type.Array(
       Type.Object({

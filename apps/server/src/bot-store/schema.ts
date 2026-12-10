@@ -16,7 +16,6 @@ export const agents = sqliteTable("agents", {
   webSearchProvider: text("web_search_provider", {
     enum: WEB_SEARCH_PROVIDER_IDS,
   }),
-  enabled: integer("enabled", { mode: "boolean" }).notNull(),
   tools: text("tools").notNull(),
   mcpServers: text("mcp_servers").notNull(),
   inference: text("inference").notNull().default("{}"),

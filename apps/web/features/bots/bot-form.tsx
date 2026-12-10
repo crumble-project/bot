@@ -177,7 +177,6 @@ function inputOf(bot: Bot): BotInput {
     memory: bot.memory,
     provider: bot.provider,
     model: bot.model,
-    enabled: bot.enabled,
     webSearchProvider: bot.webSearchProvider ?? null,
     mcpServers: bot.mcpServers,
     ...(bot.avatar !== undefined && { avatar: bot.avatar }),

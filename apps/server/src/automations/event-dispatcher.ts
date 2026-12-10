@@ -54,7 +54,7 @@ export class EventDispatcher extends Context.Service<
         if (!schedule || !automationOn(schedule, agent)) {
           return yield* runs.mark(run.id, {
             status: "failed",
-            error: "The automation or its bot was turned off",
+            error: "The automation was turned off or its bot was deleted",
           });
         }
 

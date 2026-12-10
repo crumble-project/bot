@@ -211,7 +211,6 @@ async function fixture(
           compact: unexpected,
           abortChat: unexpected,
           stopJob: unexpected,
-          stopAgent: unexpected,
           abort: unexpected,
           deleteAgent: unexpected,
         });
@@ -661,7 +660,7 @@ test("connection errors are sanitized, credential changes bypass retry delay, an
   ).toEqual([]);
 });
 
-test("routing never falls back for unknown, ambiguous, or disabled recipients and aliases normalize consistently", () => {
+test("routing never falls back for unknown or ambiguous recipients and aliases normalize consistently", () => {
   const config = {
     ...defaultGatewayConfig(),
     defaultBotId: ada,
@@ -669,13 +668,13 @@ test("routing never falls back for unknown, ambiguous, or disabled recipients an
   };
 
   const bots = [
-    { id: ada, name: "Ada", enabled: true },
-    { id: grace, name: "Grace", enabled: false },
+    { id: ada, name: "Ada" },
+    { id: grace, name: "Grace" },
   ];
 
-  expect(() =>
-    selectGatewayBot(config, "@RESEARCHER hello", bots, ada),
-  ).toThrow("disabled");
+  expect(selectGatewayBot(config, "@RESEARCHER hello", bots, ada).id).toBe(
+    grace,
+  );
   expect(() => selectGatewayBot(config, "@unknown hello", bots, ada)).toThrow(
     "Unknown",
   );
@@ -702,7 +701,7 @@ test("routing never falls back for unknown, ambiguous, or disabled recipients an
     selectGatewayBot(
       config,
       "@Ada Lovelace hello",
-      [...bots, { id: "third", name: "Ada Lovelace", enabled: true }],
+      [...bots, { id: "third", name: "Ada Lovelace" }],
       null,
     ).id,
   ).toBe("third");

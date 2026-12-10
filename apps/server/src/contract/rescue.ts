@@ -94,7 +94,6 @@ export const rescueBotsResponse = z
         .object({
           id: z.string(),
           name: z.string(),
-          enabled: z.boolean(),
         })
         .strict()
         .openapi("RescueBot"),

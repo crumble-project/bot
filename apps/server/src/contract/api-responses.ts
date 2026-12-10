@@ -96,7 +96,6 @@ export const agentResponse = z
     provider: z.string(),
     model: z.string(),
     webSearchProvider: z.enum(WEB_SEARCH_PROVIDER_IDS).nullable().optional(),
-    enabled: z.boolean(),
     tools: strings.openapi({
       description: "Legacy field; does not control tool availability.",
     }),

@@ -14,7 +14,7 @@ import { EventRepository } from "../event-sources/event-repository";
 import { ScheduleRepository } from "./schedule-repository";
 import { Scheduler } from "./scheduler";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
-import { InvalidInput, Forbidden, NotFound, Conflict } from "../shared/errors";
+import { InvalidInput, Forbidden, NotFound } from "../shared/errors";
 import { isAppError } from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import { toolOutput } from "../shared/tool-output";
@@ -207,10 +207,8 @@ export class BotSchedules extends Context.Service<
       const source = Effect.fnUntraced(function* (id: string) {
         const agent = yield* agents.get(id);
 
-        if (!agent?.enabled) {
-          return yield* Effect.fail(
-            new Forbidden({ message: "Scheduling is turned off for this bot" }),
-          );
+        if (!agent) {
+          return yield* Effect.fail(new NotFound({ message: "Bot not found" }));
         }
 
         return agent;
@@ -234,12 +232,6 @@ export class BotSchedules extends Context.Service<
 
         if (!targeted) {
           return yield* Effect.fail(new NotFound({ message: "Bot not found" }));
-        }
-
-        if (id !== from.id && !targeted.enabled) {
-          return yield* Effect.fail(
-            new Conflict({ message: "That bot is disabled" }),
-          );
         }
 
         return targeted.id;

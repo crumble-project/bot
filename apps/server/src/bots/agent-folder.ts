@@ -24,7 +24,6 @@ export const importAgentFolder = Effect.fn("importAgentFolder")(function* (
   const folder = yield* decoded(files);
   const input = agentInput.parse({
     ...folder.profile,
-    enabled: false,
     tools: [],
     mcpServers: [],
     delegates: [],

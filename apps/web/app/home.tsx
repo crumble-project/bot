@@ -147,7 +147,7 @@ function HouseholdBot({ bot, index }: { bot: Bot; index: number }) {
               <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-bot-strong" />
             )}
             <span className="truncate">
-              {botStatusLine(bot, working, bot.description || "Ready")}
+              {botStatusLine(working, bot.description || "Ready")}
             </span>
           </span>
         </span>

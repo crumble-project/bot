@@ -32,7 +32,6 @@ const agent = store.createAgent(
     instructions: "",
     provider: "faux",
     model: "crash-model",
-    enabled: true,
     tools: [],
     mcpServers: [],
     delegates: [],

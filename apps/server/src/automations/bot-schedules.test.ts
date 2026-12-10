@@ -21,18 +21,12 @@ afterEach(() => {
 const uuid = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const input = (
-  name: string,
-  tools: string[],
-  delegates: string[] = [],
-  enabled = true,
-) => ({
+const input = (name: string, tools: string[], delegates: string[] = []) => ({
   name,
   description: "",
   instructions: "",
   provider: "openai" as const,
   model: "gpt-4.1",
-  enabled,
   tools,
   skills: [],
   mcpServers: [],
@@ -344,27 +338,14 @@ describe("bot schedules", () => {
     store.close();
   });
 
-  test("every bot can schedule, but a paused bot cannot", () => {
-    const { store, service, schedules } = setup();
+  test("every bot can schedule", () => {
+    const { store, service } = setup();
     const plain = store.createAgent(input("Plain", ["memory"]), uuid(1));
     expect(
       (scheduleExtension(store.getAgent(plain.id)!, service) as any).tools.map(
         (tool: { name: string }) => tool.name,
       ),
     ).toEqual(["schedule"]);
-
-    const paused = store.createAgent(
-      input("Paused", ["memory"], [], false),
-      uuid(2),
-    );
-
-    expect(() =>
-      schedules.create(paused.id, {
-        name: "Later",
-        prompt: "Ping",
-        runAt: later(),
-      }),
-    ).toThrow(/Scheduling is turned off/);
     store.close();
   });
 

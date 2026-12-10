@@ -18,7 +18,7 @@ import { AgentRepository } from "../bot-store/agent-repository";
 import { Bots } from "../bots/bots";
 import { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "../bots/runtime";
-import { InvalidInput, Forbidden, NotFound, Conflict } from "../shared/errors";
+import { InvalidInput, NotFound, Conflict } from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import { MAX_MESSAGE_CHARS, MAX_WAIT_SECONDS } from "../shared/limits";
 import { delegationStore } from "./delegation-store";
@@ -77,10 +77,8 @@ const closingText = (
     : "The bot exchange was cancelled.");
 
 const authorize = (from: Agent, target: Agent) => {
-  if (!target.enabled || target.id === from.id) {
-    return Effect.fail(
-      new InvalidInput({ message: "Choose another enabled bot" }),
-    );
+  if (target.id === from.id) {
+    return Effect.fail(new InvalidInput({ message: "Choose another bot" }));
   }
 
   return Effect.void;
@@ -116,19 +114,7 @@ export class BotMessaging extends Context.Service<
       const executions = yield* ExecutionRepository;
       const delegations = yield* delegationStore;
 
-      const source = Effect.fnUntraced(function* (sourceId: string) {
-        const found = yield* bots.agent(sourceId);
-
-        if (!found.enabled) {
-          return yield* Effect.fail(
-            new Forbidden({
-              message: "This bot has no permission to message other bots",
-            }),
-          );
-        }
-
-        return found;
-      });
+      const source = bots.agent;
 
       const resolve = Effect.fnUntraced(function* (recipient: string) {
         const reference = addressed(recipient);
@@ -338,7 +324,7 @@ export class BotMessaging extends Context.Service<
           const from = yield* source(sourceId);
 
           return (yield* agents.list)
-            .filter((agent) => agent.id !== from.id && agent.enabled)
+            .filter((agent) => agent.id !== from.id)
             .map(({ id, name, description }) => ({ id, name, description }));
         }),
         send: Effect.fn("BotMessaging.send")(function* (

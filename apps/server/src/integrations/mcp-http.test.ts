@@ -18,7 +18,6 @@ const agent = (id: string, mcpServers: string[]): Agent => ({
   memory: "",
   provider: "openai",
   model: "test",
-  enabled: true,
   tools: [],
   mcpServers,
   delegates: [],

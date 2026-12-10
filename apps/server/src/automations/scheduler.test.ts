@@ -33,7 +33,6 @@ const agentInput = {
   instructions: "",
   provider: "openai" as const,
   model: "gpt-4.1",
-  enabled: true,
   tools: [],
   skills: [],
   mcpServers: [],
@@ -375,9 +374,6 @@ describe("Scheduler", () => {
     expect(store.getSchedule(schedule.id)?.nextRunAt).toBe(
       "2026-10-17T00:04:00.000Z",
     );
-    store.updateAgent(agent.id, { enabled: false });
-    await scheduler.tick(new Date("2026-10-17T00:06:00.000Z"));
-    expect(calls).toEqual([`schedule:${schedule.id}:2026-10-17T00:00:00.000Z`]);
     store.close();
   });
 

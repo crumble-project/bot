@@ -389,8 +389,8 @@ export class AgentRuntime {
     const currentAgent = () => {
       const current = this.callbacks.currentAgent(agent);
 
-      if (!current?.enabled) {
-        throw new Error("Skill access is disabled for this bot");
+      if (!current) {
+        throw new Error("Skill access is unavailable for this bot");
       }
 
       return current;
@@ -474,9 +474,7 @@ export class AgentRuntime {
       registry.install(extension);
     }
 
-    if (agent.enabled) {
-      await ensureModel(models, agent);
-    }
+    await ensureModel(models, agent);
 
     const harness = await Harness.open(
       storage,
@@ -491,9 +489,7 @@ export class AgentRuntime {
 
     await harness.root(BACKGROUND_CONTEXT);
 
-    if (agent.enabled) {
-      harness.resume();
-    }
+    harness.resume();
 
     return {
       ...tools,

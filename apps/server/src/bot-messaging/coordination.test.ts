@@ -17,13 +17,12 @@ afterEach(() => {
 const uuid = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
-const input = (name: string, delegates: string[] = [], enabled = true) => ({
+const input = (name: string, delegates: string[] = []) => ({
   name,
   description: "",
   instructions: "",
   provider: "openai" as const,
   model: "gpt-4.1",
-  enabled,
   tools: ["delegate"],
   skills: [],
   mcpServers: [],
@@ -80,17 +79,12 @@ const invoke = (
 ) => t.execute(args, { conversationId, taskId });
 
 describe("coordination extension", () => {
-  test("refuses self-targets and disabled targets", async () => {
+  test("refuses self-targets", async () => {
     const { store, service } = setup();
     const source = store.createAgent(input("Source"), uuid(1));
-    const target = store.createAgent(input("Target"), uuid(2));
     await expect(
       invoke(tool(service, source.id, 0), { agentId: source.id, task: "x" }),
     ).rejects.toThrow("another");
-    store.updateAgent(target.id, { enabled: false });
-    await expect(
-      invoke(tool(service, source.id, 0), { agentId: target.id, task: "x" }),
-    ).rejects.toThrow("enabled");
     store.close();
   });
 
@@ -159,11 +153,6 @@ describe("coordination extension", () => {
       error: null,
       response: [],
     });
-    const granted = tool(service, source.id, 1);
-    store.updateAgent(source.id, { enabled: false });
-    await expect(invoke(granted, { executionId })).rejects.toThrow(
-      "permission",
-    );
     store.close();
   });
 });

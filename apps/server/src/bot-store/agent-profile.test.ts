@@ -285,7 +285,6 @@ describe("agent profile repository integration", () => {
     writeFileSync(join(profile, "MEMORY.md"), memory);
 
     const patch = {
-      enabled: false,
       provider: "anthropic",
       model: "claude-sonnet-4-6",
     };

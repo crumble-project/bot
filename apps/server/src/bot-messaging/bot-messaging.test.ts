@@ -16,19 +16,17 @@ import {
 const ids = {
   source: "00000000-0000-4000-8000-000000000101",
   target: "00000000-0000-4000-8000-000000000102",
-  disabled: "00000000-0000-4000-8000-000000000103",
   other: "00000000-0000-4000-8000-000000000104",
 };
 
 const dirs: string[] = [];
 
-const input = (name: string, delegates: string[] = [], enabled = true) => ({
+const input = (name: string, delegates: string[] = []) => ({
   name,
   description: `${name} description`,
   instructions: "Answer plainly",
   provider: "openai" as const,
   model: "gpt-4.1",
-  enabled,
   tools: [],
   skills: [],
   mcpServers: [],
@@ -80,7 +78,6 @@ function setup(
   const service = standaloneBots(store, runtime);
   const source = store.createAgent(input("Source", [ids.target]), ids.source);
   const target = store.createAgent(input("Bot2"), ids.target);
-  store.createAgent(input("Disabled", [ids.target], false), ids.disabled);
   store.createAgent(input("Other", [ids.target]), ids.other);
 
   return {
@@ -98,7 +95,7 @@ afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
 
-test("recipients exposes every other enabled bot", async () => {
+test("recipients exposes every other bot", async () => {
   const { messaging, store } = setup();
   expect(messaging.recipients(ids.source)).toEqual([
     { id: ids.target, name: "Bot2", description: "Bot2 description" },
@@ -107,16 +104,8 @@ test("recipients exposes every other enabled bot", async () => {
   store.close();
 });
 
-test("rejects disabled and ambiguous name recipients", async () => {
+test("rejects ambiguous name recipients", async () => {
   const { messaging, store } = setup();
-  store.updateAgent(ids.source, { delegates: [ids.target, ids.disabled] });
-  await expect(
-    messaging.send(ids.source, {
-      recipient: "Disabled",
-      message: "hello",
-      requestId: "disabled-1",
-    }),
-  ).rejects.toThrow(/enabled/i);
   store.createAgent(input("Bot2"), "00000000-0000-4000-8000-000000000105");
   store.updateAgent(ids.source, {
     delegates: [ids.target, "00000000-0000-4000-8000-000000000105"],
@@ -217,14 +206,14 @@ test("rejects reusing one source request for a different authorized recipient", 
   store.close();
 });
 
-test("result waits for completion and rejects revoked or foreign receipts", async () => {
+test("result waits for completion and rejects foreign receipts", async () => {
   let resolveWait!: (value: { status: "done" }) => void;
 
   const pending = new Promise<{ status: "done" }>(
     (resolve) => (resolveWait = resolve),
   );
 
-  const { messaging, service, store } = setup(() => pending);
+  const { messaging, service } = setup(() => pending);
 
   const sent = await messaging.send(ids.source, {
     recipient: "Bot2",
@@ -254,10 +243,6 @@ test("result waits for completion and rejects revoked or foreign receipts", asyn
     error: null,
     response: [`answer:submission:delegate:${ids.source}:ask-2`],
   });
-  store.updateAgent(ids.source, { enabled: false });
-  await expect(messaging.result(ids.source, sent.executionId)).rejects.toThrow(
-    /receipt|permission|revoked|turned off/i,
-  );
   await expect(messaging.result(ids.other, sent.executionId)).rejects.toThrow(
     /receipt|permission|source/i,
   );

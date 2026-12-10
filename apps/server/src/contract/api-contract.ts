@@ -450,7 +450,7 @@ export const routes = {
     path: "/v1/rescue/bots",
     operationId: "listRescueBots",
     description:
-      "Lists the account's bots by ID, name, and enabled state for a connection token.",
+      "Lists the account's bots by ID and name for a connection token.",
     responses: { 200: json(rescueBotsResponse) },
   }),
   delegateRescueTaskByGliaTaskId: defineRescue({
@@ -780,7 +780,7 @@ export const routes = {
     path: "/v1/agents/import",
     operationId: "importAgentFolder",
     description:
-      "Imports a portable folder as a disabled bot. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
+      "Imports a portable folder as a new bot. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
     request: { body: body(agentFolderInput) },
     responses: { 201: json(agentResponse) },
   }),

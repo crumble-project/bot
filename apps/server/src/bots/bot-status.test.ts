@@ -102,7 +102,6 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
       instructions: "Answer",
       provider: "faux",
       model: "chat",
-      enabled: true,
       tools,
       mcpServers: [],
       delegates: [],

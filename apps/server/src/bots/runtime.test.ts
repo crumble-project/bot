@@ -18,7 +18,6 @@ const agent = (id: string, model = "test-model"): Agent => ({
   memory: "",
   provider: "faux" as any,
   model,
-  enabled: true,
   tools: ["memory"],
   mcpServers: [],
   delegates: [],

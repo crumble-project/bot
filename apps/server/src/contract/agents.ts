@@ -51,7 +51,6 @@ export const agentInput = z.object({
   provider: providerId.default("soma"),
   model: modelId.default("default"),
   webSearchProvider: z.enum(WEB_SEARCH_PROVIDER_IDS).nullable().optional(),
-  enabled: z.boolean().default(true),
   tools: z
     .array(z.string().min(1).max(MAX_TOOL_ID_CHARS))
     .max(MAX_BOT_TOOLS)

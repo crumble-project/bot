@@ -51,7 +51,6 @@ describe("HTTP/runtime persistence", () => {
 
         provider: "faux" as any,
         model: "test-model",
-        enabled: true,
         tools: [],
         mcpServers: [],
         delegates: [],

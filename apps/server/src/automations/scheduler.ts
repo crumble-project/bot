@@ -237,7 +237,7 @@ export class Scheduler extends Context.Service<
 
         if (!automationOn(schedule, agent)) {
           return yield* Effect.fail(
-            new Conflict({ message: "Schedule or agent is disabled" }),
+            new Conflict({ message: "Schedule is disabled" }),
           );
         }
 

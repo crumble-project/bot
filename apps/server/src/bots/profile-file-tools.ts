@@ -71,7 +71,7 @@ export function profileFileTools(
   function admitted(id: ConversationId) {
     const turn = turnAgent(id);
     const live = store.currentAgent(agent);
-    if (turn.id !== agent.id || !live?.enabled || live.id !== agent.id) {
+    if (turn.id !== agent.id || live?.id !== agent.id) {
       throw new Error("Profile files are unavailable for this bot");
     }
     return turn;

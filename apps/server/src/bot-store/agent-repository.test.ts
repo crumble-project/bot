@@ -119,11 +119,13 @@ test("host-only edits still reject stale profile revisions", async () => {
   writeFileSync(memoryPath, "External memory");
   const error = await runtime.runPromise(
     repo
-      .update(agent.id, { enabled: false }, agent.profileRevision)
+      .update(agent.id, { model: "other-model" }, agent.profileRevision)
       .pipe(Effect.flip),
   );
   expect(error).toBeInstanceOf(ProfileConflict);
-  expect((await runtime.runPromise(repo.get(agent.id)))?.enabled).toBe(true);
+  expect((await runtime.runPromise(repo.get(agent.id)))?.model).toBe(
+    agent.model,
+  );
 });
 
 test("memory CAS uses the whole profile revision without modifying rejected content", async () => {

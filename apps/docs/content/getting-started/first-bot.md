@@ -34,7 +34,7 @@ The folder also includes `MEMORY.md`, `avatar.json`, and the bot’s own skills
 and their references. You can read these files without Crumble.
 
 - To create a separate bot, click **+** next to **Bots**, choose **Import from folder**, and select the extracted directory.
-  Use a folder of up to 512 files and 8 MiB. The bot starts disabled. Review its model and integrations before enabling it.
+  Use a folder of up to 512 files and 8 MiB. The bot is active as soon as it's imported. Review its model and integrations.
 - To replace the original bot’s profile, keep `revision.txt` unchanged and
   select **Update from folder** in that bot’s **Bot actions** menu. Choose the extracted directory and confirm with **Replace profile**. This replaces its own
   skills, including removing any you deleted from the folder. Its chat and host

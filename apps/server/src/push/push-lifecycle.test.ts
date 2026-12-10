@@ -106,7 +106,6 @@ async function setup(transport: Omit<PushTransport, "canSend">) {
       instructions: "help",
       provider: "openai",
       model: "gpt-4.1",
-      enabled: true,
       tools: [],
       mcpServers: [],
       delegates: [],

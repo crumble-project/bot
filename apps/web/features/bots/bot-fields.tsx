@@ -250,7 +250,6 @@ function initialDetails(
     avatar,
     name = "",
     description = "",
-    enabled = true,
     instructions = DEFAULT_INSTRUCTIONS,
     memory = "",
   }: Partial<BotInput> = {},
@@ -260,7 +259,6 @@ function initialDetails(
     avatar: avatar ?? defaultAvatarDefinition(botId || randomId()),
     name,
     description,
-    enabled,
     instructions,
     memory,
   };
@@ -627,7 +625,7 @@ function botInput(
   selection: ReturnType<typeof useBotModel>,
   access: ReturnType<typeof useBotAccess>,
 ): BotInput {
-  const { avatar, name, description, instructions, memory, enabled } = details;
+  const { avatar, name, description, instructions, memory } = details;
 
   const { provider, model, level } = selection;
   const { mcpServers, desktopProvider, desktopModel } = access;
@@ -638,7 +636,6 @@ function botInput(
     instructions,
     memory,
     avatar,
-    enabled,
     provider,
     model: model.trim(),
     inference: { ...initial?.inference, thinkingLevel: level },

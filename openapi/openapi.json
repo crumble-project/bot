@@ -869,15 +869,11 @@
           },
           "name": {
             "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
           }
         },
         "required": [
           "id",
-          "name",
-          "enabled"
+          "name"
         ],
         "additionalProperties": false
       },
@@ -1305,9 +1301,6 @@
               null
             ]
           },
-          "enabled": {
-            "type": "boolean"
-          },
           "tools": {
             "type": "array",
             "items": {
@@ -1383,7 +1376,6 @@
           "memory",
           "provider",
           "model",
-          "enabled",
           "tools",
           "mcpServers",
           "delegates",
@@ -2671,10 +2663,6 @@
                   "exa",
                   null
                 ]
-              },
-              "enabled": {
-                "type": "boolean",
-                "default": true
               },
               "tools": {
                 "type": "array",
@@ -7959,7 +7947,7 @@
     "/v1/rescue/bots": {
       "get": {
         "operationId": "listRescueBots",
-        "description": "Lists the account's bots by ID, name, and enabled state for a connection token.",
+        "description": "Lists the account's bots by ID and name for a connection token.",
         "security": [
           {
             "RescueToken": []
@@ -12042,10 +12030,6 @@
                       null
                     ]
                   },
-                  "enabled": {
-                    "type": "boolean",
-                    "default": true
-                  },
                   "tools": {
                     "type": "array",
                     "items": {
@@ -12231,7 +12215,7 @@
     "/v1/agents/import": {
       "post": {
         "operationId": "importAgentFolder",
-        "description": "Imports a portable folder as a disabled bot. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
+        "description": "Imports a portable folder as a new bot. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
         "security": [
           {
             "BearerAuth": []
@@ -12915,9 +12899,6 @@
                       "exa",
                       null
                     ]
-                  },
-                  "enabled": {
-                    "type": "boolean"
                   },
                   "tools": {
                     "type": "array",
@@ -16827,10 +16808,6 @@
                           "exa",
                           null
                         ]
-                      },
-                      "enabled": {
-                        "type": "boolean",
-                        "default": true
                       },
                       "tools": {
                         "type": "array",

@@ -81,10 +81,7 @@ async function fixture() {
       const repository = yield* AgentRepository;
 
       yield* repository.create(agentInput.parse({ name: "Ada" }), ada);
-      yield* repository.create(
-        agentInput.parse({ name: "Grace", enabled: false }),
-        grace,
-      );
+      yield* repository.create(agentInput.parse({ name: "Grace" }), grace);
     }),
   );
 
@@ -100,7 +97,6 @@ test("storeEvent creates one run per enabled automation on the source", async ()
   await automation(ada, "Triage");
   await automation(ada, "Summarize");
   await automation(ada, "Paused", { enabled: false });
-  await automation(grace, "Disabled bot");
   await automation(ada, "Other source", { sourceId: "source-2" });
   const repository = await events();
 

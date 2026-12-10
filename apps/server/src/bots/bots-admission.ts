@@ -97,14 +97,6 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
     );
   });
 
-  const cancelled = Effect.fnUntraced(function* (
-    execution: Execution,
-    owner: Agent,
-  ) {
-    yield* pi(() => runtime.abort(owner, execution.conversationId));
-    yield* settle(execution, { status: "cancelled" });
-  });
-
   const failed = (execution: Execution, cause: Cause.Cause<unknown>) =>
     Cause.hasInterruptsOnly(cause)
       ? Effect.void
@@ -139,10 +131,6 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
       return;
     }
     const owner = yield* agent(execution.agentId);
-
-    if (!owner.enabled) {
-      return yield* cancelled(execution, owner);
-    }
 
     yield* run(execution, owner);
   });
