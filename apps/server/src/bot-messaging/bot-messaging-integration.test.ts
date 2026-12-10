@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createModels, type Message } from "@earendil-works/pi-ai";
+import { createModels, Type, type Message } from "@earendil-works/pi-ai";
+import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { stationReporter } from "./bot-messaging";
+import type { StationReporter } from "../jobs/station-tools";
+import { delegationRequest } from "../shared/request-ids";
 import {
   fauxAssistantMessage,
   fauxProvider,
@@ -286,3 +290,78 @@ test.each(["ask_bot", "delegate"] as const)(
     }
   },
 );
+
+test("a live delegated tool turn resolves its reporter after the transaction closes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "station-reporter-"));
+  const store = new Store(dir);
+  let runtime: AgentRuntime | undefined;
+  try {
+    const agent = store.createAgent({
+      name: "Builder",
+      description: "",
+      instructions: "Build the task",
+      provider: "faux" as any,
+      model: "test",
+      enabled: true,
+      tools: [],
+      mcpServers: [],
+      delegates: [],
+    });
+    const reporter = store.runtime.runSync(stationReporter);
+    let observed: StationReporter | undefined;
+    const models = createModels();
+    const faux = fauxProvider({ provider: "faux", models: [{ id: "test" }] });
+    faux.setResponses([
+      fauxAssistantMessage(fauxToolCall("reporter", {}), {
+        stopReason: "toolUse",
+      }),
+      fauxAssistantMessage("Reported."),
+    ]);
+    models.setProvider(faux.provider);
+    runtime = new AgentRuntime(
+      dir,
+      runtimeCallbacks({
+        models,
+        extensions: () => [
+          defineExtension({
+            name: "reporter-test",
+            tools: [
+              defineTool({
+                name: "reporter",
+                description: "Resolve the reporter",
+                parameters: Type.Object({}),
+                replay: "safe",
+                execute: async (_args, api, context) => {
+                  observed = await reporter(api, {
+                    agentId: agent.id,
+                    taskId: String(api.taskId),
+                    conversationId: String(api.conversationId),
+                    context,
+                  });
+                  return {
+                    output: [{ type: "text", text: JSON.stringify(observed) }],
+                  };
+                },
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
+    const bots = standaloneBots(store, runtime);
+    const execution = await bots.sendChat(
+      agent.id,
+      "Build it",
+      delegationRequest("source-bot", "task"),
+    );
+    await runtime.wait(execution.submissionId!, agent);
+    expect(observed).toEqual({
+      agentId: "source-bot",
+      executionId: execution.id,
+    });
+  } finally {
+    await runtime?.close();
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

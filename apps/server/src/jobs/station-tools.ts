@@ -6,6 +6,7 @@ import type { JsonValue, Context } from "@earendil-works/chord";
 import { z } from "zod";
 import { MAX_MESSAGE_CHARS } from "../shared/limits";
 import { SOMA_PROVIDER } from "../providers/soma/adapter";
+import type { StationAnswerInput } from "./station-client";
 const text = z.string().trim().min(1);
 const repositoryPart = text.regex(/^(?!\.{1,2}$)[A-Za-z0-9_.-]+$/);
 const input = z.discriminatedUnion("action", [
@@ -15,6 +16,7 @@ const input = z.discriminatedUnion("action", [
     repo: repositoryPart,
     prompt: text.max(MAX_MESSAGE_CHARS),
     model: text,
+    ref: text.optional(),
   }),
   z.strictObject({ action: z.literal("status"), id: text }),
   z.strictObject({ action: z.literal("stop"), id: text }),
@@ -22,7 +24,7 @@ const input = z.discriminatedUnion("action", [
     action: z.literal("answer"),
     id: text,
     question_id: text,
-    selected: z.array(z.number().int().nonnegative()).min(1),
+    text,
   }),
 ]);
 export type StationToolInput = z.infer<typeof input>;
@@ -48,7 +50,7 @@ export type StationToolIO = {
   status: (id: string, caller: StationToolCaller) => Promise<JsonValue>;
   stop: (id: string, caller: StationToolCaller) => Promise<JsonValue>;
   answer: (
-    input: Extract<StationToolInput, { action: "answer" }>,
+    input: StationAnswerInput & { action: "answer"; id: string },
     caller: StationToolCaller,
   ) => Promise<JsonValue>;
 };
@@ -63,7 +65,7 @@ export function stationTools(agentId: string, io: StationToolIO) {
   const tool = defineTool({
     name: "coding_job",
     description:
-      "Start, inspect, stop a coding job, or answer its question as its reporter. Start requires an explicit GitHub owner/repo and exact canonical Soma model ID from discovered models, never an alias. Send only the bounded task prompt. Job IDs come from start; question IDs and zero-based selected choice indexes come from status.",
+      "Start, inspect, stop a coding job, or answer its question as its reporter. Start requires an explicit GitHub owner/repo and exact canonical Soma model ID from discovered models, never an alias. Send only the bounded task prompt. Job IDs come from start; question IDs come from status. Answer with text.",
     parameters: Type.Unsafe<StationToolInput>(z.toJSONSchema(input)),
     replay: "safe",
     execute: async (args, api, context) => {

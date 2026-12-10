@@ -26,7 +26,7 @@ const start = {
 
 function setup() {
   const saved = new Map<string, Parameters<StationToolIO["start"]>[0]>();
-  const answers = new Map<string, Array<number>>();
+  const answers = new Map<string, Array<number> | string>();
   const stopped = new Set<string>();
   const receipts = new Map<string, StationReporter>();
   const io: StationToolIO = {
@@ -47,7 +47,7 @@ function setup() {
       if (saved.get(input.id)?.reporter?.agentId !== caller.agentId) {
         throw new Error("Not the reporter");
       }
-      answers.set(input.question_id, input.selected);
+      answers.set(input.question_id, input.text ?? [...input.selected!]);
       return {
         question_id: input.question_id,
         selected: answers.get(input.question_id)!,
@@ -228,17 +228,25 @@ test("stop reaches the backend and status reflects the stopped job", async () =>
   });
 });
 
-test("reporter answers select the exact question choices", async () => {
+test("reporter answers carry text for the exact question", async () => {
   const f = setup();
   f.receipts.set("7", { agentId: "reporter", executionId: "delegation-1" });
   const { id } = await f.run(start);
   expect(
     await f.run(
-      { action: "answer", id, question_id: "q-2", selected: [0, 2] },
+      {
+        action: "answer",
+        id,
+        question_id: "q-2",
+        text: "Use the first and third options",
+      },
       "reporter",
     ),
-  ).toEqual({ question_id: "q-2", selected: [0, 2] });
-  expect(f.answers.get("q-2")).toEqual([0, 2]);
+  ).toEqual({
+    question_id: "q-2",
+    selected: "Use the first and third options",
+  });
+  expect(f.answers.get("q-2")).toBe("Use the first and third options");
 });
 
 test("answer authorization uses the caller bot rather than model-supplied identity", async () => {
@@ -247,20 +255,26 @@ test("answer authorization uses the caller bot rather than model-supplied identi
   const { id } = await f.run(start);
   await expect(
     f.run(
-      { action: "answer", id, question_id: "q", selected: [0] },
+      { action: "answer", id, question_id: "q", text: "Use the first option" },
       "stranger",
     ),
   ).rejects.toThrow("Not the reporter");
   expect([...f.answers.values()]).toEqual([]);
 });
 
-test.each([[], [-1], [1.5]])(
-  "rejects invalid choice indexes %j",
-  async (selected) => {
+test.each([
+  {},
+  { text: " " },
+  { selected: [0] },
+  { text: "First", selected: [0] },
+])(
+  "rejects reporter answers without exclusive nonblank text %j",
+  async (answer) => {
     const f = setup();
     await expect(
-      f.run({ action: "answer", id: "job", question_id: "q", selected }),
+      f.run({ action: "answer", id: "job", question_id: "q", ...answer }),
     ).rejects.toThrow();
+    expect([...f.answers.values()]).toEqual([]);
   },
 );
 

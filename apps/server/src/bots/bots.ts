@@ -3,6 +3,7 @@ import type { BotStatus } from "../contract/bot-status";
 import type { BotStatusChange } from "./bots-status";
 import { Context, Effect, Layer } from "effect";
 import type { JobAnswer } from "../jobs/job-types";
+import { StationJobs } from "../jobs/station-api";
 import type { StationJob, StationJobPage } from "../jobs/station-api";
 import type { JobKindName } from "../shared/job-kinds";
 import type { Agent } from "../contract/agents";
@@ -177,7 +178,7 @@ export class Bots extends Context.Service<
     Bots,
     Effect.gen(function* () {
       const context = yield* botsContext;
-      const bots = botsService(context);
+      const bots = botsService(context, yield* StationJobs);
 
       yield* context.notices.handle((agentId, text, requestId) =>
         bots.notice(agentId, text, requestId),

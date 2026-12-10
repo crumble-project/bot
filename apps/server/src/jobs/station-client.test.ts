@@ -137,27 +137,30 @@ test("events sends the owner and cursor and returns the numeric event envelope",
   expect(await client.events(input.owner, 7)).toEqual(page);
 });
 
-test("answer targets the exact question within the owner scope", async () => {
-  const reply = {
-    question_id: "q-1",
-    reason: "answered" as const,
-    duplicate: true,
-  };
-  const { client } = serve(async (request) => {
-    const url = new URL(request.url);
-    expect(request.method).toBe("POST");
-    expect(url.pathname).toBe("/v1/jobs/stable-job/answer");
-    expect(url.searchParams.get("owner")).toBe(input.owner);
-    expect(await request.json()).toEqual({ question_id: "q-1", selected: [0] });
-    return Response.json(reply);
-  });
-  expect(
-    await client.answer(input.owner, input.id, {
+test.each([{ selected: [0] }, { text: "Neither" }])(
+  "answer targets the exact question with %j",
+  async (answer) => {
+    const reply = {
       question_id: "q-1",
-      selected: [0],
-    }),
-  ).toEqual(reply);
-});
+      reason: "answered" as const,
+      duplicate: true,
+    };
+    const { client } = serve(async (request) => {
+      const url = new URL(request.url);
+      expect(request.method).toBe("POST");
+      expect(url.pathname).toBe("/v1/jobs/stable-job/answer");
+      expect(url.searchParams.get("owner")).toBe(input.owner);
+      expect(await request.json()).toEqual({ question_id: "q-1", ...answer });
+      return Response.json(reply);
+    });
+    expect(
+      await client.answer(input.owner, input.id, {
+        question_id: "q-1",
+        ...answer,
+      }),
+    ).toEqual(reply);
+  },
+);
 
 test("Stop returns stopping without claiming termination", async () => {
   const stopping: StationJob = { ...queued, status: "stopping" };

@@ -59,7 +59,12 @@ const fixture = async () => {
   const sha256 = createHash("sha256").update(patchBytes).digest("hex");
   const privateKey = newSigningKey();
   const pulls: Array<{ html_url: string; head: string; base: string }> = [];
-  const failure = { nextCreate: false };
+  const failure = {
+    nextCreate: false,
+    push: true,
+    defaultBranch: "main",
+    acceptedCreate: false,
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -67,6 +72,11 @@ const fixture = async () => {
       if (request.headers.get("authorization") !== "Bearer fixture-token")
         return new Response(null, { status: 401 });
       const url = new URL(request.url);
+      if (url.pathname === "/repos/owner/repo")
+        return Response.json({
+          permissions: { push: failure.push },
+          default_branch: failure.defaultBranch,
+        });
       if (url.pathname !== "/repos/owner/repo/pulls")
         return new Response(null, { status: 404 });
       if (request.method === "GET")
@@ -87,6 +97,7 @@ const fixture = async () => {
         html_url: `https://example.test/pulls/${pulls.length + 1}`,
       };
       pulls.push(pull);
+      if (failure.acceptedCreate) return new Response(null, { status: 503 });
       return Response.json(pull, { status: 201 });
     },
   });
@@ -104,14 +115,15 @@ const fixture = async () => {
     remote: () => bare,
     api: server.url.toString().replace(/\/$/, ""),
     identity: async () => identity,
+    machine: async () => identity,
   };
   const publisher = makeStationGit(options);
-  const input: StationPublishInput = {
+  const input: StationPublishInput & { authority: typeof identity | null } = {
     agentId: "bot",
     jobId: "stable-job",
     target: { repository: "owner/repo", baseRef: "main", base },
     result: { kind: "patch", base, patch, sha256 },
-    decision: "publish",
+    authority: identity,
   };
   return {
     root,
@@ -151,13 +163,17 @@ test("snapshot bundles the exact branch tip without credentials", async () => {
 
 test("publication produces a verifiable signed binary change and reuses its PR on retry", async () => {
   const f = await fixture();
-  const first = await f.publisher.publish(f.input);
+  const first = await f.publisher.publishResult(f.input);
   expect(first.kind).toBe("published");
   if (first.kind !== "published") throw new Error("Expected publication");
-  expect(await f.publisher.publish(f.input)).toEqual(first);
-  expect(f.pulls).toMatchObject([
-    { head: first.branch, base: "main", html_url: first.url },
-  ]);
+  expect(await f.publisher.publishResult(f.input)).toEqual(first);
+  expect(f.pulls).toHaveLength(1);
+  expect(f.pulls[0]).toMatchObject({
+    head: first.branch,
+    base: "main",
+    html_url: first.url,
+  });
+  expect(await git(f.bare, "rev-parse", "main")).toBe(f.base);
   expect(await git(f.bare, "show", `${first.commit}:file.txt`)).toBe("after");
   const binary = await execute("git", ["show", `${first.commit}:binary`], {
     cwd: f.bare,
@@ -191,7 +207,7 @@ test("unauthorized publication returns reviewable patch without GitHub writes", 
       throw new Error("Must not request credentials");
     },
   });
-  const result = await publisher.publish({ ...f.input, decision: "review" });
+  const result = await publisher.publish({ ...f.input, authority: null });
   expect(result).toMatchObject({
     ...f.input.result,
     kind: "review",
@@ -208,7 +224,7 @@ test("unauthorized publication returns reviewable patch without GitHub writes", 
   ).toBe("");
 });
 
-test("publication rejects a modified digest before requesting credentials", async () => {
+test("publication rejects a modified digest without GitHub writes", async () => {
   const f = await fixture();
   if (f.input.result.kind !== "patch") throw new Error("Expected patch");
   await expect(
@@ -240,16 +256,25 @@ test("missing signing authority preserves the patch for review", async () => {
       email: "app@example.test",
     }),
   });
-  expect(await publisher.publish(f.input)).toMatchObject({
-    kind: "review",
-    reason: "Assigned identity has no server-side signing key",
-  });
+  expect(
+    await publisher.publish({
+      ...f.input,
+      authority: {
+        token: "fixture-token",
+        name: "app[bot]",
+        email: "app@example.test",
+      },
+    }),
+  ).toMatchObject({ kind: "review" });
   expect(f.pulls).toEqual([]);
 });
 
 test("no-change returns without requesting credentials", async () => {
   const f = await fixture();
   const publisher = makeStationGit({
+    machine: async () => {
+      throw new Error("Must not request credentials");
+    },
     identity: async () => {
       throw new Error("Must not request credentials");
     },
@@ -284,23 +309,188 @@ test("a changed retry cannot overwrite the published branch", async () => {
   expect(await f.publisher.publish(f.input)).toEqual(first);
 });
 
+test("publication cannot fast-forward an existing job branch", async () => {
+  const f = await fixture();
+  const branch = `station/${createHash("sha256").update(f.input.jobId).digest("hex")}`;
+  await git(f.bare, "update-ref", `refs/heads/${branch}`, f.base);
+  await expect(f.publisher.publish(f.input)).rejects.toThrow(
+    "branch conflicts",
+  );
+  expect(await git(f.bare, "rev-parse", branch)).toBe(f.base);
+  expect(f.pulls).toEqual([]);
+});
+
+test("creation-only publication rejects a ref created during receive", async () => {
+  const f = await fixture();
+  const branch = `station/${createHash("sha256").update(f.input.jobId).digest("hex")}`;
+  await writeFile(
+    join(f.bare, "hooks", "pre-receive"),
+    `#!/bin/sh\nunset GIT_QUARANTINE_PATH\ngit update-ref refs/heads/${branch} ${f.base}\n`,
+    { mode: 0o755 },
+  );
+  await expect(f.publisher.publish(f.input)).rejects.toThrow();
+  expect(await git(f.bare, "rev-parse", branch)).toBe(f.base);
+  expect(f.pulls).toEqual([]);
+});
+
 test("publication resumes the same signed branch after the PR endpoint fails", async () => {
   const f = await fixture();
   f.failure.nextCreate = true;
-  await expect(f.publisher.publish(f.input)).rejects.toThrow("HTTP 503");
+  await expect(f.publisher.publishResult(f.input)).rejects.toThrow("HTTP 503");
   const before = await git(
     f.bare,
     "for-each-ref",
     "--format=%(objectname)",
     "refs/heads/station/",
   );
-  const result = await f.publisher.publish(f.input);
+  const result = await f.publisher.publishResult(f.input);
   expect(result.kind).toBe("published");
   if (result.kind !== "published") throw new Error("Expected publication");
   expect(result.commit).toBe(before);
-  expect(f.pulls).toMatchObject([
-    { html_url: result.url, head: result.branch },
-  ]);
+  expect(f.pulls).toHaveLength(1);
+  expect(f.pulls[0]).toMatchObject({
+    html_url: result.url,
+    head: result.branch,
+  });
+});
+
+test("current push permission is required even after a successful publication", async () => {
+  const f = await fixture();
+  const first = await f.publisher.publishResult(f.input);
+  f.failure.push = false;
+  expect(await f.publisher.publishResult(f.input)).toMatchObject({
+    kind: "review",
+    base: f.base,
+  });
+  expect(f.pulls).toHaveLength(1);
+  if (first.kind !== "published") throw new Error("Expected publication");
+  expect(await git(f.bare, "rev-parse", first.branch)).toBe(first.commit);
+});
+
+test("read App identity cannot publish without an assigned machine", async () => {
+  const f = await fixture();
+  const publisher = makeStationGit({
+    ...f.options,
+    machine: async () => undefined,
+  });
+  expect(await publisher.publishResult(f.input)).toMatchObject({
+    kind: "review",
+    patch: f.input.result.kind === "patch" ? f.input.result.patch : "",
+  });
+  expect(f.pulls).toEqual([]);
+  expect(
+    await git(
+      f.bare,
+      "for-each-ref",
+      "--format=%(refname)",
+      "refs/heads/station/",
+    ),
+  ).toBe("");
+});
+
+test("unavailable machine credentials retain the patch for review", async () => {
+  const f = await fixture();
+  const publisher = makeStationGit({
+    ...f.options,
+    machine: async () => {
+      throw new Error("Token unavailable");
+    },
+  });
+  expect(await publisher.publishResult(f.input)).toMatchObject({
+    kind: "review",
+    base: f.base,
+  });
+  expect(f.pulls).toEqual([]);
+});
+
+test("push denial leaves only the unchanged default branch", async () => {
+  const f = await fixture();
+  f.failure.push = false;
+  expect(await f.publisher.publishResult(f.input)).toMatchObject({
+    kind: "review",
+  });
+  expect(
+    await git(
+      f.bare,
+      "for-each-ref",
+      "--format=%(refname):%(objectname)",
+      "refs/heads/",
+    ),
+  ).toBe(`refs/heads/main:${f.base}`);
+  expect(f.pulls).toEqual([]);
+});
+
+test("a lost PR response recovers the single accepted PR", async () => {
+  const f = await fixture();
+  f.failure.acceptedCreate = true;
+  const result = await f.publisher.publishResult(f.input);
+  expect(result.kind).toBe("published");
+  expect(await f.publisher.publishResult(f.input)).toEqual(result);
+  expect(f.pulls).toHaveLength(1);
+});
+
+test("snapshot prefers the machine rather than requesting a read App token", async () => {
+  const f = await fixture();
+  const publisher = makeStationGit({
+    ...f.options,
+    identity: async () => {
+      throw new Error("Must use machine");
+    },
+  });
+  expect(
+    (
+      await publisher.snapshot({
+        agentId: "bot",
+        repository: "owner/repo",
+        ref: "main",
+      })
+    ).base,
+  ).toBe(f.base);
+});
+
+test("snapshot falls back to the read App when no machine is assigned", async () => {
+  const f = await fixture();
+  const publisher = makeStationGit({
+    ...f.options,
+    machine: async () => undefined,
+  });
+  expect(
+    (
+      await publisher.snapshot({
+        agentId: "bot",
+        repository: "owner/repo",
+        ref: "main",
+      })
+    ).base,
+  ).toBe(f.base);
+});
+
+test("snapshot fails when neither machine nor read App identity exists", async () => {
+  const f = await fixture();
+  const publisher = makeStationGit({
+    ...f.options,
+    machine: async () => undefined,
+    identity: async () => {
+      throw new Error("No assigned GitHub identity");
+    },
+  });
+  await expect(
+    publisher.snapshot({
+      agentId: "bot",
+      repository: "owner/repo",
+      ref: "main",
+    }),
+  ).rejects.toThrow("No assigned GitHub identity");
+});
+
+test("publication refuses a job branch that GitHub reports as default", async () => {
+  const f = await fixture();
+  f.failure.defaultBranch = `station/${createHash("sha256").update(f.input.jobId).digest("hex")}`;
+  expect(await f.publisher.publishResult(f.input)).toMatchObject({
+    kind: "review",
+  });
+  expect(f.pulls).toEqual([]);
+  expect(await git(f.bare, "rev-parse", "main")).toBe(f.base);
 });
 
 test("a digest-valid patch that cannot apply leaves no publication branch", async () => {

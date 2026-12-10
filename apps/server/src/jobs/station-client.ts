@@ -3,10 +3,12 @@ import { z } from "zod";
 export type StationStartInput = Readonly<
   Record<"owner" | "id" | "base" | "bundle" | "prompt" | "model", string>
 >;
-export type StationAnswerInput = Readonly<{
-  question_id: string;
-  selected: ReadonlyArray<number>;
-}>;
+export type StationAnswerInput = Readonly<
+  { question_id: string } & (
+    | { selected: ReadonlyArray<number>; text?: never }
+    | { text: string; selected?: never }
+  )
+>;
 const text = z.string();
 const question = z.looseObject({
   question_id: text,
@@ -94,17 +96,11 @@ export class StationClient {
   private async request<T>(
     schema: z.ZodType<T>,
     path: string,
-    owner?: string,
+    query: Record<string, string> = {},
     body?: unknown,
-    after?: number,
   ): Promise<T> {
     const url = new URL(path, this.baseUrl);
-    if (owner !== undefined) {
-      url.searchParams.set("owner", owner);
-    }
-    if (after !== undefined) {
-      url.searchParams.set("after", String(after));
-    }
+    url.search = new URLSearchParams(query).toString();
     const response = await fetch(url, {
       method: body === undefined ? "GET" : "POST",
       headers: {
@@ -114,8 +110,9 @@ export class StationClient {
       body: body === undefined ? null : JSON.stringify(body),
     });
     if (!response.ok) {
-      const parsed = failure.safeParse(await response.json().catch(() => null));
-      const error = parsed.data;
+      const error = failure.safeParse(
+        await response.json().catch(() => null),
+      ).data;
       throw new StationHttpError(
         response.status,
         error?.error ?? `Station HTTP ${response.status}`,
@@ -126,24 +123,20 @@ export class StationClient {
     return schema.parse(await response.json());
   }
   start(input: StationStartInput): Promise<StationJob> {
-    return this.request(job, "/v1/jobs", undefined, input);
+    return this.request(job, "/v1/jobs", {}, input);
   }
   get(owner: string, id: string): Promise<StationJob> {
-    return this.request(job, `/v1/jobs/${encodeURIComponent(id)}`, owner);
+    return this.request(job, `/v1/jobs/${encodeURIComponent(id)}`, { owner });
   }
   events(owner: string, after: number): Promise<StationEvents> {
-    return this.request(events, "/v1/events", owner, undefined, after);
+    return this.request(events, "/v1/events", { owner, after: String(after) });
   }
-  answer(
-    owner: string,
-    id: string,
-    input: StationAnswerInput,
-  ): Promise<StationAnswer> {
+  answer(owner: string, id: string, input: StationAnswerInput) {
     const path = `/v1/jobs/${encodeURIComponent(id)}/answer`;
-    return this.request(answer, path, owner, input);
+    return this.request(answer, path, { owner }, input);
   }
   stop(owner: string, id: string): Promise<StationJob> {
     const path = `/v1/jobs/${encodeURIComponent(id)}/stop`;
-    return this.request(job, path, owner, {});
+    return this.request(job, path, { owner }, {});
   }
 }

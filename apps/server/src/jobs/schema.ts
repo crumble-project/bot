@@ -5,7 +5,7 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
-import type { StationJob } from "./station-client";
+import type { StationJob, StationStartInput } from "./station-client";
 export const stationJobs = sqliteTable(
   "station_jobs",
   {
@@ -16,6 +16,9 @@ export const stationJobs = sqliteTable(
     base: text("base").notNull(),
     repo: text("repo").notNull(),
     reporter: text("reporter"),
+    ref: text("ref").notNull().default("main"),
+    digest: text("digest"),
+    start: text("start", { mode: "json" }).$type<StationStartInput>(),
     card: text("card", { mode: "json" }).$type<StationJob>(),
   },
   (t) => [

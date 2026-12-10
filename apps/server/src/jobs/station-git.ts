@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { GitHubApps } from "../github-apps/github-apps";
 import { GitHubAccounts } from "../github-apps/github-accounts";
+import { noreplyEmail } from "../github-apps/github-api";
 import type { StationJob } from "./station-client";
 
 export type StationTarget = {
@@ -28,7 +29,6 @@ export type StationPublishInput = {
   jobId: string;
   target: StationTarget;
   result: NonNullable<StationJob["result"]>;
-  decision: "review" | "publish";
 };
 type Identity = {
   token: string;
@@ -39,6 +39,7 @@ type Identity = {
 };
 type Dependencies = {
   identity: (agentId: string, repository: string) => Promise<Identity>;
+  machine: (agentId: string) => Promise<Identity | undefined>;
   root?: string;
   remote?: (repository: string) => string;
   api?: string;
@@ -47,12 +48,7 @@ const execute = promisify(execFile);
 const snapshotRef = "refs/heads/station-snapshot";
 const digest = (data: string | Buffer) =>
   createHash("sha256").update(data).digest("hex");
-const repositorySchema = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$)[A-Za-z0-9_.-]+$/),
-);
-const hashSchema = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/));
-const decodeRepository = Schema.decodeUnknownSync(repositorySchema);
-const decodeHash = Schema.decodeUnknownSync(hashSchema);
+const pullSchema = Schema.Struct({ html_url: Schema.String });
 
 const git = async (
   directory: string,
@@ -80,70 +76,90 @@ const git = async (
   );
   return stdout.trim();
 };
-const branchRef = async (
-  directory: string,
-  identity: Identity,
-  ref: string,
-) => {
-  await git(directory, identity, "check-ref-format", `refs/heads/${ref}`);
-  return `refs/remotes/origin/${ref}`;
-};
 export const makeStationGit = (dependencies: Dependencies) => {
-  const temporary = async <T>(run: (directory: string) => Promise<T>) => {
+  const request = async <A>(
+    schema: Schema.Codec<A, unknown>,
+    identity: Identity,
+    repository: string,
+    path = "",
+    body?: unknown,
+  ): Promise<A> => {
+    const response = await fetch(
+      `${dependencies.api ?? "https://api.github.com"}/repos/${repository}${path}`,
+      {
+        method: body ? "POST" : "GET",
+        headers: {
+          Authorization: `Bearer ${identity.token}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+        },
+        body: body ? JSON.stringify(body) : null,
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (!response.ok) {
+      throw new Error(`GitHub publication HTTP ${response.status}`);
+    }
+    return Schema.decodeUnknownSync(schema)(await response.json());
+  };
+  const withRepository = async <T>(
+    identity: Identity,
+    repository: string,
+    run: (
+      git: (...args: Array<string>) => Promise<string>,
+      directory: string,
+    ) => Promise<T>,
+  ) => {
     const root = dependencies.root ?? join(process.cwd(), ".station-tmp");
     await mkdir(root, { recursive: true });
     const directory = await mkdtemp(join(root, "git-"));
     try {
-      return await run(directory);
+      await git(
+        directory,
+        identity,
+        "clone",
+        "--no-local",
+        "--no-checkout",
+        "--",
+        dependencies.remote?.(repository) ??
+          `https://github.com/${repository}.git`,
+        "repo",
+      );
+      return await run(
+        (...args) => git(join(directory, "repo"), identity, ...args),
+        directory,
+      );
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  };
-  const clone = async (
-    directory: string,
-    identity: Identity,
-    repository: string,
-  ) => {
-    const remote =
-      dependencies.remote?.(repository) ??
-      `https://github.com/${repository}.git`;
-    await git(
-      directory,
-      identity,
-      "clone",
-      "--no-local",
-      "--no-checkout",
-      "--",
-      remote,
-      "repo",
-    );
-    return join(directory, "repo");
   };
   const snapshot = async (input: {
     agentId: string;
     repository: string;
     ref: string;
   }) => {
-    const repository = decodeRepository(input.repository);
-    const identity = await dependencies.identity(input.agentId, repository);
-    return temporary(async (directory) => {
-      const repo = await clone(directory, identity, repository);
-      const ref = await branchRef(repo, identity, input.ref);
-      const base = decodeHash(
-        await git(repo, identity, "rev-parse", "--verify", `${ref}^{commit}`),
+    const { repository } = input;
+    const identity =
+      (await dependencies.machine(input.agentId)) ??
+      (await dependencies.identity(input.agentId, repository));
+    return withRepository(identity, repository, async (git, directory) => {
+      await git("check-ref-format", `refs/heads/${input.ref}`);
+      const base = await git(
+        "rev-parse",
+        "--verify",
+        `refs/remotes/origin/${input.ref}^{commit}`,
       );
-      await git(repo, identity, "update-ref", snapshotRef, base);
+      await git("update-ref", snapshotRef, base);
       const path = join(directory, "snapshot.bundle");
-      await git(repo, identity, "bundle", "create", path, snapshotRef);
+      await git("bundle", "create", path, snapshotRef);
       return { base, bundle: (await readFile(path)).toString("base64") };
     });
   };
   const publish = async (
-    input: StationPublishInput,
+    input: StationPublishInput & { authority: Identity | null },
   ): Promise<StationPublication> => {
-    const { target, result } = input;
-    const repository = decodeRepository(target.repository);
-    decodeHash(target.base);
+    const { target, result, authority: identity } = input;
+    const repository = target.repository;
     if (result.base !== target.base) {
       throw new Error("Station result base does not match target");
     }
@@ -157,125 +173,123 @@ export const makeStationGit = (dependencies: Dependencies) => {
     ) {
       throw new Error("Station patch digest mismatch");
     }
-    const review = (reason: string): StationPublication => ({
-      kind: "review",
-      base: result.base,
-      patch: result.patch,
-      sha256: result.sha256,
-      reason,
-    });
-    if (input.decision !== "publish") {
-      return review("Repository publication not authorized");
-    }
-    const identity = await dependencies.identity(input.agentId, repository);
-    if (!identity.sign) {
-      return review("Assigned identity has no server-side signing key");
+    if (!identity?.sign) {
+      return {
+        kind: "review",
+        base: result.base,
+        patch: result.patch,
+        sha256: result.sha256,
+        reason:
+          "Repository publication not authorized with a signing machine account",
+      };
     }
     const sign = identity.sign;
     if (/[\r\n<>]/.test(identity.name + identity.email)) {
       throw new Error("Invalid Git identity");
     }
-    return temporary(async (directory) => {
-      const repo = await clone(directory, identity, repository);
-      const ref = await branchRef(repo, identity, target.baseRef);
+    return withRepository(identity, repository, async (git, directory) => {
+      await git("check-ref-format", `refs/heads/${target.baseRef}`);
       await git(
-        repo,
-        identity,
         "merge-base",
         "--is-ancestor",
         target.base,
-        ref,
+        `refs/remotes/origin/${target.baseRef}`,
       );
-      await git(repo, identity, "cat-file", "-e", `${target.base}^{commit}`);
-      await git(repo, identity, "checkout", "--detach", target.base);
+      await git("checkout", "--detach", target.base);
       const path = join(directory, "result.patch");
       await writeFile(path, patch);
-      await git(repo, identity, "apply", "--index", "--binary", "--", path);
-      const tree = await git(repo, identity, "write-tree");
+      await git("apply", "--index", "--binary", "--", path);
+      const tree = await git("write-tree");
       const timestamp =
-        Number(
-          await git(repo, identity, "show", "-s", "--format=%ct", target.base),
-        ) + 1;
+        Number(await git("show", "-s", "--format=%ct", target.base)) + 1;
       const author = `${identity.name} <${identity.email}> ${timestamp} +0000`;
       const key = digest(input.jobId);
       const branch = `station/${key}`;
+      const defaultRef = await git("symbolic-ref", "refs/remotes/origin/HEAD");
+      if (
+        defaultRef === `refs/remotes/origin/${branch}` ||
+        branch === target.baseRef
+      ) {
+        throw new Error("Station publication branch is a protected target");
+      }
       const message = `Station job ${key}\n\nPatch-SHA256: ${result.sha256}\nTarget: ${repository}:${target.baseRef}\n${identity.trailer ? `\n${identity.trailer}\n` : ""}`;
       const headers = `tree ${tree}\nparent ${target.base}\nauthor ${author}\ncommitter ${author}\n`;
-      const unsigned = `${headers}\n${message}`;
-      const signature = sign(Buffer.from(unsigned))
+      const signature = sign(Buffer.from(`${headers}\n${message}`))
         .trimEnd()
         .replaceAll("\n", "\n ");
       const object = join(directory, "commit");
       await writeFile(object, `${headers}gpgsig ${signature}\n\n${message}`);
-      const commit = await git(
-        repo,
-        identity,
-        "hash-object",
-        "-t",
-        "commit",
-        "-w",
-        object,
-      );
-      const existing = await git(
-        repo,
-        identity,
-        "ls-remote",
-        "origin",
-        `refs/heads/${branch}`,
-      );
+      const commit = await git("hash-object", "-t", "commit", "-w", object);
+      const publicationRef = `refs/heads/${branch}`;
+      const existing = await git("ls-remote", "origin", publicationRef);
       if (existing && existing.split(/\s/)[0] !== commit) {
         throw new Error("Station publication branch conflicts");
       }
       if (!existing) {
         await git(
-          repo,
-          identity,
           "push",
-          "--force-with-lease=refs/heads/" + branch + ":",
+          `--force-with-lease=${publicationRef}:`,
           "origin",
-          `${commit}:refs/heads/${branch}`,
+          `${commit}:${publicationRef}`,
         );
       }
-      const endpoint = `${dependencies.api ?? "https://api.github.com"}/repos/${repository}/pulls`;
-      const headersHttp = {
-        Authorization: `Bearer ${identity.token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-      };
       const query = `?state=all&head=${encodeURIComponent(repository.split("/")[0] + ":" + branch)}&base=${encodeURIComponent(target.baseRef)}`;
-      const request = async (url: string, body?: unknown) => {
-        const response = await fetch(url, {
-          method: body ? "POST" : "GET",
-          headers: headersHttp,
-          body: body ? JSON.stringify(body) : null,
-          signal: AbortSignal.timeout(15_000),
-        });
-        if (!response.ok) {
-          throw new Error(`GitHub publication HTTP ${response.status}`);
-        }
-        const json: unknown = await response.json();
-        return Schema.decodeUnknownSync(
-          Schema.Array(Schema.Struct({ html_url: Schema.String })),
-        )(body ? [json] : json);
-      };
-      const pulls = await request(endpoint + query);
-      const pull =
-        pulls[0] ??
+      const findPull = async () =>
         (
-          await request(endpoint, {
+          await request(
+            Schema.Array(pullSchema),
+            identity,
+            repository,
+            `/pulls${query}`,
+          )
+        )[0];
+      let pull = await findPull();
+      if (!pull) {
+        try {
+          pull = await request(pullSchema, identity, repository, "/pulls", {
             title: `Station job ${key.slice(0, 12)}`,
             head: branch,
             base: target.baseRef,
             body: `Station job ${key}\n\nPatch SHA256: ${result.sha256}`,
-          })
-        )[0];
-      if (!pull) {
-        throw new Error("GitHub returned no pull request");
+          });
+        } catch (error) {
+          pull = await findPull();
+          if (!pull) {
+            throw error;
+          }
+        }
       }
       return { kind: "published", branch, commit, url: pull.html_url };
     });
   };
-  return { snapshot, publish };
+  const publishResult = async (
+    input: StationPublishInput,
+  ): Promise<StationPublication> => {
+    if (input.result.kind === "no-change") {
+      return publish({ ...input, authority: null });
+    }
+    const machine = await dependencies
+      .machine(input.agentId)
+      .catch(() => undefined);
+    const permissions = machine?.sign
+      ? await request(
+          Schema.Struct({
+            permissions: Schema.Struct({ push: Schema.Boolean }),
+            default_branch: Schema.String,
+          }),
+          machine,
+          input.target.repository,
+        ).catch(() => undefined)
+      : undefined;
+    const authority =
+      machine &&
+      permissions?.permissions.push &&
+      permissions.default_branch !== `station/${digest(input.jobId)}`
+        ? machine
+        : null;
+    return publish({ ...input, authority });
+  };
+  return { snapshot, publish, publishResult };
 };
 
 export class StationGit extends Context.Service<
@@ -288,12 +302,23 @@ export class StationGit extends Context.Service<
       const apps = yield* GitHubApps;
       const accounts = yield* GitHubAccounts;
       return makeStationGit({
+        machine: async (agentId) => {
+          const machine = await Effect.runPromise(accounts.ofBot(agentId));
+          return (
+            machine && {
+              name: machine.login,
+              email: noreplyEmail(machine.userId, machine.login),
+              token: Redacted.value(await Effect.runPromise(machine.token)),
+              sign: machine.sign,
+            }
+          );
+        },
         identity: async (agentId, repository) => {
-          const owner = repository.split("/")[0]?.toLowerCase();
           const identities = await Effect.runPromise(apps.identities(agentId));
-          const identity =
-            identities.find((each) => each.account?.toLowerCase() === owner) ??
-            identities.find((each) => each.account === null);
+          const owner = repository.split("/")[0]?.toLowerCase();
+          const identity = identities.find(
+            (each) => each.account?.toLowerCase() === owner,
+          );
           if (!identity) {
             throw new Error(
               "Bot has no assigned GitHub identity for repository",
@@ -307,11 +332,7 @@ export class StationGit extends Context.Service<
               }),
             ),
           );
-          const machine =
-            identity.account === null
-              ? await Effect.runPromise(accounts.ofBot(agentId))
-              : undefined;
-          return { ...identity, token, sign: machine?.sign };
+          return { ...identity, token };
         },
       });
     }),

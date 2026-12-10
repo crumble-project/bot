@@ -6,8 +6,8 @@ import { ManagedRuntime } from "effect";
 import { ProductDatabase } from "../shared/product-database";
 import { StationHttpError } from "./station-client";
 import type { StationJob } from "./station-client";
-import { makeStationConsumer } from "./station-consumer";
-import type { StationCallbacks } from "./station-consumer";
+import { makeStationConsumer } from "./station-backend";
+import type { StationDeliveryHandler } from "./station-backend";
 import { stationStore } from "./station-store";
 
 const cleanups: (() => void | Promise<void>)[] = [];
@@ -27,8 +27,8 @@ const completed: StationJob = {
   id: "job",
   sessionId: "worker",
   status: "completed",
-  createdAt: 1,
-  updatedAt: 2,
+  createdAt: Date.now(),
+  updatedAt: Date.now(),
   question: null,
   result: { kind: "no-change", base: "base" },
   summary: "Done",
@@ -65,18 +65,15 @@ const client = {
 function receiver() {
   const inputs = new Map<string, unknown>();
   const publications = new Map<string, string>();
-  const callbacks: StationCallbacks = {
-    terminal: async (_mapping, delivery) => {
+  const callbacks: StationDeliveryHandler = async (row, delivery) => {
+    if (delivery.kind === "terminal")
       publications.set(delivery.key, delivery.job.summary!);
-    },
-    deliver: async (row, delivery) => {
-      inputs.set(delivery.key, {
-        bot: row.agentId,
-        reporter: row.reporter,
-        job: delivery.job,
-      });
-      return `pi:${delivery.key}`;
-    },
+    inputs.set(delivery.key, {
+      bot: row.agentId,
+      reporter: row.reporter,
+      job: delivery.job,
+    });
+    return `pi:${delivery.key}`;
   };
   return { callbacks, inputs, publications };
 }
@@ -106,12 +103,9 @@ test("replaying a terminal page produces one durable Pi input", async () => {
 test("a crash after Pi submission reuses the delivery key after reopening", async () => {
   const { runtime, store, open } = await setup();
   const received = receiver();
-  const consumer = makeStationConsumer(store, client, {
-    ...received.callbacks,
-    deliver: async (...args) => {
-      await received.callbacks.deliver(...args);
-      throw new Error("crash before receipt");
-    },
+  const consumer = makeStationConsumer(store, client, async (...args) => {
+    await received.callbacks(...args);
+    throw new Error("crash before receipt");
   });
   await expect(runtime.runPromise(consumer.poll("account"))).rejects.toThrow(
     "crash before receipt",
@@ -185,11 +179,14 @@ test("a losing question answer returns the authoritative conflict", async () => 
     },
     receiver().callbacks,
   );
-  expect(
-    await runtime.runPromise(
+  await expect(
+    runtime.runPromise(
       consumer.answer("account", "job", { question_id: "q", selected: [0] }),
     ),
-  ).toEqual({ kind: "conflict", job: completed });
+  ).rejects.toThrow("Question changed");
+  expect((await runtime.runPromise(store.get("account", "job")))?.card).toEqual(
+    completed,
+  );
 });
 
 test("unavailable Station answers remain failures rather than conflicts", async () => {

@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Context, Effect } from "effect";
 import type { z } from "zod";
 import type {
   codingJobsResponse,
@@ -25,6 +25,11 @@ export interface StationJobApi {
   ): Effect.Effect<void, AppError>;
   cancel(agentId: string, name: string): Effect.Effect<void, AppError>;
 }
+
+export const StationJobs = Context.Reference<StationJobApi | undefined>(
+  "crumble/jobs/StationJobs",
+  { defaultValue: () => undefined },
+);
 
 export const unavailableJob = () =>
   Effect.fail(new Unavailable({ message: "Job execution is unavailable" }));
