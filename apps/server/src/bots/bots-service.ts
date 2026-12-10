@@ -95,7 +95,6 @@ export const botsService = (context: BotsContext): Bots["Service"] => {
     compact: lifecycle.compact,
     abortChat: lifecycle.abortChat,
     abort: lifecycle.abort,
-    stopAgent: lifecycle.stopAgent,
     deleteAgent: lifecycle.deleteAgent,
   };
 };

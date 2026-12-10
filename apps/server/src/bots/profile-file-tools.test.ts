@@ -74,8 +74,6 @@ async function setup() {
     nextTurn: () => {
       turn = runtime.runSync(repo.get(agent.id))!;
     },
-    disable: () =>
-      runtime.runPromise(repo.update(agent.id, { enabled: false })),
     remove: () => runtime.runPromise(repo.delete(agent.id)),
   };
 }
@@ -172,18 +170,16 @@ for (const afterSave of [false, true])
     });
   });
 
-test("revokes all file access when the bot is disabled or removed", async () => {
+test("revokes all file access when the bot is removed", async () => {
   const f = await setup();
-  for (const revoke of [f.disable, f.remove]) {
-    await revoke();
-    for (const tool of ["read_file", "write_file", "edit_file"])
-      await expect(
-        f.run(tool, {
-          path: "MEMORY.md",
-          content: "x",
-          oldText: "a",
-          newText: "b",
-        }),
-      ).rejects.toThrow("unavailable");
-  }
+  await f.remove();
+  for (const tool of ["read_file", "write_file", "edit_file"])
+    await expect(
+      f.run(tool, {
+        path: "MEMORY.md",
+        content: "x",
+        oldText: "a",
+        newText: "b",
+      }),
+    ).rejects.toThrow("unavailable");
 });

@@ -110,10 +110,6 @@ const registerAgentDefinitionRoutes = (options: AgentRoutesOptions) => {
         ),
       );
 
-    if (!input.enabled && old.enabled) {
-      yield* Effect.promise(() => service.stopAgent(old.id));
-    }
-
     return c.json(updated, 200);
   });
 };

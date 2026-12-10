@@ -74,7 +74,6 @@ describe("operational activity", () => {
       instructions: "Use lookup",
       provider: "faux",
       model: "chat",
-      enabled: true,
       tools: [],
       mcpServers: [],
       delegates: [],

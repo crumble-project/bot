@@ -27,7 +27,6 @@ const agentInput = {
   instructions: "",
   provider: "openai" as const,
   model: "gpt-4.1",
-  enabled: true,
   tools: [],
   skills: [],
   mcpServers: [],

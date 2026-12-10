@@ -415,7 +415,6 @@ export class Rescue extends Context.Service<
             bots.map((bot): RescueBot => ({
               id: bot.id,
               name: bot.name,
-              enabled: bot.enabled,
             })),
           ),
         );

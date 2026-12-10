@@ -243,7 +243,7 @@ export class ScriptRuns extends Context.Service<
 
           const agent = yield* agents.get(schedule.agentId);
 
-          if (!agent?.enabled) {
+          if (!agent) {
             return scriptNotStarted("bot unavailable");
           }
 

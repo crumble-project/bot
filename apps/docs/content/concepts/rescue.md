@@ -65,7 +65,7 @@ account session. These accept only a connection token:
 
 | Endpoint                                          | Purpose                                                                                                                  |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `GET /v1/rescue/bots`                             | Lists your bots as `id`, `name`, and `enabled`.                                                                          |
+| `GET /v1/rescue/bots`                             | Lists your bots as `id` and `name`.                                                                                      |
 | `POST /v1/rescue/tasks/{gliaTaskId}/delegate`     | Hands control of a task to a bot. Send `botId`, `expectedEpoch`, and an optional `instruction` of up to 4000 characters. |
 | `POST /v1/rescue/tasks/{gliaTaskId}/take-control` | Takes control back for you. Send `expectedEpoch`.                                                                        |
 

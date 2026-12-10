@@ -90,9 +90,6 @@ export const botsSubmissions = (context: BotsContext, deps: SubmissionDeps) => {
   ) {
     const { agent: owner } = yield* conversation(conversationId);
 
-    if (!owner.enabled) {
-      return yield* conflict("Enable this agent before starting work");
-    }
     const replyTo = options.replyTo ?? null;
     const files = options.files ?? [];
     const attachmentsDigest = fileIdDigest(files);

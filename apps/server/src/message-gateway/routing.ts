@@ -2,7 +2,7 @@ import type { GatewayMessage } from "./adapter";
 import { normalizeGatewayHandle } from "../contract/message-gateway";
 import type { GatewayConfig } from "../contract/message-gateway";
 
-export type GatewayBot = { id: string; name: string; enabled: boolean };
+export type GatewayBot = { id: string; name: string };
 
 export const authorizedMessage = (
   config: GatewayConfig,
@@ -68,12 +68,6 @@ export function selectGatewayBot(
       prefix
         ? `Unknown or ambiguous bot @${prefix}. Configure an alias in Message gateways.`
         : "No recipient is configured. Choose a default bot or use @handle.",
-    );
-  }
-
-  if (!selected.enabled) {
-    throw new Error(
-      `Bot ${selected.name} is disabled. Enable it before sending messages.`,
     );
   }
 

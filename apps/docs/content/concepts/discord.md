@@ -100,7 +100,7 @@ Discord application for routing, while preserving it in the transcript.
 A bot name can also select a bot when it identifies only one bot. Names can contain spaces; the longest matching
 name wins. A matching alias takes precedence. Prefer aliases for stable
 routing when you rename bots.
-Unknown, ambiguous, deleted, or disabled recipients produce a routing error;
+Unknown, ambiguous, or deleted recipients produce a routing error;
 they don't silently select the default bot.
 
 ## Transcript and delivery

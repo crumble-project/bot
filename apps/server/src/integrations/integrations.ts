@@ -332,11 +332,7 @@ export class McpIntegrations extends Context.Service<
               const current = yield* servers.usable(agent.id, server.id);
               const owner = yield* agents.get(agent.id);
 
-              if (
-                !current ||
-                !owner?.enabled ||
-                !owner.mcpServers.includes(server.id)
-              ) {
+              if (!current || !owner?.mcpServers.includes(server.id)) {
                 return yield* Effect.fail(
                   new Error(
                     `MCP server ${server.name} is no longer enabled for this agent`,

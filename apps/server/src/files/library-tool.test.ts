@@ -33,7 +33,6 @@ function setup() {
       instructions: "",
       provider: "faux",
       model: "chat",
-      enabled: true,
       tools: [],
       mcpServers: [],
       delegates: [],

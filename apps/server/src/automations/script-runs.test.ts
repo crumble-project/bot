@@ -541,18 +541,6 @@ test("no workspaces records a failed run and posts its result", async () => {
   ]);
 });
 
-test("disabling the bot before execution records a failure", async () => {
-  const { store, agent, workspaces, task, start, finished } = open();
-  const schedule = task("true");
-  store.updateAgent(agent.id, { enabled: false });
-  await start(schedule);
-  expect(await finished(schedule)).toMatchObject({
-    status: "failed",
-    error: "bot unavailable",
-  });
-  expect(workspaces.calls).toEqual([]);
-});
-
 test("environment output omissions are counted with the retained tail", async () => {
   const { dir, workspaces, task, start, finished } = open();
   workspaces.env = () => {

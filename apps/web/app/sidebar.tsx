@@ -132,13 +132,7 @@ function BotRow({
         render={<Link to="/bots/$botId" params={{ botId: bot.id }} />}
       >
         <StatusBotAvatar bot={bot} size={20} />
-        <span
-          className={cn(
-            "truncate",
-            unread > 0 && "font-semibold",
-            !bot.enabled && "opacity-60",
-          )}
-        >
+        <span className={cn("truncate", unread > 0 && "font-semibold")}>
           {bot.name}
         </span>
         {unread > 0 && <UnreadDot className="ml-auto" />}

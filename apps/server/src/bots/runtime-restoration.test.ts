@@ -23,25 +23,27 @@ const input = {
   instructions: "",
   provider: "soma",
   model: "local/m",
-  enabled: true,
   tools: [],
   mcpServers: [],
   delegates: [],
 };
 
 test("discovers Soma models before resuming a persisted pending input", async () => {
+  using stalled = scriptedSomaServer({ env: false, replyDelayMs: 60_000 });
   using soma = scriptedSomaServer({ env: false });
   const env = { SOMA_URL: soma.url, SOMA_TOKEN: soma.token };
   const dir = mkdtempSync(join(tmpdir(), "pi-resume-"));
   const store = new Store(dir);
   const agent = store.createAgent(input);
-  const seed = setup(dir, env);
+  const seed = setup(dir, {
+    SOMA_URL: stalled.url,
+    SOMA_TOKEN: stalled.token,
+  });
   let restored: AgentRuntime | undefined;
   try {
-    const paused = { ...agent, enabled: false };
-    const conversation = await seed.openChat(paused);
+    const conversation = await seed.openChat(agent);
     const submission = await seed.submit(
-      paused,
+      agent,
       conversation,
       "recover this",
       "pending",

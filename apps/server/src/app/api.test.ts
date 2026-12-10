@@ -70,9 +70,8 @@ type RequestBody = {
   files?: string[];
 };
 
-const agentInput = (name: string, enabled = true) => ({
+const agentInput = (name: string) => ({
   name,
-  enabled,
   description: "",
   instructions: "help",
   provider: "soma" as const,
@@ -420,14 +419,12 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(current.profileRevision).not.toBe(created.profileRevision);
     const rejected = await patch({
       memory: "Old draft",
-      enabled: false,
       expectedProfileRevision: created.profileRevision,
     });
     expect(rejected.status).toBe(409);
     expect(await (await req(app, path)).json()).toMatchObject({
       name: "Edited",
       memory: "",
-      enabled: true,
       profileRevision: current.profileRevision,
     });
   });
@@ -573,7 +570,6 @@ describe("HTTP API for bots, chats, and activity", () => {
       instructions: "",
       provider: "soma",
       model: "default",
-      enabled: true,
       tools: [],
       mcpServers: [],
       delegates: [],
@@ -682,7 +678,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     store.close();
   });
 
-  test("CRUDs agents, keeps one chat per bot, enforces idempotency and disabled agents", async () => {
+  test("CRUDs agents, keeps one chat per bot, enforces idempotency and ignores a legacy enabled field", async () => {
     const { app, store } = setup();
 
     const created = await req(app, "/v1/agents", {
@@ -735,12 +731,12 @@ describe("HTTP API for bots, chats, and activity", () => {
       ).status,
     ).toBe(409);
 
-    const disabled = await req(app, `/v1/agents/${agent.id}`, {
+    const legacy = await req(app, `/v1/agents/${agent.id}`, {
       method: "PATCH",
       body: JSON.stringify({ enabled: false }),
     });
 
-    expect(disabled.status).toBe(200);
+    expect(legacy.status).toBe(200);
     expect(
       (
         await req(app, `/v1/agents/${agent.id}/messages`, {
@@ -751,7 +747,7 @@ describe("HTTP API for bots, chats, and activity", () => {
           }),
         })
       ).status,
-    ).toBe(409);
+    ).toBe(202);
     store.close();
   });
 
@@ -1063,7 +1059,7 @@ describe("HTTP API for portable bot folders", () => {
     return { ...context, agent, skill, files };
   }
 
-  test("imports an edited folder as a disabled bot without host access or chat", async () => {
+  test("imports an edited folder as a new bot without host access or chat", async () => {
     const { app, store, service, agent, skill, files } = await fixture();
     try {
       expect(JSON.stringify(files)).not.toContain("private-folder-test-secret");
@@ -1081,7 +1077,6 @@ describe("HTTP API for portable bot folders", () => {
         instructions: "# New purpose\n",
         memory: "Remember the edited folder.\n",
         avatar: agent.avatar,
-        enabled: false,
         tools: STANDARD_TOOLS,
         mcpServers: [],
       });
@@ -1129,7 +1124,6 @@ describe("HTTP API for portable bot folders", () => {
         description: "Portable identity",
         instructions: "# New purpose\n",
         memory: "Remember the edited folder.\n",
-        enabled: agent.enabled,
         provider: agent.provider,
         model: agent.model,
         tools: agent.tools,
@@ -1714,7 +1708,6 @@ describe("bot desktop control and viewer", () => {
       instructions: "",
       provider: "soma",
       model: "default",
-      enabled: true,
       tools,
       mcpServers: [],
       delegates: [],
@@ -1887,7 +1880,6 @@ describe("job answer notifications", () => {
       instructions: "",
       provider: "soma",
       model: "default",
-      enabled: true,
       tools: ["desktop"],
       mcpServers: [],
       delegates: [],

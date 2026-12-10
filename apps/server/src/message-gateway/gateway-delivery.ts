@@ -144,12 +144,9 @@ export const receiptDelivery = Effect.fnUntraced(function* (
     }
     const agent = yield* agents.get(receipt.botId);
 
-    const chunks =
-      !agent || !agent.enabled
-        ? [
-            "The selected bot is unavailable or disabled. Enable it before sending another message.",
-          ]
-        : yield* botResponse(receipt, agent, generation);
+    const chunks = !agent
+      ? ["The selected bot is unavailable. Choose another bot."]
+      : yield* botResponse(receipt, agent, generation);
 
     if (chunks === null) {
       return false;

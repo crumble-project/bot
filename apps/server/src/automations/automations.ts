@@ -39,7 +39,7 @@ export type AutomationStarted = {
 export const automationOn = (
   schedule: Schedule,
   agent: Agent | null | undefined,
-) => schedule.enabled && agent?.enabled === true;
+) => schedule.enabled && !!agent;
 
 const requestOf = (schedule: Schedule, trigger: AutomationTrigger) =>
   trigger.kind === "event"

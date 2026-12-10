@@ -362,7 +362,6 @@ const requestBotTool = (agent: Agent, service: BotRequests["Service"]) =>
         instructions: args.instructions,
         provider: args.provider ?? agent.provider,
         model: args.model ?? agent.model,
-        enabled: true,
         mcpServers: args.mcpServers,
         inference: agent.inference,
       });

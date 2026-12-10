@@ -172,7 +172,6 @@ export class Bots extends Context.Service<
     readonly compact: (agentId: string) => Effect.Effect<string, AppError>;
     readonly abortChat: (agentId: string) => Effect.Effect<void, AppError>;
     readonly abort: (conversationId: string) => Effect.Effect<void, AppError>;
-    readonly stopAgent: (agentId: string) => Effect.Effect<void, AppError>;
     readonly deleteAgent: (id: string) => Effect.Effect<void, AppError>;
   }
 >()("crumble/bots/Bots") {

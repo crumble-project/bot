@@ -58,7 +58,7 @@ function ProfileSummary({ bot, onClose }: { bot: Bot; onClose: () => void }) {
       <LiveBotAvatar bot={bot} size={84} />
       <span className="font-heading text-lg font-semibold">{bot.name}</span>
       <span className="text-xs text-muted-foreground">
-        {bot.description || (bot.enabled ? "Ready" : "Paused")}
+        {bot.description || "Ready"}
       </span>
     </div>
   );

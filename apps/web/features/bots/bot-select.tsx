@@ -23,7 +23,7 @@ export function BotSelect({
     { value: "", label: optional ? "None" : "Choose a bot" },
     ...bots.map((bot) => ({
       value: bot.id,
-      label: bot.enabled ? bot.name : `${bot.name} (disabled)`,
+      label: bot.name,
     })),
     ...(value && !bots.some((bot) => bot.id === value)
       ? [{ value, label: "Deleted bot" }]

@@ -57,7 +57,6 @@ export class EventRunRepository extends Context.Service<
             and(
               eq(schedules.eventSourceId, event.sourceId),
               eq(schedules.enabled, true),
-              eq(agents.enabled, true),
             ),
           );
 

@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 import { chatQuery } from "@/features/chat/api";
 import type { ChatSnapshot } from "@/features/chat/api";
 import { queryClient } from "@/lib/api";
-import type { Bot } from "@/features/bots/api";
 import type { BotState } from "@/components/bot-avatar";
 
 export type Working = ChatSnapshot["working"];
@@ -40,14 +39,6 @@ export const workingLabel: Record<Working, string> = {
   failed: "Working",
 };
 
-export function botStatusLine(
-  bot: Pick<Bot, "enabled">,
-  working: boolean,
-  idle: string,
-) {
-  if (working) {
-    return "Working…";
-  }
-
-  return bot.enabled ? idle : "Paused";
+export function botStatusLine(working: boolean, idle: string) {
+  return working ? "Working…" : idle;
 }

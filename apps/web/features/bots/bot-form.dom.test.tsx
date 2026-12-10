@@ -253,7 +253,6 @@ test("saving after a background refresh uses the original revision and only chan
     id: "bot",
     name: "Bot",
     profileRevision: "original",
-    enabled: false,
     memory: "Original memory",
   });
   const view = await render(bot);

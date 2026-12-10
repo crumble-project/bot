@@ -105,7 +105,6 @@ function PinTile({
             className={cn(
               "max-w-full truncate text-center text-[11px] leading-[14px] text-muted-foreground group-data-active/pin:font-semibold group-data-active/pin:text-foreground",
               unread > 0 && "font-semibold text-foreground",
-              !bot.enabled && "opacity-60",
             )}
           >
             {bot.name}

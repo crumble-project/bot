@@ -92,7 +92,7 @@ function useDetails() {
 }
 
 function mentionableBots(bot: Bot, bots: Array<Bot>) {
-  return bots.filter((other) => other.enabled && other.id !== bot.id);
+  return bots.filter((other) => other.id !== bot.id);
 }
 
 function BotNotFound() {
@@ -126,15 +126,11 @@ function ChatHeader({
       >
         <LiveBotAvatar bot={bot} size={24} />
         <span className="truncate text-sm font-medium">{bot.name}</span>
-        {running ? (
+        {running && (
           <span
             title="Working…"
             className="size-1.5 shrink-0 animate-pulse rounded-full bg-bot-strong"
           />
-        ) : (
-          !bot.enabled && (
-            <span className="text-xs text-muted-foreground">Paused</span>
-          )
         )}
       </button>
     </header>
@@ -276,12 +272,7 @@ function ChatComposer({
         key={bot.id}
         draftKey={draftKey}
         uploadPath={`/v1/agents/${encodeURIComponent(bot.id)}/files`}
-        placeholder={
-          bot.enabled
-            ? `Message ${bot.name}`
-            : `${bot.name} is paused. Enable it in its profile.`
-        }
-        disabled={!bot.enabled}
+        placeholder={`Message ${bot.name}`}
         running={running}
         replyingTo={replyToOf(replyTo, bot.name)}
         onCancelReply={() => setReplyTo(null)}

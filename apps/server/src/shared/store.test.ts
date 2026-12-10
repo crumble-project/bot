@@ -26,7 +26,6 @@ const input = {
   instructions: "hello",
   provider: "openai" as const,
   model: "gpt-4.1",
-  enabled: true,
   tools: ["memory"],
   skills: [],
   mcpServers: [],
@@ -116,6 +115,26 @@ describe("Store", () => {
     }
   });
 
+  test("keeps a paused bot and its settings when the enabled flag is removed", () => {
+    const dir = make();
+    const first = new Store(dir);
+    const agent = first.createAgent(input);
+    first.close();
+
+    const db = new Database(join(dir, "store.sqlite"));
+    db.run(`ALTER TABLE agents ADD COLUMN enabled integer NOT NULL DEFAULT 1;
+      UPDATE agents SET enabled = 0;
+      DELETE FROM __drizzle_migrations WHERE name LIKE '%_remove_bot_enabled'`);
+    db.close();
+
+    const reopened = new Store(dir);
+    try {
+      expect(reopened.getAgent(agent.id)).toEqual(agent);
+    } finally {
+      reopened.close();
+    }
+  });
+
   test("upgrades skill provenance without changing existing skills", () => {
     const dir = make();
     const first = new Store(dir);
@@ -162,6 +181,7 @@ describe("Store", () => {
       ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN review_model text;
       ALTER TABLE agents ADD COLUMN review text;
+      ALTER TABLE agents ADD COLUMN enabled integer NOT NULL DEFAULT 1;
       DROP TABLE call_requests;
       ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
       ALTER TABLE skills ADD COLUMN origin text;
@@ -335,6 +355,7 @@ describe("Store", () => {
       ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
       ALTER TABLE agents ADD COLUMN review_model text;
       ALTER TABLE agents ADD COLUMN review text;
+      ALTER TABLE agents ADD COLUMN enabled integer NOT NULL DEFAULT 1;
       DROP TABLE call_requests;
       ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
       ALTER TABLE skills ADD COLUMN copied_from_skill_id text;

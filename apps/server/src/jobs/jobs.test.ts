@@ -28,7 +28,6 @@ const bot: Agent = {
   memory: "",
   provider: "faux" as any,
   model: "test-model",
-  enabled: true,
   tools: [],
   mcpServers: [],
   delegates: [],

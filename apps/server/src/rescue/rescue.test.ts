@@ -1462,18 +1462,9 @@ test.serial("revoking one connection leaves the other valid", async () => {
 });
 
 test.serial("lists bots for a connection token", async () => {
-  const { url, jsonHeaders, issue, createBot } =
-    await connectedOwner("rescue-bots");
+  const { url, issue, createBot } = await connectedOwner("rescue-bots");
   const ada = await createBot("Ada");
   const bert = await createBot("Bert");
-
-  const paused = await fetch(url(`/v1/agents/${bert.id}`), {
-    method: "PATCH",
-    headers: jsonHeaders,
-    body: JSON.stringify({ enabled: false }),
-  });
-
-  expect(paused.status).toBe(200);
 
   const connection = await issue();
 
@@ -1488,8 +1479,8 @@ test.serial("lists bots for a connection token", async () => {
 
   expect(body.bots.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual(
     [
-      { id: ada.id, name: "Ada", enabled: true },
-      { id: bert.id, name: "Bert", enabled: false },
+      { id: ada.id, name: "Ada" },
+      { id: bert.id, name: "Bert" },
     ].toSorted((a, b) => a.id.localeCompare(b.id)),
   );
   expect(rescueBotsResponse.parse(body).bots).toHaveLength(2);
@@ -1654,7 +1645,6 @@ test("schema foreign keys enforce ON DELETE SET NULL and ON DELETE CASCADE", () 
     instructions: "",
     provider: "faux",
     model: "chat",
-    enabled: true,
     tools: [],
     mcpServers: [],
     delegates: [],

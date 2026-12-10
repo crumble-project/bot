@@ -11,7 +11,6 @@ export function agentFixture(
     memory: "",
     provider: "test",
     model: "test",
-    enabled: true,
     status: "idle",
     tools: [],
     mcpServers: [],

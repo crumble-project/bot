@@ -104,7 +104,7 @@ function defaultBotId(task: RescueTask, bots: Array<Bot>): string | null {
     return task.botId;
   }
 
-  return bots.find((bot) => bot.enabled)?.id ?? bots[0]?.id ?? null;
+  return bots[0]?.id ?? null;
 }
 
 function RescueTokenSheet({

@@ -41,7 +41,7 @@ export const jobTools = Layer.effectDiscard(
     const working = Effect.fnUntraced(function* (agentId: string) {
       const agent = yield* agents.get(agentId);
 
-      if (!agent?.enabled) {
+      if (!agent) {
         return false;
       }
 

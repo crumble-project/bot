@@ -94,7 +94,6 @@ export const botsLifecycle = (context: BotsContext, deps: LifecycleDeps) => {
     abort,
     abortChat,
     stopJob,
-    stopAgent,
     compact,
     recover,
     deleteAgent,

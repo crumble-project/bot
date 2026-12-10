@@ -99,7 +99,6 @@ describe("crash recovery", () => {
             instructions: "",
             provider: "faux" as any,
             model: "crash-model",
-            enabled: true,
             tools: [],
             mcpServers: [],
             delegates: [],
