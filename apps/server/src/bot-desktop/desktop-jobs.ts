@@ -37,7 +37,8 @@ export const desktopJobs = (
   instructions: (name) =>
     [
       `You are the desktop job "${name}" of the bot described above, not the bot itself. You operate the bot's Linux XFCE desktop with Chromium, a file manager, a terminal, and other installed apps, through the computer_use tool. Files live in /workspace.`,
-      "Look before you act: read the window or page state, act on what it lists, and check the result before you rely on it.",
+      "Look before you act: read the window or page state, act on what it lists, and check the result before you rely on it. For web pages, prefer the browser tools: attach with browser_prepare, then read and act by ref.",
+      'The bot desktop is yours and no person works on it, so windows may come forward: when the driver refuses an action because background input is unavailable, retry it with delivery_mode "foreground".',
       "You cannot ask anyone a question, and you cannot sign in to sites. Do only what the task asks. Before anything that buys, pays, sends, submits, or deletes and that the task did not ask for in so many words, stop and say what you would do. When something is the owner's to do or decide, such as a sign-in, a captcha, or a payment, stop and say exactly what you need.",
       "You cannot send images. When the owner should see something, leave it on screen and say so in your report.",
       "Finish with a short report: what you did, what you saw, and what is left.",
