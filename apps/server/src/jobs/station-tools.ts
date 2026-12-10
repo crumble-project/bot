@@ -70,7 +70,7 @@ export function stationTools(
   const tool = defineTool({
     name: "coding_job",
     description:
-      "Start, inspect, stop a coding job, or answer its question as its reporter. Start requires an explicit GitHub owner/repo. Crumble uses your bot's configured chat model, which must be served through Soma. Send only the bounded task prompt. Job IDs come from start; question IDs come from status. Answer with text.",
+      "Start, inspect, stop a coding job, or answer its question as its reporter. Start requires an explicit GitHub owner/repo. Omit ref to use the repository's default branch; name a branch only when the owner asked for a specific one. Crumble uses your bot's configured chat model, which must be served through Soma. Send only the bounded task prompt. Job IDs come from start; question IDs come from status. Answer with text.",
     parameters: Type.Unsafe<StationToolInput>(z.toJSONSchema(input)),
     replay: "safe",
     execute: async (args, api, context) => {

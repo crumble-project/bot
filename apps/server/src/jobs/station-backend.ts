@@ -62,8 +62,8 @@ export function makeStationBackend({
     snapshot(input: {
       agentId: string;
       repository: string;
-      ref: string;
-    }): Promise<{ base: string; bundle: string }>;
+      ref?: string;
+    }): Promise<{ baseRef: string; base: string; bundle: string }>;
     publishResult(input: StationPublishInput): Promise<StationPublication>;
   };
   deliver: (
@@ -152,23 +152,27 @@ export function makeStationBackend({
     start: Effect.fnUntraced(
       function* (input, caller) {
         let row = yield* store.get(owner, input.id);
-        const repo = `${input.owner}/${input.repo}`,
-          ref = input.ref ?? "main";
-        const digest = createHash("sha256")
-          .update(
-            JSON.stringify([
-              caller.agentId,
-              repo,
-              ref,
-              input.prompt,
-              input.model,
-              input.reporter ?? null,
-            ]),
-          )
-          .digest("hex");
+        const repo = `${input.owner}/${input.repo}`;
+        const digest = (ref: string) =>
+          createHash("sha256")
+            .update(
+              JSON.stringify([
+                caller.agentId,
+                repo,
+                ref,
+                input.prompt,
+                input.model,
+                input.reporter ?? null,
+              ]),
+            )
+            .digest("hex");
         if (!row) {
           const snapshot = yield* attempt(() =>
-            git.snapshot({ agentId: caller.agentId, repository: repo, ref }),
+            git.snapshot({
+              agentId: caller.agentId,
+              repository: repo,
+              ...(input.ref !== undefined && { ref: input.ref }),
+            }),
           );
           yield* store.reserve({
             owner,
@@ -176,14 +180,15 @@ export function makeStationBackend({
             agentId: caller.agentId,
             name: input.id,
             repo,
-            ref,
-            digest,
+            ref: snapshot.baseRef,
+            digest: digest(snapshot.baseRef),
             base: snapshot.base,
             reporter: input.reporter ? JSON.stringify(input.reporter) : null,
             start: {
               owner,
               id: input.id,
-              ...snapshot,
+              base: snapshot.base,
+              bundle: snapshot.bundle,
               prompt: input.prompt,
               model: input.model,
             },
@@ -193,7 +198,7 @@ export function makeStationBackend({
         if (!row || row.agentId !== caller.agentId) {
           return yield* new NotFound({ message: "Unknown Station job" });
         }
-        if (row.digest !== digest) {
+        if (row.digest !== digest(input.ref ?? row.ref)) {
           return yield* new Conflict({ message: "Station start changed" });
         }
         let job = row.card;

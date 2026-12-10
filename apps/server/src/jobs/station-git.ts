@@ -137,23 +137,51 @@ export const makeStationGit = (dependencies: Dependencies) => {
   const snapshot = async (input: {
     agentId: string;
     repository: string;
-    ref: string;
+    ref?: string;
   }) => {
     const { repository } = input;
     const identity =
       (await dependencies.machine(input.agentId)) ??
       (await dependencies.identity(input.agentId, repository));
     return withRepository(identity, repository, async (git, directory) => {
-      await git("check-ref-format", `refs/heads/${input.ref}`);
-      const base = await git(
-        "rev-parse",
-        "--verify",
-        `refs/remotes/origin/${input.ref}^{commit}`,
-      );
+      if (!(await git("rev-list", "--all", "--max-count=1"))) {
+        throw new Error(
+          `Cannot start a coding job on ${repository}: the repository has no commits yet. Push an initial commit, then try again.`,
+        );
+      }
+      const defaultRef = await git(
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+      ).catch((error: unknown) => {
+        throw new Error(
+          `Cannot determine the default branch of ${repository} from origin/HEAD. Set a default branch in GitHub and try again.`,
+          { cause: error },
+        );
+      });
+      const defaultBranch = defaultRef.slice("refs/remotes/origin/".length);
+      const baseRef = input.ref ?? defaultBranch;
+      let base: string;
+      try {
+        await git("check-ref-format", `refs/heads/${baseRef}`);
+        base = await git(
+          "rev-parse",
+          "--verify",
+          `refs/remotes/origin/${baseRef}^{commit}`,
+        );
+      } catch (error) {
+        throw new Error(
+          `Cannot resolve branch "${baseRef}" in ${repository}. The repository's default branch is "${defaultBranch}". Omit ref to use it, or choose an existing branch.`,
+          { cause: error },
+        );
+      }
       await git("update-ref", snapshotRef, base);
       const path = join(directory, "snapshot.bundle");
       await git("bundle", "create", path, snapshotRef);
-      return { base, bundle: (await readFile(path)).toString("base64") };
+      return {
+        baseRef,
+        base,
+        bundle: (await readFile(path)).toString("base64"),
+      };
     });
   };
   const publish = async (

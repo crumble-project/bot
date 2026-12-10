@@ -49,6 +49,11 @@ model isn't available through Soma, no job starts. Choose a Soma chat model
 in the bot's settings before trying again. Configure the optional
 [Station connection](/self-hosting/configuration#station-coding-jobs) first.
 
+Jobs start from the repository's default branch unless you request a specific
+branch. Crumble records that branch as the target for publication, even if the
+default changes later. If a requested branch doesn't exist, the error names the
+default branch. Empty repositories need an initial commit before a job can start.
+
 Station jobs don't share the bot's persistent workspace. They don't receive
 chat history, memory, skills, workspace notes, or library access. They receive
 no grants: no Crumble credentials, GitHub tokens, signing keys, or Soma tokens.
