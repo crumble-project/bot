@@ -54,7 +54,7 @@ export const stationLayer = (owner: string) =>
       const reporter = yield* stationReporter;
       yield* (yield* BotExtensions).register(82, (agent) =>
         agent.enabled
-          ? [stationTools(agent.id, { ...backend.io, reporter })]
+          ? [stationTools(agent.id, { ...backend.io, reporter }, agent)]
           : [],
       );
       yield* backend.poll.pipe(

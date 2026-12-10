@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Clock, Effect, ManagedRuntime } from "effect";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { createModels } from "@earendil-works/pi-ai";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import type { ToolExecutionApi } from "@earendil-works/pi-durable";
+import { stationTools } from "./station-tools";
 import { ProductDatabase } from "../shared/product-database";
 import { stationStore, STATION_RETENTION_MS } from "./station-store";
 import { makeStationBackend } from "./station-backend";
@@ -136,6 +140,54 @@ async function fixture() {
     },
   };
 }
+test("a coding job starts with the bot's canonical Soma chat model without model input", async () => {
+  const f = await fixture();
+  const model = { provider: "soma", model: "chatgpt/gpt-6.1-sol" };
+  const models = createModels();
+  models.setProvider(
+    fauxProvider({ provider: "soma", models: [{ id: model.model }] }).provider,
+  );
+  const tool = stationTools(
+    "bot",
+    { ...f.io, reporter: async () => undefined },
+    model,
+  ).tools![0]!;
+  await tool.execute(
+    { action: "start", owner: "org", repo: "repo", prompt: "Task" },
+    {
+      taskId: "task",
+      conversationId: "chat",
+      models,
+    } as unknown as ToolExecutionApi,
+    BACKGROUND_CONTEXT,
+  );
+  expect(f.requests).toEqual([
+    expect.objectContaining({ model: model.model, prompt: "Task" }),
+  ]);
+});
+
+test("a non-Soma bot receives instructions to change its chat model before Station is contacted", async () => {
+  const f = await fixture();
+  const tool = stationTools(
+    "bot",
+    { ...f.io, reporter: async () => undefined },
+    { provider: "openai", model: "gpt-6.1-sol" },
+  ).tools![0]!;
+  await expect(
+    tool.execute(
+      { action: "start", owner: "org", repo: "repo", prompt: "Task" },
+      {
+        taskId: "task",
+        conversationId: "chat",
+        models: createModels(),
+      } as unknown as ToolExecutionApi,
+      BACKGROUND_CONTEXT,
+    ),
+  ).rejects.toThrow("choose a Soma chat model in this bot's settings");
+  expect(f.attempts).toEqual([]);
+  expect(await f.run(f.store.list("account", "bot"))).toEqual([]);
+});
+
 test("an explicit retry uses the reserved start and discards its accepted payload", async () => {
   const f = await fixture();
   f.offline(true);

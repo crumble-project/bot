@@ -21,10 +21,10 @@ const start = {
   owner: "crumble-project",
   repo: "bot",
   prompt: "Fix the parser",
-  model: "anthropic/claude-sonnet-4-6",
 };
+const chatModel = { provider: "soma", model: "chatgpt/gpt-6.1-sol" };
 
-function setup() {
+function setup(model = chatModel) {
   const saved = new Map<string, Parameters<StationToolIO["start"]>[0]>();
   const answers = new Map<string, Array<number> | string>();
   const stopped = new Set<string>();
@@ -56,7 +56,8 @@ function setup() {
   };
   const models = createModels();
   models.setProvider(
-    fauxProvider({ provider: "soma", models: [{ id: start.model }] }).provider,
+    fauxProvider({ provider: "soma", models: [{ id: chatModel.model }] })
+      .provider,
   );
   const api = (taskId: string, conversationId: string) =>
     ({
@@ -65,7 +66,7 @@ function setup() {
       models,
     }) as unknown as ToolExecutionApi;
   function tool(agentId: string) {
-    return stationTools(agentId, io).tools![0]!;
+    return stationTools(agentId, io, model).tools![0]!;
   }
   async function run(
     args: unknown,
@@ -89,7 +90,7 @@ test("Pi dispatches a registered coding job and returns its receipt to the model
   const f = setup();
   const faux = fauxProvider({
     provider: "soma",
-    models: [{ id: start.model }],
+    models: [{ id: chatModel.model }],
   });
   let received = "";
   faux.setResponses([
@@ -102,7 +103,18 @@ test("Pi dispatches a registered coding job and returns its receipt to the model
     },
   ]);
   f.models.setProvider(faux.provider);
-  const extension = stationTools("worker", f.io);
+  const extension = stationTools("worker", f.io, chatModel);
+  const schema = extension.tools![0]!.parameters as unknown as {
+    oneOf: Array<{
+      properties: { action: { const: string }; model?: unknown };
+      required: string[];
+    }>;
+  };
+  const startSchema = schema.oneOf.find(
+    (branch) => branch.properties.action.const === "start",
+  )!;
+  expect(startSchema.required).not.toContain("model");
+  expect(startSchema.properties).not.toHaveProperty("model");
   const registry = createRegistry();
   registry.install(extension);
   const harness = await Harness.open(
@@ -114,7 +126,7 @@ test("Pi dispatches a registered coding job and returns its receipt to the model
     const root = await harness.root(BACKGROUND_CONTEXT);
     await root.configure(
       {
-        model: { provider: "soma", modelId: start.model },
+        model: { provider: "soma", modelId: chatModel.model },
         tools: extension.tools!,
       },
       BACKGROUND_CONTEXT,
@@ -177,20 +189,20 @@ test("owner chat starts do not invent a reporter", async () => {
 test.each(["sonnet", "claude-sonnet-4-6", "soma/anthropic/claude-sonnet-4-6"])(
   "rejects undiscovered or aliased model %s",
   async (model) => {
-    const f = setup();
-    await expect(f.run({ ...start, model })).rejects.toThrow("canonical Soma");
+    const f = setup({ provider: "soma", model });
+    await expect(f.run(start)).rejects.toThrow("choose a Soma chat model");
     expect([...f.saved.values()]).toEqual([]);
   },
 );
 
-test("a model from another provider cannot authorize a Station start", async () => {
+test("a matching model ID advertised only by another provider cannot authorize a Station start", async () => {
   const f = setup();
   f.models.setProvider(fauxProvider({ provider: "soma", models: [] }).provider);
   f.models.setProvider(
-    fauxProvider({ provider: "openai", models: [{ id: start.model }] })
+    fauxProvider({ provider: "openai", models: [{ id: chatModel.model }] })
       .provider,
   );
-  await expect(f.run(start)).rejects.toThrow("canonical Soma");
+  await expect(f.run(start)).rejects.toThrow("choose a Soma chat model");
 });
 
 test.each([
@@ -200,6 +212,7 @@ test.each([
   { ...start, prompt: " " },
   { ...start, prompt: "x".repeat(MAX_MESSAGE_CHARS + 1) },
   { ...start, reporter: { agentId: "forged" } },
+  { ...start, model: chatModel.model },
 ])("rejects invalid starts without submitting backend work", async (args) => {
   const f = setup();
   await expect(f.run(args)).rejects.toThrow();
