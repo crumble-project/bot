@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { GitHubApps } from "../github-apps/github-apps";
@@ -110,7 +111,7 @@ export const makeStationGit = (dependencies: Dependencies) => {
       directory: string,
     ) => Promise<T>,
   ) => {
-    const root = dependencies.root ?? join(process.cwd(), ".station-tmp");
+    const root = dependencies.root ?? tmpdir();
     await mkdir(root, { recursive: true });
     const directory = await mkdtemp(join(root, "git-"));
     try {

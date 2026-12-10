@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix Station repository snapshots and publication in the server image: use a fresh OS temporary directory, removed after success or failure, instead of writing under `/app`. The image now includes Git and CA certificates for repository operations.
+
 - Fix Station coding job starts: Crumble uses the bot's configured Soma chat model, so the bot no longer needs to discover or supply a model ID. Bots without a chat model available through Soma receive instructions to change their settings before any job is sent.
 
 - Add optional Station coding jobs, off by default. Configure `CRUMBLE_STATION_URL` and `CRUMBLE_STATION_TOKEN`; Pi chat and direct workspace tools are unchanged. Jobs receive a bounded task prompt and repository snapshot, with no credential or provider-token grants. Repository assignments are untrusted hints: Crumble checks the assigned machine account's current GitHub repository push access at publish time, publishes a signed commit and pull request once when authorized, and otherwise returns a patch. Job questions, status, projected activity, Stop, patch review, and downloads are available in the web app. Activity and artifacts are retained for 30 days. Desktop jobs remain deferred.

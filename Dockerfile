@@ -9,6 +9,9 @@ RUN bun install --frozen-lockfile --production
 FROM oven/bun:1.4
 WORKDIR /app
 
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
 ENV NODE_ENV=production \
     CRUMBLE_HOST=0.0.0.0 \
     CRUMBLE_PORT=7337 \
