@@ -1,7 +1,5 @@
 import { Effect } from "effect";
 import { McpServerRepository } from "../integrations/mcp-server-repository";
-import { OWNER } from "../shared/change-by";
-import { SkillRepository } from "../skills/skill-repository";
 import { AgentRepository } from "../bot-store/agent-repository";
 
 export const duplicateAgent = Effect.fn("duplicateAgent")(function* (
@@ -10,7 +8,6 @@ export const duplicateAgent = Effect.fn("duplicateAgent")(function* (
 ) {
   const agents = yield* AgentRepository;
   const servers = yield* McpServerRepository;
-  const skills = yield* SkillRepository;
   const original = yield* agents.get(agentId);
 
   if (!original) {
@@ -30,19 +27,6 @@ export const duplicateAgent = Effect.fn("duplicateAgent")(function* (
     mcpServers,
     name: name ?? `${original.name} Copy`,
   });
-
-  for (const skill of yield* skills.list(original.id)) {
-    yield* skills.create(
-      {
-        ...skill,
-        agentId: copy.id,
-        sourceExecutionId: null,
-        pinned: skill.pinned,
-      },
-      undefined,
-      OWNER,
-    );
-  }
 
   return yield* agents.get(copy.id);
 });

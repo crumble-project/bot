@@ -6,7 +6,6 @@ import type { Register } from "../contract/route";
 import { agentInput, expectedProfileRevision } from "../contract/agents";
 import type { McpServerRepository } from "../integrations/mcp-server-repository";
 import type { McpServers } from "../integrations/mcp-servers";
-import { SkillRepository } from "../skills/skill-repository";
 import { encodeFolder } from "../bot-store/portable-folder";
 import { importAgentFolder, updateAgentFolder } from "./agent-folder";
 import { AgentRepository } from "../bot-store/agent-repository";
@@ -16,10 +15,7 @@ import type { BotsAccess } from "./bots";
 import type { Workspaces } from "../workspaces/workspace";
 
 type AgentRoutesOptions = {
-  register: Register<
-    Env,
-    AgentRepository | McpServerRepository | McpServers | SkillRepository
-  >;
+  register: Register<Env, AgentRepository | McpServerRepository | McpServers>;
   service: BotsAccess;
   provider: { parse(value: string): string };
   workspaces: Workspaces | undefined;
@@ -56,8 +52,7 @@ const registerAgentDefinitionRoutes = (options: AgentRoutesOptions) => {
   });
   register(routes.downloadAgentFolder, function* (c) {
     const agent = service.agent(c.req.param("id"));
-    const skills = yield* SkillRepository;
-    const files = encodeFolder(agent, yield* skills.list(agent.id));
+    const files = encodeFolder(agent);
     const archive = new Bun.Archive(
       Object.fromEntries(files.map(({ path, content }) => [path, content])),
     );
