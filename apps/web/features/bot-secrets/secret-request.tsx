@@ -1,7 +1,5 @@
 import { useState } from "react";
-import type { ComponentType, ReactNode, Ref } from "react";
-import type { ReplyReference } from "@crumble/server/contract/push";
-import { ReplyAttention } from "@/features/chat/reply-attention";
+import type { ComponentType, ReactNode } from "react";
 import type { UseQueryOptions } from "@tanstack/react-query";
 import type { TablerIcon } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
@@ -21,7 +19,6 @@ function SecretRequestCard<D, R extends AskedRequest>({
   query,
   requestsOf,
   savedOf,
-  references,
   children,
 }: {
   icon: TablerIcon;
@@ -29,8 +26,7 @@ function SecretRequestCard<D, R extends AskedRequest>({
   query: UseQueryOptions<D, Error, D, Array<string>>;
   requestsOf: (data: D) => Array<R>;
   savedOf: (data: D) => Array<Named>;
-  references: ReadonlyArray<ReplyReference>;
-  children: (request: R, ref: Ref<HTMLDivElement>) => ReactNode;
+  children: (request: R) => ReactNode;
 }) {
   const waitingIn = (data: D) =>
     requestsOf(data).find(
@@ -45,37 +41,18 @@ function SecretRequestCard<D, R extends AskedRequest>({
   );
 
   const waiting = data && waitingIn(data);
-  const [element, setElement] = useState<HTMLDivElement | null>(null);
-
-  const attention = (
-    <ReplyAttention
-      element={element}
-      ready={reading === null && data !== undefined}
-      references={references}
-    />
-  );
-
   if (waiting) {
-    return (
-      <>
-        {attention}
-        {children(waiting, setElement)}
-      </>
-    );
+    return children(waiting);
   }
 
   const saved = data && savedOf(data).some((item) => item.name === asked.name);
 
   return (
-    <>
-      {attention}
-      <SettledCard
-        ref={setElement}
-        icon={icon}
-        title={asked.name}
-        outcome={reading ?? (saved ? "Saved" : "Declined")}
-      />
-    </>
+    <SettledCard
+      icon={icon}
+      title={asked.name}
+      outcome={reading ?? (saved ? "Saved" : "Declined")}
+    />
   );
 }
 
@@ -122,7 +99,6 @@ export function SecretRequestPending({
   pathOf,
   refresh,
   addLabel,
-  cardRef,
   children,
 }: {
   icon: TablerIcon;
@@ -131,17 +107,13 @@ export function SecretRequestPending({
   pathOf: Parameters<typeof useSecretActions>[0];
   refresh: (botId: string) => Promise<void>;
   addLabel: string;
-  cardRef?: Ref<HTMLDivElement>;
   children: (onClose: () => void) => ReactNode;
 }) {
   const [adding, setAdding] = useState(false);
   const { decline } = useSecretActions(pathOf, refresh);
 
   return (
-    <div
-      ref={cardRef}
-      className="flex w-full max-w-sm flex-col gap-3 rounded-xl border p-4"
-    >
+    <div className="flex w-full max-w-sm flex-col gap-3 rounded-xl border p-4">
       <SecretRequestHeading icon={Icon} request={request} />
       {decline.isError && (
         <p className="text-xs text-destructive">{decline.error.message}</p>
@@ -193,19 +165,17 @@ export const secretRequestResult = <D, R extends AskedRequest>({
 }) =>
   messageCard(
     (message) => toolDetailsOf(message, ownerRequestDetails, tool),
-    ({ result, chat: { botId, replyReferences = [] } }) => (
+    ({ result, chat: { botId } }) => (
       <SecretRequestCard
         icon={icon}
         asked={result}
         query={query(botId)}
         requestsOf={requestsOf}
         savedOf={savedOf}
-        references={replyReferences}
       >
-        {(request, cardRef) => (
+        {(request) => (
           <SecretRequestPending
             icon={icon}
-            cardRef={cardRef}
             request={request}
             botId={botId}
             pathOf={pathOf}

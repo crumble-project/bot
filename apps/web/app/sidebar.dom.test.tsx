@@ -306,7 +306,6 @@ test("marks bots with unread replies", async () => {
         {
           type: "reply",
           eventId,
-          serverId: "server",
           agentId,
           agentName: agentId,
           entryId: null,
