@@ -26,8 +26,8 @@
     "@hono/bun": "1.0.1",
     "@hono/zod-openapi": "1.6.3",
     "@novnc/novnc": "1.7.0",
-    "@peculiar/x509": "^3.1.0",
     "apns2": "^14.0.0",
+    "asn1js": "4.0.0",
     "better-auth": "^1.7.14",
     "cron-parser": "5.10.2",
     "cronstrue": "3.38.0",
@@ -40,7 +40,7 @@
     "open-bot-avatar": "file:../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz",
     "otpauth": "^9.6.0",
     "pele": "1.9.0",
-    "reflect-metadata": "^0.2.2",
+    "pkijs": "4.0.0",
     "unpdf": "2.1.0",
     "zod": "4.6.7"
   },
