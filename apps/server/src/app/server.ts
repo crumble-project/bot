@@ -80,8 +80,9 @@ function hostedResponse(
   return undefined;
 }
 
-const SIGN_IN_RETURN_PATHS = new Set([
+const SIGN_IN_NAVIGATION_PATHS = new Set([
   "/api/auth/callback/authentik",
+  "/api/auth/native/start",
   "/api/auth/native/complete",
 ]);
 
@@ -468,13 +469,13 @@ const requestHandler =
     }
     const requestOrigin = request.headers.get("origin");
 
-    const signInReturn =
+    const signInNavigation =
       request.method === "GET" &&
       requestOrigin === null &&
-      SIGN_IN_RETURN_PATHS.has(path);
+      SIGN_IN_NAVIGATION_PATHS.has(path);
 
     if (
-      !signInReturn &&
+      !signInNavigation &&
       untrustedOrigin(request, requestOrigin, state.trustedOrigins)
     ) {
       return Response.json({ error: "Untrusted origin" }, { status: 403 });

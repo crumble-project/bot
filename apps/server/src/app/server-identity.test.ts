@@ -225,8 +225,9 @@ test.serial(
           state: "app-state",
           code_challenge: "c".repeat(43),
         })}`,
-        { redirect: "manual" },
+        { redirect: "manual", headers: { "sec-fetch-site": "cross-site" } },
       );
+      expect(nativeStart.status).toBe(302);
       const complete = new URL(
         nativeStart.headers.get("location")!,
       ).searchParams.get("next")!;

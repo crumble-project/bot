@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: a first sign-in from the iOS, macOS, or Android app no longer ends in **Untrusted origin** when Authentik runs on a different site than Crumble. Signing in to the web app in the same browser first was the workaround.
+- Fixed: signing in from the iOS, macOS, or Android app no longer ends in **Untrusted origin**. The server refused the sign-in page when the app opened it in the browser, and again on the way back from Authentik when Authentik runs on a different site than Crumble.
 
 ## 0.8.0
 
