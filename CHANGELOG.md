@@ -4,9 +4,11 @@
 
 - Add optional GitHub, Stripe, and Standard Webhooks signature checks for event sources, with encrypted or password-manager signing secrets and rejected counts.
 
+## 0.8.0
+
 - Bots are instructed to delegate multi-step workspace work, including API exploration, debugging, and scripts, to coding jobs, keeping quick, bounded actions in chat.
 
-- Breaking: bots can no longer be paused. Every bot is always active, so a bot that was paused is active again after upgrading and its automations run again; pause or delete those automations first if they must not run. The `enabled` field is gone from bot requests and responses, including `GET /v1/rescue/bots`. A request that still sends `enabled` is accepted and the field is ignored. A bot imported from a folder is active immediately instead of starting disabled. The web UI no longer shows a **Paused** status or dims paused bots.
+- Breaking: bots can no longer be paused. Every bot is always active, so a bot that was paused is active again after upgrading and its automations run again; pause or delete those automations first if they must not run. The `enabled` field is gone from bot requests and responses. A request that still sends `enabled` is accepted and the field is ignored. A bot imported from a folder is active immediately instead of starting disabled. The web UI no longer shows a **Paused** status or dims paused bots.
 
 - Desktop jobs are back, running in-process on Pi like coding jobs. On a server with a bot desktop, a bot starts one with its `desktop` tool: a background agent that operates the bot desktop with mouse and keyboard and reports to the bot chat. One desktop job works at a time; the bot desktop starts when the job does, and you can watch it and take control, which pauses the job's actions until you hand control back. The job runs with the bot's desktop model when one is set. Two things earlier desktop jobs had are missing: a job doesn't fill logins, so it stops and reports when a page needs a sign-in and bots no longer ask for logins, and no intent check reviews or holds its actions, so the job and the bot are only instructed to stop before anything that buys, sends, submits, or deletes. Over the API: `GET /v1/agents/{id}/desktop-jobs` and `.../{name}/history` return jobs and their steps, the new `POST .../{name}/cancel` stops a job's current work, and `GET /v1/capabilities` lists `desktop` in `jobKinds` on a server with a bot desktop. The web job pane's **Stop** button works for desktop jobs too.
 
@@ -25,10 +27,6 @@
 - Bots can read and edit their own `SOUL.md`, `MEMORY.md`, and `avatar.json` in chat.
 - Built-in capabilities are available to every bot without per-bot switches. Coding and desktop jobs are unavailable until Station integration, and integrations still need configuration. Bot requests still require your approval before a new bot is created.
 - Open chats use current profile content on the next turn. The profile editor, folder update, and bot profile file edits report conflicts instead of silently overwriting newer edits.
-
-- A bot that receives a Rescue task now works on it. `POST /v1/rescue/tasks/{gliaTaskId}/delegate` and `POST /v1/rescue-tasks/{id}/delegate` accept an optional `instruction` of up to 4000 characters, which Crumble posts to the bot's main chat; the web app's delegate sheet has an **Instruction** field. The bot drives the coding agent with the new `rescue_task` tool (`state`, `send`, `answer`, `abort`) and is told when the agent finishes, asks a question, or loses its connection, and when you take control back. See [Rescue](https://docs.crumbli.ng/concepts/rescue#what-the-bot-does-with-a-task).
-
-- Rescue keeps one connection per computer. `POST /v1/rescue-connection/token` takes an optional `label` and no longer revokes earlier connections, `GET /v1/rescue-connection` lists them as `connections`, and `DELETE /v1/rescue-connection/{id}` revokes one; `DELETE /v1/rescue-connection` still revokes all. **Settings** > **Rescue** lists the computers with a **Revoke** button each and confirms `glia rescue connect` from the browser with **Connect this computer**. Glia can list bots with `GET /v1/rescue/bots` and change control with `POST /v1/rescue/tasks/{gliaTaskId}/delegate` and `/take-control`, all with its connection token. See [Rescue](https://docs.crumbli.ng/concepts/rescue).
 
 - Choose bot and desktop-job models from a dropdown instead of typing model IDs. Existing saved model selections stay unchanged.
 

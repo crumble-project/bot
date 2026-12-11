@@ -15,7 +15,6 @@ import type { Runner } from "../shared/runner";
 import { MAX_MESSAGE_BODY } from "../shared/attachment-rules";
 import { MAX_FILE_BYTES } from "../files/library";
 import { fileName, fileTooLarge } from "../files/files-api";
-import { RESCUE_PREFIX } from "../rescue/rescue-api";
 import { isZodSchema } from "../shared/zod-guards";
 
 const requiredBody = (definition: RouteConfig) => {
@@ -144,10 +143,6 @@ export const limitBodies = <E extends Env>(app: OpenAPIHono<E>) => {
   const folderBodyLimit = bodyLimit({ maxSize: MAX_AGENT_FOLDER_JSON_BYTES });
 
   app.use("*", (c: Context<E, "*", object>, next) => {
-    if (c.req.path.startsWith(RESCUE_PREFIX)) {
-      return next();
-    }
-
     if (
       (c.req.method === "POST" &&
         c.req.path === routes.importAgentFolder.getRoutingPath()) ||

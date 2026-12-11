@@ -18,7 +18,7 @@
     },
     "apps/server": {
       "name": "@crumble/server",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "dependencies": {
         "@1password/sdk": "0.6.0",
         "@better-auth/passkey": "1.7.30",

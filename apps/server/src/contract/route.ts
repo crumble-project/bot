@@ -96,17 +96,3 @@ export function define<const R extends RouteConfig>(config: R) {
     responses: { ...errors, ...config.responses },
   });
 }
-
-export function defineRescue<const R extends RouteConfig>(config: R) {
-  const security: NonNullable<RouteConfig["security"]> = [{ RescueToken: [] }];
-
-  return createRoute({
-    ...config,
-    security,
-    responses: {
-      ...errors,
-      401: json(error, "Missing, revoked, or unauthorized rescue token"),
-      ...config.responses,
-    },
-  });
-}

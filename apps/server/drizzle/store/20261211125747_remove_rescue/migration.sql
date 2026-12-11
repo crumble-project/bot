@@ -1,0 +1,11 @@
+DROP INDEX IF EXISTS `rescue_artifacts_task_name`;
+DROP INDEX IF EXISTS `rescue_artifacts_sha256`;
+DROP INDEX IF EXISTS `rescue_connections_token_hash`;
+DROP INDEX IF EXISTS `rescue_connections_status`;
+DROP INDEX IF EXISTS `rescue_tasks_glia_task_id`;
+DROP INDEX IF EXISTS `rescue_tasks_upload_token_hash`;
+DROP INDEX IF EXISTS `rescue_tasks_control_token_hash`;
+DROP INDEX IF EXISTS `rescue_tasks_created_at`;
+DROP TABLE `rescue_artifacts`;
+DROP TABLE `rescue_connections`;
+DROP TABLE `rescue_tasks`;

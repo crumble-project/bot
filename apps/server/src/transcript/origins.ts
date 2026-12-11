@@ -16,7 +16,6 @@ export type InputOrigin =
   | { kind: "files" }
   | { kind: "bot_request" }
   | { kind: "review" }
-  | { kind: "rescue" }
   | { kind: JobKindName; name: string };
 
 export const isBotOrigin = (origin: { kind: string } | undefined) =>
@@ -38,7 +37,6 @@ const REQUEST_SOURCES: Record<
   files: undefined,
   bot_request: undefined,
   review: undefined,
-  rescue: undefined,
   coding: undefined,
   desktop: undefined,
 };
@@ -60,7 +58,6 @@ export type TurnSource =
   | { kind: "credential"; name: string }
   | { kind: "files" }
   | { kind: "bot_request" }
-  | { kind: "rescue" }
   | { kind: JobKindName; name: string }
   | { kind: "owner"; via?: string };
 
@@ -100,10 +97,6 @@ export function turnSource({
 
   if (request.kind === "gateway") {
     return { kind: "owner", via: request.adapterId };
-  }
-
-  if (request.kind === "rescue") {
-    return { kind: "rescue" };
   }
 
   if (request.kind === "job-report") {

@@ -69,9 +69,6 @@ import { MessageGateway } from "../message-gateway/message-gateway";
 import { EventRelay } from "../event-sources/event-relay";
 import { EventSources } from "../event-sources/event-sources";
 import { EventDispatcher } from "../automations/event-dispatcher";
-import { Rescue } from "../rescue/rescue";
-import { RescueControlHub } from "../rescue/control-hub";
-import { rescueTools } from "../rescue/rescue-tool";
 import { eventPayloadTools } from "../automations/event-tools";
 import type { ServerSettings } from "./server-settings";
 import type { EmulateProfile } from "../providers/emulate-profile";
@@ -264,13 +261,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     EventDispatcher.layer.pipe(Layer.provide(automations)),
     scriptRunRetention,
     botSecretUseRetention,
-    rescueTools.pipe(
-      Layer.provideMerge(
-        Rescue.layer(options.tenantId).pipe(
-          Layer.provideMerge(RescueControlHub.layer),
-        ),
-      ),
-    ),
   );
 
   const conversations = Layer.mergeAll(scheduler, activity);
