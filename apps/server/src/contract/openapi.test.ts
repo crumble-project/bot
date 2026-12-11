@@ -90,7 +90,6 @@ describe("exported response and parameter schemas", () => {
     for (const [path, method, status] of [
       ["/v1/agents/{id}", "patch", "200"],
       ["/v1/agents/{id}/duplicate", "post", "201"],
-      ["/v1/agents/{id}/skills/{skillId}", "patch", "200"],
       ["/v1/schedules/{id}", "patch", "200"],
       ["/v1/mcp-servers/{id}", "patch", "200"],
     ]) {

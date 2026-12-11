@@ -13,6 +13,8 @@ import {
 } from "../bot-store/profile-folder";
 import type { ProfileFile } from "../bot-store/profile-folder";
 import { avatarDefinitionSchema } from "../shared/avatar-definition";
+import type { ChangeBy } from "../shared/domain";
+import { formatEntryId } from "../shared/entry-ids";
 
 type AgentUpdate = Partial<
   Pick<
@@ -28,6 +30,7 @@ export type ProfileFiles = {
     id: string,
     patch: AgentUpdate,
     expected: string,
+    by: ChangeBy,
   ) => Promise<Agent | null>;
 };
 
@@ -76,7 +79,12 @@ export function profileFileTools(
     }
     return turn;
   }
-  async function save(turn: Agent, path: ProfileFile, content: string) {
+  async function save(
+    turn: Agent,
+    path: ProfileFile,
+    content: string,
+    conversationId: ConversationId,
+  ) {
     const revision =
       revisions.get(turn) ?? turn.profileRevision ?? profileRevision(turn);
     try {
@@ -84,6 +92,10 @@ export function profileFileTools(
         agent.id,
         patchFor(path, content),
         revision,
+        {
+          actor: "bot",
+          source: { conversationId: formatEntryId(agent.id, conversationId) },
+        },
       );
       if (!saved) {
         throw new Error("Bot no longer exists");
@@ -126,7 +138,7 @@ export function profileFileTools(
       execute: async (args, api) => {
         const turn = admitted(api.conversationId);
         const { path, content } = writeArgs.parse(args);
-        return save(turn, path, content);
+        return save(turn, path, content, api.conversationId);
       },
     }),
     defineTool({
@@ -157,6 +169,7 @@ export function profileFileTools(
           content.slice(0, index) +
             newText +
             content.slice(index + oldText.length),
+          api.conversationId,
         );
       },
     }),

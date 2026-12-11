@@ -144,27 +144,6 @@ test.serial(
         ).status,
       ).toBe(404);
 
-      expect(
-        (
-          await fetch(
-            new URL(`/v1/agents/${agent.id}/skills`, running.server.url),
-            {
-              headers: first,
-            },
-          )
-        ).status,
-      ).toBe(200);
-      expect(
-        (
-          await fetch(
-            new URL(`/v1/agents/${agent.id}/skills`, running.server.url),
-            {
-              headers: second,
-            },
-          )
-        ).status,
-      ).toBe(404);
-
       const mcp = await fetch(new URL("/v1/mcp-servers", running.server.url), {
         method: "POST",
         headers: json(first),

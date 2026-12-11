@@ -28,7 +28,6 @@ const input = (name: string, delegates: string[] = []) => ({
   provider: "openai" as const,
   model: "gpt-4.1",
   tools: [],
-  skills: [],
   mcpServers: [],
   delegates,
 });

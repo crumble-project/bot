@@ -27,7 +27,6 @@ const input = {
   provider: "openai" as const,
   model: "gpt-4.1",
   tools: ["memory"],
-  skills: [],
   mcpServers: [],
   delegates: [],
 };
@@ -133,66 +132,6 @@ describe("Store", () => {
     } finally {
       reopened.close();
     }
-  });
-
-  test("upgrades skill provenance without changing existing skills", () => {
-    const dir = make();
-    const first = new Store(dir);
-    const agent = first.createAgent(input);
-
-    const skill = first.createSkill({
-      agentId: agent.id,
-      name: "Existing",
-      description: "Before copies",
-      instructions: "Keep this",
-      documents: [{ path: "references/a.md", content: "Keep this too" }],
-    });
-
-    first.close();
-    const db = new Database(join(dir, "store.sqlite"));
-    restoreLegacyProfile(dir, db, agent);
-
-    db.query(
-      "UPDATE skills SET name = ?, description = ?, instructions = ? WHERE id = ?",
-    ).run(skill.name, skill.description, skill.instructions, skill.id);
-    for (const document of skill.documents) {
-      db.query(
-        "INSERT INTO skill_documents(skill_id,path,content) VALUES (?, ?, ?)",
-      ).run(skill.id, document.path, document.content);
-    }
-    db.run(
-      `DROP TABLE deleted_library_files;
-      DROP TABLE library_files;
-      DROP TABLE station_cursors;
-      DROP TABLE station_deliveries;
-      DROP TABLE station_jobs;
-      DROP TABLE relayed_job_questions;
-      DROP TABLE delegation_receipts;
-      DROP TABLE bot_message_requests;
-      ALTER TABLE conversations DROP COLUMN chat;
-      ALTER TABLE agents DROP COLUMN memory;
-      ALTER TABLE agents DROP COLUMN profile_migrated;
-      ALTER TABLE agents ADD COLUMN skills text NOT NULL DEFAULT '[]';
-      ALTER TABLE agents ADD COLUMN delegates text NOT NULL DEFAULT '[]';
-      ALTER TABLE agents ADD COLUMN shared_memory integer NOT NULL DEFAULT 0;
-      ALTER TABLE agents ADD COLUMN shared_skills text NOT NULL DEFAULT '[]';
-      ALTER TABLE agents ADD COLUMN review_model text;
-      ALTER TABLE agents ADD COLUMN review text;
-      ALTER TABLE agents ADD COLUMN enabled integer NOT NULL DEFAULT 1;
-      DROP TABLE call_requests;
-      ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
-      ALTER TABLE skills ADD COLUMN origin text;
-      CREATE TABLE review_results (execution_id text PRIMARY KEY, agent_id text NOT NULL, change_ids text NOT NULL, created_at text NOT NULL);
-      CREATE TABLE pending_reviews (execution_id text PRIMARY KEY, agent_id text NOT NULL, conversation_id text NOT NULL, created_at text NOT NULL);
-      CREATE TABLE review_counters (agent_id text PRIMARY KEY, skill_rounds integer NOT NULL DEFAULT 0, memory_rounds integer NOT NULL DEFAULT 0);
-      CREATE TABLE skill_updates (skill_id text PRIMARY KEY, "commit" text NOT NULL, digest text, checked_at text NOT NULL);
-      DELETE FROM __drizzle_migrations WHERE name >= '20261102093803_skill_copy_provenance'`,
-    );
-    db.close();
-    const reopened = new Store(dir);
-
-    expect(reopened.getSkill(skill.id)).toEqual(skill);
-    reopened.close();
   });
 
   test("persists agents and cascades dependent records after reopen", () => {
@@ -351,9 +290,8 @@ describe("Store", () => {
       ALTER TABLE agents ADD COLUMN review text;
       ALTER TABLE agents ADD COLUMN enabled integer NOT NULL DEFAULT 1;
       DROP TABLE call_requests;
-      ALTER TABLE skills ADD COLUMN state text NOT NULL DEFAULT 'active';
-      ALTER TABLE skills ADD COLUMN copied_from_skill_id text;
-      ALTER TABLE skills ADD COLUMN origin text;
+      CREATE TABLE skills (id text PRIMARY KEY, name text NOT NULL, instructions text NOT NULL, created_at text NOT NULL, updated_at text NOT NULL, agent_id text REFERENCES agents(id) ON DELETE CASCADE, description text NOT NULL DEFAULT '', created_by text NOT NULL DEFAULT 'owner', source_execution_id text, use_count integer NOT NULL DEFAULT 0, last_used_at text, pinned integer NOT NULL DEFAULT false, state text NOT NULL DEFAULT 'active', copied_from_skill_id text, origin text);
+      CREATE TABLE skill_documents (skill_id text NOT NULL REFERENCES skills(id) ON DELETE CASCADE, path text NOT NULL, content text NOT NULL, PRIMARY KEY(skill_id,path));
       DELETE FROM __drizzle_migrations WHERE name >= '20261105191327_drop_unused_agent_columns'`);
     db.query("INSERT INTO settings (key, value) VALUES (?, ?)").run(
       `chat:${agent.id}`,
@@ -377,96 +315,6 @@ describe("Store", () => {
       ),
     ).toBeUndefined();
     reopened.close();
-  });
-
-  test("records skill and memory changes and reverts them one at a time", () => {
-    const store = new Store(make());
-    const agent = store.createAgent(input);
-
-    const skill = store.createSkill(
-      {
-        agentId: agent.id,
-        name: "Research",
-        description: "",
-        instructions: "Check sources",
-        documents: [],
-        createdBy: "bot",
-        sourceExecutionId: "exec-1",
-      },
-      undefined,
-      { actor: "bot", source: { executionId: "exec-1" } },
-    );
-
-    store.updateSkill(
-      skill.id,
-      { instructions: "Check primary sources" },
-      { actor: "review", source: { executionId: "exec-2" } },
-    );
-    store.deleteSkill(skill.id);
-
-    const changes = store.listChanges(agent.id);
-    expect(
-      changes.map((change) => [change.actor, change.target, change.action]),
-    ).toEqual([
-      ["owner", "skill", "delete"],
-      ["review", "skill", "update"],
-      ["bot", "skill", "create"],
-    ]);
-    expect(changes[1]!.source).toEqual({ executionId: "exec-2" });
-    expect(store.listChanges(agent.id, { limit: 2 })).toHaveLength(2);
-    expect(
-      store.listChanges(agent.id, { limit: 2, before: changes[0]!.id }),
-    ).toEqual(changes.slice(1));
-    expect(store.listChanges(null)).toEqual([]);
-
-    const undelete = store.revertChange(changes[0]!.id, { actor: "owner" });
-    expect(undelete).toMatchObject({
-      action: "revert",
-      revertsId: changes[0]!.id,
-      actor: "owner",
-    });
-    expect(store.getSkill(skill.id)).toMatchObject({
-      instructions: "Check primary sources",
-      createdBy: "bot",
-      sourceExecutionId: "exec-1",
-    });
-
-    store.revertChange(changes[1]!.id, { actor: "owner" });
-    expect(store.getSkill(skill.id)?.instructions).toBe("Check sources");
-
-    store.revertChange(changes[2]!.id, { actor: "owner" });
-    expect(store.getSkill(skill.id)).toBeNull();
-
-    expect(store.revertChange("missing", { actor: "owner" })).toBeNull();
-    expect(store.listChanges(agent.id)[0]).toMatchObject({
-      action: "revert",
-      target: "skill",
-    });
-
-    const kept = store.createSkill({
-      agentId: agent.id,
-      name: "Kept",
-      description: "Keep me",
-      instructions: "Whole package",
-      documents: [{ path: "references/depth.md", content: "Depth" }],
-      createdBy: "bot",
-      sourceExecutionId: "exec-3",
-      pinned: true,
-    });
-
-    const copy = store.duplicateAgent(agent.id)!;
-    expect(store.listSkills(copy.id)).toHaveLength(1);
-    expect(store.listSkills(copy.id)[0]).toMatchObject({
-      name: "Kept",
-      instructions: "Whole package",
-      description: "Keep me",
-      documents: [{ path: "references/depth.md", content: "Depth" }],
-      createdBy: "bot",
-      sourceExecutionId: null,
-      pinned: true,
-    });
-    expect(store.listSkills(copy.id)[0]!.id).not.toBe(kept.id);
-    store.close();
   });
 
   test("persists inference settings through updates and duplication", () => {

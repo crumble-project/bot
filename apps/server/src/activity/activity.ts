@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { BotCommunication } from "../contract/api-responses";
 import type { ACTIVITY_KINDS } from "../shared/domain";
 import type { Agent } from "../contract/agents";
-import type { LearnedChange } from "../contract/skills";
+import type { LearnedChange } from "../contract/learned-changes";
 import { toolBlocks } from "../transcript/transcript";
 import type {
   TranscriptMessage,

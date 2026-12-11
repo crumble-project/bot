@@ -17,8 +17,6 @@ export const WEB_EXTRACT_TOOL_NAME = "web_extract";
 export const HISTORY_SEARCH_TOOL_NAME = "history_search";
 export const HISTORY_READ_TOOL_NAME = "history_read";
 
-export const SKILL_TOOL_NAME = "skill";
-export const SKILL_MANAGE_TOOL_NAME = "skill_manage";
 export const SCHEDULE_TOOL_NAME = "schedule";
 export const EVENT_PAYLOAD_TOOL_NAME = "event_payload";
 

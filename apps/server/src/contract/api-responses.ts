@@ -595,39 +595,6 @@ export const botRequestResponse = z
   })
   .openapi("BotRequest");
 
-export const skillDocumentResponse = z
-  .object({ path: z.string(), content: z.string() })
-  .openapi("SkillDocument");
-
-export const skillPackageResponse = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    instructions: z.string(),
-    createdAt: z.string(),
-    updatedAt: z.string(),
-    agentId: z.string().nullable(),
-    description: z.string(),
-    documents: z.array(skillDocumentResponse),
-    createdBy: z.enum(["owner", "bot"]),
-    sourceExecutionId: z.string().nullable(),
-    useCount: z.number().int(),
-    lastUsedAt: z.string().nullable(),
-    pinned: z.boolean(),
-  })
-  .openapi("SkillPackage");
-
-export const listedSkillResponse = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    description: z.string().optional(),
-    instructions: z.string(),
-    path: z.string(),
-    source: z.literal("bundled"),
-  })
-  .openapi("ListedSkill");
-
 const changeSourceResponse = z
   .object({
     executionId: z.string().nullable().optional(),
@@ -643,8 +610,8 @@ export const learnedChangeResponse = z
     target: z.enum(CHANGE_TARGETS),
     targetId: z.string(),
     action: z.enum(CHANGE_ACTIONS),
-    before: z.union([skillPackageResponse, z.null()]),
-    after: z.union([skillPackageResponse, z.null()]),
+    before: z.string().nullable(),
+    after: z.string().nullable(),
     source: z.union([changeSourceResponse, z.null()]),
     revertsId: z.string().nullable(),
     createdAt: z.string(),

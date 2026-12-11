@@ -2,6 +2,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Store } from "../../test/support/store";
+import { LearnedChangeRepository } from "../bot-store/learned-changes";
 import { desktopControlAccess } from "../bot-desktop/desktop-control";
 import { pathRegister } from "./api-requests";
 import { handleApiError } from "./api-errors";
@@ -602,65 +603,6 @@ describe("HTTP API for bots, chats, and activity", () => {
     },
   );
 
-  test("lists bundled and editable shared skills in one catalog", async () => {
-    const dir = mkdtempSync(join("/tmp", "bot-api-common-"));
-    dirs.push(dir);
-    let sequence = 0;
-
-    const runtime: any = {
-      openChat: async (agent: { id: string }) => `${agent.id}:${++sequence}`,
-      prepareInput: async (_agent: RuntimeAgent, text: string) => ({
-        modelContent: text,
-        data: { text },
-      }),
-      submit: async () => "submission",
-      wait: async () => ({ status: "done" }),
-      snapshot: async (_a: RuntimeAgent, conversationId: string) => ({
-        conversationId,
-        messages: [],
-        live: null,
-        status: "idle",
-        updatedAt: Date.now(),
-      }),
-      abort: async () => {},
-      deleteAgent: async () => {},
-    };
-
-    const store = new Store(dir);
-    const service = standaloneBots(store, runtime);
-
-    const scheduler = standaloneScheduler(store.runtime, (a, p, r, s) =>
-      service.dispatch(a, p, r, s),
-    );
-
-    const app = testAPI(service, token, {
-      scheduler,
-      defaultSkills: [
-        {
-          id: "common:tasks/SKILL.md",
-          name: "Tasks",
-          instructions: "Use tasks",
-          documents: [],
-          path: "tasks/SKILL.md",
-        },
-      ],
-    });
-
-    const response = await req(app, "/v1/skills");
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual([
-      {
-        id: "common:tasks/SKILL.md",
-        name: "Tasks",
-        instructions: "Use tasks",
-        documents: [],
-        path: "tasks/SKILL.md",
-        source: "bundled",
-      },
-    ]);
-    store.close();
-  });
-
   test("requires bearer auth and validates malformed requests", async () => {
     const { app, store } = setup();
     expect((await app.request("/v1/agents")).status).toBe(401);
@@ -1001,9 +943,7 @@ describe("HTTP API for portable bot folders", () => {
           ? "---\nversion: 1\nname: Edited\ndescription: Portable identity\n---\n# New purpose\n"
           : file.path === "MEMORY.md"
             ? "Remember the edited folder.\n"
-            : file.path.endsWith("/references/tone.md")
-              ? "Use concrete examples.\n"
-              : file.content,
+            : file.content,
     }));
   }
 
@@ -1025,13 +965,6 @@ describe("HTTP API for portable bot folders", () => {
       inference: { thinkingLevel: "high", temperature: 0.4 },
       desktopModel: { provider: "soma", model: "desktop-model" },
     });
-    const skill = store.createSkill({
-      agentId: agent.id,
-      name: "Writing",
-      description: "House style",
-      instructions: "Write plainly",
-      documents: [{ path: "references/tone.md", content: "Plain words" }],
-    });
     const credential = await req(
       app,
       `/v1/agents/${agent.id}/credentials/TOKEN`,
@@ -1052,15 +985,13 @@ describe("HTTP API for portable bot folders", () => {
         "MEMORY.md",
         "avatar.json",
         "revision.txt",
-        `skills/${skill.id}/SKILL.md`,
-        `skills/${skill.id}/references/tone.md`,
       ]),
     );
-    return { ...context, agent, skill, files };
+    return { ...context, agent, files };
   }
 
   test("imports an edited folder as a new bot without host access or chat", async () => {
-    const { app, store, service, agent, skill, files } = await fixture();
+    const { app, store, service, agent, files } = await fixture();
     try {
       expect(JSON.stringify(files)).not.toContain("private-folder-test-secret");
       expect(JSON.stringify(files)).not.toContain("private.example.com");
@@ -1082,18 +1013,6 @@ describe("HTTP API for portable bot folders", () => {
       });
       expect(imported.desktopModel).toBeUndefined();
       expect(imported.inference).not.toEqual(agent.inference);
-      const skills = await (
-        await req(app, `/v1/agents/${imported.id}/skills`)
-      ).json();
-      expect(skills).toHaveLength(1);
-      expect(skills[0]).toMatchObject({
-        name: skill.name,
-        instructions: skill.instructions,
-        documents: [
-          { path: "references/tone.md", content: "Use concrete examples.\n" },
-        ],
-      });
-      expect(skills[0].id).not.toBe(skill.id);
       expect(
         await (await req(app, `/v1/agents/${imported.id}/credentials`)).json(),
       ).toEqual({ credentials: [], requests: [] });
@@ -1107,8 +1026,8 @@ describe("HTTP API for portable bot folders", () => {
     }
   });
 
-  test("updates profile files while preserving bot identity, host settings, and skill IDs", async () => {
-    const { app, service, agent, skill, files } = await fixture();
+  test("updates profile files while preserving bot identity and host settings", async () => {
+    const { app, service, agent, files } = await fixture();
     try {
       const credentials = await (
         await req(app, `/v1/agents/${agent.id}/credentials`)
@@ -1133,16 +1052,6 @@ describe("HTTP API for portable bot folders", () => {
         desktopModel: agent.desktopModel,
       });
       expect(
-        await (await req(app, `/v1/agents/${agent.id}/skills`)).json(),
-      ).toMatchObject([
-        {
-          id: skill.id,
-          documents: [
-            { path: "references/tone.md", content: "Use concrete examples.\n" },
-          ],
-        },
-      ]);
-      expect(
         await (await req(app, `/v1/agents/${agent.id}/credentials`)).json(),
       ).toEqual(credentials);
     } finally {
@@ -1150,10 +1059,10 @@ describe("HTTP API for portable bot folders", () => {
     }
   });
 
-  test("rejects a stale folder after a server skill edit without changing the profile", async () => {
-    const { app, store, service, agent, skill, files } = await fixture();
+  test("rejects a stale folder after a server profile edit without changing the profile", async () => {
+    const { app, store, service, agent, files } = await fixture();
     try {
-      store.updateSkill(skill.id, { instructions: "Server-side skill edit" });
+      store.updateAgent(agent.id, { instructions: "Server-side profile edit" });
       const before = await folder(app, agent.id);
       expect(
         before.find((file) => file.path === "revision.txt")?.content,
@@ -1164,18 +1073,13 @@ describe("HTTP API for portable bot folders", () => {
       });
       expect(rejected.status).toBe(409);
       expect(await folder(app, agent.id)).toEqual(before);
-      expect(
-        await (await req(app, `/v1/agents/${agent.id}/skills`)).json(),
-      ).toMatchObject([
-        { id: skill.id, instructions: "Server-side skill edit" },
-      ]);
     } finally {
       await service.close();
     }
   });
 
   test("rejects malformed folder files before creating or updating any bot", async () => {
-    const { app, service, agent, skill, files } = await fixture();
+    const { app, service, agent, files } = await fixture();
     try {
       const bots = await (await req(app, "/v1/agents")).json();
       const drafts = edited(files);
@@ -1184,11 +1088,6 @@ describe("HTTP API for portable bot folders", () => {
         [...drafts, drafts.find((file) => file.path === "MEMORY.md")!],
         drafts.map((file) =>
           file.path === "avatar.json" ? { ...file, content: "{}" } : file,
-        ),
-        drafts.map((file) =>
-          file.path === `skills/${skill.id}/SKILL.md`
-            ? { ...file, content: "Invalid skill without frontmatter" }
-            : file,
         ),
       ];
       for (const invalid of malformed) {
@@ -1211,7 +1110,7 @@ describe("HTTP API for portable bot folders", () => {
   });
 });
 
-describe("HTTP API for MCP servers, skills, and memory", () => {
+describe("HTTP API for MCP servers and memory", () => {
   test("describes how each MCP server signs in", async () => {
     const { app } = setup();
 
@@ -1357,85 +1256,6 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     store.close();
   });
 
-  test("lists, pins, and deletes a bot's own skill packages apart from the shared library", async () => {
-    const { app, store } = setup();
-
-    const a = await req(app, "/v1/agents", {
-      method: "POST",
-      body: JSON.stringify(agentInput("A")),
-    }).then((r: Response) => r.json());
-
-    store.createSkill({
-      agentId: a.id,
-      name: "Research",
-      description: "",
-      instructions: "Check sources",
-      documents: [],
-    });
-
-    const writing = store.createSkill({
-      agentId: a.id,
-      name: "Writing",
-      description: "House style",
-      instructions: "Short sentences",
-      documents: [{ path: "references/tone.md", content: "Plain words" }],
-    });
-
-    const b = await req(app, "/v1/agents", {
-      method: "POST",
-      body: JSON.stringify(agentInput("B")),
-    }).then((r: Response) => r.json());
-
-    const own = await req(app, `/v1/agents/${a.id}/skills`).then(
-      (r: Response) => r.json(),
-    );
-
-    expect(own.map((skill: { name: string }) => skill.name)).toEqual([
-      "Research",
-      "Writing",
-    ]);
-    expect(
-      (
-        await req(app, `/v1/agents/${b.id}/skills/${writing.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ pinned: true }),
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (await req(app, "/v1/skills").then((r: Response) => r.json())).map(
-        (skill: { id: string }) => skill.id,
-      ),
-    ).not.toContain(writing.id);
-
-    const pinned = await req(app, `/v1/agents/${a.id}/skills/${writing.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ pinned: true }),
-    }).then((r: Response) => r.json());
-
-    expect(pinned).toMatchObject({
-      pinned: true,
-      instructions: "Short sentences",
-      description: "House style",
-      documents: [{ path: "references/tone.md", content: "Plain words" }],
-    });
-    expect(
-      (
-        await req(app, `/v1/agents/${a.id}/skills/${writing.id}`, {
-          method: "DELETE",
-        })
-      ).status,
-    ).toBe(204);
-    expect(
-      (
-        await req(app, `/v1/agents/${a.id}/skills`).then((r: Response) =>
-          r.json(),
-        )
-      ).map((skill: { name: string }) => skill.name),
-    ).toEqual(["Research"]);
-    store.close();
-  });
-
   test("lists learned changes and reverts one", async () => {
     const { app, store } = setup();
 
@@ -1444,15 +1264,18 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
       body: JSON.stringify(agentInput("A")),
     }).then((r: Response) => r.json());
 
-    const skill = store.createSkill({
-      agentId: agent.id,
-      name: "Writing",
-      description: "",
-      instructions: "Short",
-      documents: [],
-    });
-
-    store.updateSkill(skill.id, { instructions: "Shorter" });
+    store.updateAgent(agent.id, { memory: "Short" });
+    store.run(
+      LearnedChangeRepository.use((changes) =>
+        changes.record({ actor: "owner" }, agent.id, null, "Short"),
+      ),
+    );
+    store.updateAgent(agent.id, { memory: "Shorter" });
+    store.run(
+      LearnedChangeRepository.use((changes) =>
+        changes.record({ actor: "owner" }, agent.id, "Short", "Shorter"),
+      ),
+    );
 
     const changes = await req(app, `/v1/changes?agentId=${agent.id}`).then(
       (r: Response) => r.json(),
@@ -1464,14 +1287,14 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
         change.action,
       ]),
     ).toEqual([
-      ["skill", "update"],
-      ["skill", "create"],
+      ["memory", "update"],
+      ["memory", "create"],
     ]);
     expect(changes[0]).toMatchObject({
       actor: "owner",
       agentId: agent.id,
-      before: { instructions: "Short" },
-      after: { instructions: "Shorter" },
+      before: "Short",
+      after: "Shorter",
     });
     expect(
       (await req(app, "/v1/changes").then((r: Response) => r.json())).length,
@@ -1486,15 +1309,9 @@ describe("HTTP API for MCP servers, skills, and memory", () => {
     expect(await reverted.json()).toMatchObject({
       action: "revert",
       revertsId: changes[0].id,
-      after: { instructions: "Short" },
+      after: "Short",
     });
-    expect(
-      (
-        await req(app, `/v1/agents/${agent.id}/skills`).then((r: Response) =>
-          r.json(),
-        )
-      )[0].instructions,
-    ).toBe("Short");
+    expect(store.getAgent(agent.id)?.memory).toBe("Short");
     expect(
       (await req(app, "/v1/changes/missing/revert", { method: "POST" })).status,
     ).toBe(404);

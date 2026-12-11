@@ -1,5 +1,3 @@
-import type { AvailableSkill } from "../skills/skill-library";
-import { SKILL_WRITING_GUIDANCE, skillIndex } from "../skills/skill-library";
 import type { Agent } from "../contract/agents";
 
 const identity = (name: string) =>
@@ -111,7 +109,6 @@ const joinInstructions = (parts: Array<string>) =>
 
 export function conversationPromptParts(
   agent: Agent,
-  skills: Array<AvailableSkill>,
   memory: string,
   clock: string,
 ) {
@@ -119,7 +116,6 @@ export function conversationPromptParts(
   const system = joinInstructions([
     VOICE_GUIDANCE,
     CONTEXT_GUIDANCE,
-    SKILL_WRITING_GUIDANCE,
     MEMORY_GUIDANCE,
     ENDED_TURN_GUIDANCE,
   ]);
@@ -128,7 +124,6 @@ export function conversationPromptParts(
       name: "soul",
       text: joinInstructions([identity(agent.name), agent.instructions]),
     },
-    { name: "skills", text: skillIndex(skills) },
     { name: "memory", text: note ? `Persistent memory:\n${note}` : "" },
     { name: "clock", text: clock },
   ];
@@ -136,15 +131,9 @@ export function conversationPromptParts(
 }
 export function conversationInstructions(
   agent: Agent,
-  skills: Array<AvailableSkill>,
   memory: string,
   clock: string,
 ) {
-  const { system, sections } = conversationPromptParts(
-    agent,
-    skills,
-    memory,
-    clock,
-  );
+  const { system, sections } = conversationPromptParts(agent, memory, clock);
   return joinInstructions([system, ...sections.map((section) => section.text)]);
 }

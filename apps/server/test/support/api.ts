@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Scope } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { createAPI } from "../../src/app/api";
 import type { ApiServices } from "../../src/app/api";
 import type { CoreServices } from "../../src/app/core-layer";
@@ -27,9 +27,6 @@ import { hostModels } from "../../src/providers/providers";
 import { somaPlugin } from "../../src/providers/soma/plugin";
 import { runnerOf } from "../../src/shared/runner";
 import type { Runner } from "../../src/shared/runner";
-import { DefaultSkills } from "../../src/skills/default-skills";
-import type { DefaultSkill } from "../../src/skills/default-skills";
-import { OwnerSkills } from "../../src/skills/owner-skills";
 import { BotWorkspaces } from "../../src/workspaces/workspace";
 import type { Workspaces } from "../../src/workspaces/workspace";
 
@@ -37,7 +34,6 @@ export type TestServices = {
   library?: Library["Service"];
   scheduler?: { service: Scheduler["Service"] };
   scriptRuns?: ScriptRuns["Service"];
-  defaultSkills?: Array<DefaultSkill>;
   workspaces?: Workspaces | undefined;
   plugins?: ReadonlyArray<CrumblePlugin>;
   providerAuth?: ProviderSignInsAccess;
@@ -100,10 +96,6 @@ function testServices(
     Context.add(Scheduler, scheduler.service),
     Context.add(ScriptRuns, services.scriptRuns ?? noScriptRuns),
     Context.add(BotWorkspaces, services.workspaces),
-    Context.add(
-      DefaultSkills,
-      DefaultSkills.fixed(services.defaultSkills ?? []),
-    ),
     Context.add(Plugins, plugins),
     Context.add(
       ProviderSignIns,
@@ -123,16 +115,7 @@ function testServices(
     Context.add(EventSources, noEventSources),
   );
 
-  return Context.add(
-    context,
-    OwnerSkills,
-    Effect.runSync(
-      Layer.buildWithScope(OwnerSkills.layer, Scope.makeUnsafe()).pipe(
-        Effect.map(Context.get(OwnerSkills)),
-        Effect.provideContext(context),
-      ),
-    ),
-  );
+  return context;
 }
 
 export const testAPI = (

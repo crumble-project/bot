@@ -1,25 +1,11 @@
 import { Effect } from "effect";
 import { hostModels } from "../../src/providers/providers";
 import type { RuntimeCallbacks } from "../../src/bots/runtime";
-import type { BotSkills } from "../../src/skills/skills";
 import { InvalidInput, NotFound } from "../../src/shared/errors";
 import type { Library } from "../../src/files/library";
 
-const unsupported = () =>
-  Effect.die(new Error("no skill library in this test"));
-
 const noProfileStore = () => {
   throw new Error("no profile store in this test");
-};
-
-const noSkills: BotSkills["Service"] = {
-  available: () => Effect.succeed([]),
-  used: () => Effect.void,
-  own: () => Effect.succeed([]),
-  create: unsupported,
-  update: unsupported,
-  remove: unsupported,
-  transaction: (effect) => effect,
 };
 
 const noLibrary: Library["Service"] = {
@@ -43,7 +29,6 @@ export const runtimeCallbacks = (
   ownerTimezone: () => {},
   readProfileFile: noProfileStore,
   writeProfile: noProfileStore,
-  skillLibrary: noSkills,
   library: noLibrary,
   validateFiles: (_agentId, ids) =>
     ids.length

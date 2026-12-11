@@ -20,9 +20,6 @@ import { ScriptRuns, scriptRunRetention } from "../automations/script-runs";
 import { createAPI } from "./api";
 import type { ApiServices } from "./api";
 import { historyTools } from "../history/history-tools";
-import { BotSkills } from "../skills/skills";
-import { DefaultSkills } from "../skills/default-skills";
-import { OwnerSkills } from "../skills/owner-skills";
 import {
   integrationTools,
   McpIntegrations,
@@ -72,7 +69,6 @@ import type { EmulateProfile } from "../providers/emulate-profile";
 export type TenantOptions = {
   emulate?: EmulateProfile | undefined;
   dataDir: string;
-  skillsDir?: string | undefined;
   oauthClient?: ClientDocument | undefined;
   workspaceEnv: Record<string, string | undefined>;
   workspaces?:
@@ -94,18 +90,7 @@ export type TenantRuntime = {
 };
 
 function accountLayer(options: TenantOptions, dataDir: string) {
-  const skillsDir = resolve(
-    options.skillsDir ?? resolve(import.meta.dir, "../../skills"),
-  );
-
-  const defaultSkills = DefaultSkills.layer(
-    skillsDir,
-    options.skillsDir !== undefined,
-  );
-
-  const base = Layer.mergeAll(defaultSkills, BotExtensions.layer).pipe(
-    Layer.provideMerge(coreLayer(dataDir)),
-  );
+  const base = BotExtensions.layer.pipe(Layer.provideMerge(coreLayer(dataDir)));
 
   const workspaces = Layer.unwrap(
     Effect.gen(function* () {
@@ -258,7 +243,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     Layer.provideMerge(workspaceCleanup),
     Layer.provideMerge(bots),
     Layer.provideMerge(runtime),
-    Layer.provideMerge(Layer.mergeAll(BotSkills.layer, OwnerSkills.layer)),
     Layer.provideMerge(sandboxedTools),
     Layer.provideMerge(signIns),
     Layer.provideMerge(models),

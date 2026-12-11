@@ -30,15 +30,10 @@ import { registerScheduleRoutes } from "../automations/schedules-api";
 import type { Scheduler } from "../automations/scheduler";
 import type { ScriptRuns } from "../automations/script-runs";
 import type { CoreServices } from "./core-layer";
-import type { OwnerSkills } from "../skills/owner-skills";
 import { JOB_KINDS } from "../shared/job-kinds";
 import type { Runner } from "../shared/runner";
 import { registerActivityRoutes } from "../activity/activity-api";
-import { registerSkillChangeRoutes } from "../skills/skill-changes-api";
-import {
-  registerBotSkillRoutes,
-  registerSkillRoutes,
-} from "../skills/skills-api";
+import { registerLearnedChangeRoutes } from "../bot-store/learned-changes-api";
 import { pluginProviders, Plugins } from "../plugins/plugins";
 import { BotWorkspaces } from "../workspaces/workspace";
 import { registerWebSearchRoutes } from "../web-search/web-search-api";
@@ -56,7 +51,6 @@ export type ApiServices =
   | Library
   | BotRequests
   | BotWorkspaces
-  | OwnerSkills
   | EventSources
   | McpServers
   | MessageGateway
@@ -142,9 +136,7 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerGitHubAppRoutes,
   registerLoginRoutes,
   registerBotRequestRoutes,
-  registerBotSkillRoutes,
-  registerSkillChangeRoutes,
-  registerSkillRoutes,
+  registerLearnedChangeRoutes,
   registerScheduleRoutes,
   registerExecutionRoutes,
   registerActivityRoutes,

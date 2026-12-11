@@ -14,7 +14,7 @@ import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { Store } from "../../test/support/store";
 import { testAPI } from "../../test/support/api";
 import { activityPage, decodeCursor, operationalActivity } from "./activity";
-import type { LearnedChange } from "../contract/skills";
+import type { LearnedChange } from "../contract/learned-changes";
 import type { TranscriptMessage } from "../transcript/transcript";
 import { agentRuntime } from "../../test/support/runtime";
 
@@ -280,7 +280,7 @@ describe("operational activity", () => {
       id: `change-${n}`,
       agentId: n % 2 ? "a" : null,
       actor: "review",
-      target: "skill",
+      target: "memory",
       targetId: `s${n}`,
       action: "create",
       before: null,

@@ -148,7 +148,6 @@ type ServerOptions = {
   hostname?: string;
   port?: number;
   publicUrl?: string;
-  skillsDir?: string;
   workspaceEnv?: Record<string, string | undefined>;
   workspaces?: (
     userId: string,
@@ -273,7 +272,6 @@ function tenantPool(pool: {
       pending = createTenant({
         dataDir: userDir,
         tenantId: userId,
-        skillsDir: options.skillsDir ?? process.env["CRUMBLE_SKILLS_DIR"],
         oauthClient,
         workspaceEnv: options.emulate
           ? {}

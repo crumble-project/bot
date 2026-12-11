@@ -3,7 +3,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { formatEntryId } from "../shared/entry-ids";
 import { Effect } from "effect";
 import { afterEach, expect, test as bunTest } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, Type } from "@earendil-works/pi-ai";
@@ -12,7 +12,6 @@ import {
   fauxProvider,
   fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import type { JsonValue } from "@earendil-works/chord";
 import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -21,12 +20,8 @@ import { hostModels } from "../providers/providers";
 import { somaProvider } from "../providers/soma/plugin";
 import { ProviderCredentials } from "../providers/provider-credentials";
 import { Store } from "../../test/support/store";
-import { loadDefaultSkills } from "../skills/default-skills";
 import { agentInput, type Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
-import type { AvailableSkill } from "../skills/skill-library";
-import type { BotSkills } from "../skills/skills";
-import { standaloneSkills } from "../skills/skills-test-support";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { readProfile } from "../bot-store/profile-folder";
 import { agentRuntime } from "../../test/support/runtime";
@@ -48,23 +43,6 @@ const makeAgent = (): Agent => ({
   createdAt: "",
   updatedAt: "",
 });
-
-function fakeLibrary(
-  available: (agent: Agent) => AvailableSkill[],
-  used: (skill: AvailableSkill) => void = () => {},
-): BotSkills["Service"] {
-  const unsupported = () => Effect.die(new Error("read-only library"));
-
-  return {
-    available: (agent) => Effect.sync(() => available(agent)),
-    used: (skill) => Effect.sync(() => used(skill)),
-    own: () => Effect.succeed([]),
-    create: unsupported,
-    update: unsupported,
-    remove: unsupported,
-    transaction: (effect) => effect,
-  };
-}
 
 function heldTool() {
   const started = Promise.withResolvers<void>();
@@ -380,27 +358,12 @@ test.each(["replaced", "cleared"] as const)(
   },
 );
 
-test("profile edits, skills and memory reach the next request without leaking between agents", async () => {
+test("profile edits and memory reach the next request without leaking between agents", async () => {
   const requests: string[] = [];
-  const skillsByAgent = new Map<
-    string,
-    Array<{ name: string; instructions: string }>
-  >();
-
   const { runtime, faux } = setup({
     readProfileFile: () => {
       throw new Error("Prompt configuration must use the admitted profile");
     },
-    skillLibrary: fakeLibrary((agent) =>
-      (skillsByAgent.get(agent.id) ?? []).map((skill) => ({
-        id: skill.name,
-        name: skill.name,
-        description: "",
-        instructions: skill.instructions,
-        documents: [],
-        scope: "own" as const,
-      })),
-    ),
   });
 
   const a = { ...makeAgent(), memory: "private:first-bot" },
@@ -418,9 +381,6 @@ test("profile edits, skills and memory reach the next request without leaking be
     cb = await runtime.openChat(b);
 
   await runtime.wait(await runtime.submit(a, ca, "first", "one"), a);
-  skillsByAgent.set(a.id, [
-    { name: "Research", instructions: "Check primary sources" },
-  ]);
   await runtime.wait(
     await runtime.submit(
       {
@@ -435,285 +395,12 @@ test("profile edits, skills and memory reach the next request without leaking be
   );
   await runtime.wait(await runtime.submit(b, cb, "third", "three"), b);
   expect(requests[1]).toContain("New personality");
-  expect(requests[1]).toContain("- Research: Check primary sources");
   expect(requests[1]).toContain(a.memory);
   expect(requests[2]).toContain(b.memory);
   expect(requests[2]).not.toContain(a.memory);
   await expect(runtime.snapshot(b, ca)).rejects.toThrow(
     "Conversation belongs to a different agent",
   );
-});
-
-test("lists skills by name in the prompt and loads their content and documents on demand", async () => {
-  const skillsRoot = mkdtempSync(join(tmpdir(), "crumble-skills-"));
-  directories.push(skillsRoot);
-  const taskDir = join(skillsRoot, "tasks");
-  mkdirSync(join(taskDir, "references"), { recursive: true });
-  await Bun.write(
-    join(taskDir, "SKILL.md"),
-    "---\nname: Tasks\ndescription: Handle tasks\n---\nCommon task rules",
-  );
-  await Bun.write(join(taskDir, "references", "cron.md"), "Cron depth");
-  const common = loadDefaultSkills(skillsRoot);
-  expect(common).toEqual([
-    {
-      id: "common:tasks/SKILL.md",
-      name: "Tasks",
-      description: "Handle tasks",
-      instructions: "Common task rules",
-      documents: [{ path: "references/cron.md", content: "Cron depth" }],
-      path: "tasks/SKILL.md",
-    },
-  ]);
-  const requests: string[] = [];
-  const used: string[] = [];
-
-  const { runtime, faux } = setup({
-    skillLibrary: fakeLibrary(
-      () => [
-        ...common.map((skill) => ({
-          ...skill,
-          description: skill.description ?? "",
-          scope: "default" as const,
-        })),
-        {
-          id: "own",
-          name: "Tasks",
-          description: "The bot's own task rules",
-          instructions: "Own task rules",
-          documents: [],
-          scope: "own" as const,
-        },
-      ],
-      (skill) => {
-        used.push(`${skill.scope}:${skill.name}`);
-      },
-    ),
-  });
-
-  const agent = makeAgent();
-
-  faux.setResponses([
-    (context) => {
-      requests.push(JSON.stringify(context));
-
-      return fauxAssistantMessage(
-        [
-          fauxToolCall("skill", { action: "view", name: "tasks" }),
-          fauxToolCall("skill", {
-            action: "view",
-            name: "Tasks",
-            path: "references/cron.md",
-          }),
-        ],
-        { stopReason: "toolUse" },
-      );
-    },
-    fauxAssistantMessage("ok"),
-  ]);
-  const conversation = await runtime.openChat(agent);
-  await runtime.wait(
-    await runtime.submit(agent, conversation, "go", "one"),
-    agent,
-  );
-  const prompt = requests[0] ?? "";
-  expect(prompt).toContain("- Tasks: The bot's own task rules");
-  expect(prompt).not.toContain("Common task rules");
-  expect(prompt).not.toContain("Own task rules");
-  expect(prompt).toContain('"name":"skill"');
-
-  const transcript = JSON.stringify(
-    (await runtime.snapshot(agent, conversation)).messages,
-  );
-
-  expect(transcript).toContain("Own task rules");
-  expect(transcript).not.toContain("Common task rules");
-  expect(transcript).toContain(
-    "Skill Tasks has no document references/cron.md",
-  );
-  expect(used).toEqual(["own:Tasks"]);
-});
-
-test("a bot writes its own skills atomically, after reading them, and every change is recorded", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "crumble-skill-store-"));
-  directories.push(directory);
-  const store = new Store(directory);
-
-  const stored = store.createAgent(agentInput.parse({ name: "Learner" }));
-  store.createSkill({
-    agentId: stored.id,
-    name: "Research",
-    description: "",
-    instructions: "Check sources",
-    documents: [],
-  });
-
-  const { runtime, faux } = setup({
-    currentAgent: () => stored,
-    skillLibrary: standaloneSkills(store),
-  });
-
-  const agent = { ...stored, provider: "faux" as never, model: "test" };
-  const results: string[] = [];
-
-  const call = (operations: JsonValue[]) =>
-    fauxAssistantMessage([fauxToolCall("skill_manage", { operations })], {
-      stopReason: "toolUse",
-    });
-
-  faux.setResponses([
-    () =>
-      call([
-        {
-          action: "patch",
-          name: "Research",
-          oldString: "Check sources",
-          newString: "Check primary sources",
-        },
-      ]),
-    (context) => {
-      results.push(JSON.stringify(context.messages.at(-1)));
-
-      return fauxAssistantMessage(
-        [fauxToolCall("skill", { action: "view", name: "research" })],
-        { stopReason: "toolUse" },
-      );
-    },
-    () =>
-      call([
-        {
-          action: "patch",
-          name: "Research",
-          oldString: "Check sources",
-          newString: "Check primary sources",
-        },
-        {
-          action: "write_document",
-          name: "Research",
-          path: "references/sources.md",
-          content: "Prefer primary sources",
-        },
-        {
-          action: "create",
-          name: "Writing",
-          instructions: "Short sentences",
-        },
-      ]),
-    (context) => {
-      results.push(JSON.stringify(context.messages.at(-1)));
-
-      return call([
-        {
-          action: "patch",
-          name: "Writing",
-          oldString: "Short",
-          newString: "Shorter",
-        },
-        { action: "delete", name: "Research" },
-        {
-          action: "create",
-          name: "Temporary",
-          instructions: "Discard me",
-          documents: [{ path: "references/temp.md", content: "Discard too" }],
-        },
-        {
-          action: "patch",
-          name: "Temporary",
-          oldString: "Discard",
-          newString: "Remove",
-        },
-        { action: "delete", name: "Missing" },
-      ]);
-    },
-    (context) => {
-      results.push(JSON.stringify(context.messages.at(-1)));
-
-      return call([
-        { action: "create", name: " research ", instructions: "Twice" },
-      ]);
-    },
-    (context) => {
-      results.push(JSON.stringify(context.messages.at(-1)));
-
-      return fauxAssistantMessage("done");
-    },
-  ]);
-  const conversation = await runtime.openChat(agent);
-  await runtime.wait(
-    await runtime.submit(agent, conversation, "learn", "one"),
-    agent,
-  );
-  expect(results[0]).toContain("before changing it");
-
-  const batch = JSON.parse(JSON.parse(results[1]!).content[0].text) as {
-    applied: unknown[];
-    findings: Array<{ rule: string }>;
-  };
-
-  expect(batch.applied).toEqual([
-    { action: "patch", name: "Research" },
-    {
-      action: "write_document",
-      name: "Research",
-      path: "references/sources.md",
-    },
-    { action: "create", name: "Writing" },
-  ]);
-  expect(batch.findings.map((finding) => finding.rule)).toEqual([
-    "missing-description",
-    "missing-description",
-  ]);
-  expect(results[2]).toContain("no skill named");
-  expect(results[3]).toContain("already have a skill named");
-
-  const skills = store.listSkills(stored.id);
-  expect(skills.map((skill) => skill.name)).toEqual(["Research", "Writing"]);
-  expect(skills[0]).toMatchObject({
-    instructions: "Check primary sources",
-    documents: [
-      { path: "references/sources.md", content: "Prefer primary sources" },
-    ],
-    useCount: 1,
-  });
-  expect(skills[1]).toMatchObject({
-    instructions: "Short sentences",
-    createdBy: "bot",
-  });
-  expect(
-    readdirSync(join(directory, "profiles", stored.id, "skills")).sort(),
-  ).toEqual(skills.map((skill) => skill.id).sort());
-
-  const changes = store.listChanges(stored.id);
-  expect(changes.map((change) => `${change.actor}:${change.action}`)).toEqual([
-    "bot:create",
-    "bot:update",
-    "bot:update",
-    "owner:create",
-  ]);
-  expect(changes[0]!.source?.executionId).toBeNull();
-  expect(changes[1]!.before).toMatchObject({ documents: [] });
-  store.close();
-});
-
-test("a bot without skills gets no skill tool", async () => {
-  const { runtime, faux } = setup({ skillLibrary: fakeLibrary(() => []) });
-  const agent = makeAgent();
-  const requests: string[] = [];
-
-  faux.setResponses([
-    (context) => {
-      requests.push(JSON.stringify(context));
-
-      return fauxAssistantMessage("ok");
-    },
-  ]);
-  const conversation = await runtime.openChat(agent);
-  await runtime.wait(
-    await runtime.submit(agent, conversation, "go", "one"),
-    agent,
-  );
-  expect(requests[0]).not.toContain('"name":"skill"');
-  expect(requests[0]).not.toContain("Skills:");
 });
 
 test("an extension prompt section follows the extension across turns", async () => {

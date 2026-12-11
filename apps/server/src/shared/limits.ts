@@ -22,14 +22,6 @@ export const MAX_TIMEZONE_CHARS = 100;
 export const MAX_RUN_AT_CHARS = 40;
 export const MAX_EVENT_SOURCE_ID_CHARS = 200;
 
-export const MAX_SKILL_NAME_CHARS = 100;
-export const MAX_SKILL_DESCRIPTION_CHARS = 300;
-export const MAX_SKILL_DOCUMENT_CHARS = 64_000;
-export const MAX_SKILL_DOCUMENTS = 20;
-export const MAX_SKILL_DOCUMENT_PATH_CHARS = 200;
-
-export const MAX_SKILL_FILE_BYTES = 512 * 1024;
-
 export const MAX_CREDENTIAL_NAME_CHARS = 64;
 export const MAX_CREDENTIAL_HOST_CHARS = 253;
 export const MAX_CREDENTIAL_HOSTS = 20;
