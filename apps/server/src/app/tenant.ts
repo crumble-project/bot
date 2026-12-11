@@ -28,6 +28,7 @@ import { McpServers } from "../integrations/mcp-servers";
 import type { ClientDocument } from "../integrations/mcp-oauth";
 import { coordinationTools } from "../bot-messaging/coordination";
 import { displayTools } from "../display/display";
+import { sendFileTools } from "../files/send-file";
 import { ViewerTickets } from "../bot-desktop/desktop-viewer";
 import type { Workspaces } from "../workspaces/workspace";
 import { acquireWorkspaces } from "../workspaces/machine-workspaces";
@@ -208,6 +209,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
 
   const leaves = Layer.mergeAll(
     workspaceTools,
+    sendFileTools,
     jobTools,
     coordinationTools,
     scheduleTools,

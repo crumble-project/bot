@@ -7,7 +7,7 @@ import type { Register } from "../contract/route";
 import type { LibraryRef } from "./library-repository";
 import { Library, downloadHeaders } from "./library";
 
-const nameSchema = z
+export const uploadName = z
   .string()
   .trim()
   .min(1)
@@ -19,11 +19,11 @@ const nameSchema = z
     ),
   );
 
-const mimeSchema = z.string().trim().toLowerCase().min(1).max(100);
+export const uploadMimeType = z.string().trim().toLowerCase().min(1).max(100);
 
 export function fileName(value: string | undefined) {
   try {
-    return nameSchema.parse(decodeURIComponent(value ?? ""));
+    return uploadName.parse(decodeURIComponent(value ?? ""));
   } catch {
     throw new HTTPException(400, { message: "Invalid X-File-Name" });
   }
@@ -50,7 +50,7 @@ const upload = Effect.fnUntraced(function* (
   request: Request,
 ) {
   const name = fileName(request.headers.get("x-file-name") ?? undefined);
-  const mimeType = mimeSchema.parse(request.headers.get("content-type"));
+  const mimeType = uploadMimeType.parse(request.headers.get("content-type"));
 
   const body =
     request.body ??

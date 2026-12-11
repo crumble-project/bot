@@ -9,16 +9,19 @@ export type AttachmentEnvironment = { env: ExecutionEnv; context: Context };
 const inside = (root: string, path: string) =>
   path === root || path.startsWith(`${root}/`);
 
-export function attachmentPath(id: string, filename: string) {
-  if (!id || id === "." || id === ".." || /[^\w-]/u.test(id)) {
-    throw new Error("Invalid attachment ID");
-  }
+export function attachmentName(filename: string) {
   const name = filename
     .split(/[\\/]/u)
     .at(-1)
     ?.replaceAll(/[^\p{L}\p{N}._-]/gu, "_");
-  const safeName = name && name !== "." && name !== ".." ? name : "file";
-  return `${WORKSPACE_PATH}/attachments/${id}/${safeName}`;
+  return name && name !== "." && name !== ".." ? name : "file";
+}
+
+export function attachmentPath(id: string, filename: string) {
+  if (!id || id === "." || id === ".." || /[^\w-]/u.test(id)) {
+    throw new Error("Invalid attachment ID");
+  }
+  return `${WORKSPACE_PATH}/attachments/${id}/${attachmentName(filename)}`;
 }
 
 async function safeTarget(
