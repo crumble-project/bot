@@ -35,7 +35,7 @@ export class LibraryRepository extends Context.Service<
   LibraryRepository,
   {
     add(
-      input: Omit<LibraryEntry, "id" | "createdAt">,
+      input: Omit<LibraryEntry, "id" | "createdAt"> & { sent?: boolean },
     ): Effect.Effect<{ entry: LibraryEntry; existed: boolean }>;
     get(
       library: LibraryRef,
@@ -68,7 +68,7 @@ export class LibraryRepository extends Context.Service<
       }, Effect.orDie);
 
       const add = Effect.fn("LibraryRepository.add")(function* (
-        input: Omit<LibraryEntry, "id" | "createdAt">,
+        input: Omit<LibraryEntry, "id" | "createdAt"> & { sent?: boolean },
       ) {
         const rows = yield* db
           .insert(libraryFiles)
@@ -79,6 +79,7 @@ export class LibraryRepository extends Context.Service<
             mimeType: input.mimeType,
             size: input.size,
             hash: input.hash,
+            sent: input.sent ?? false,
             createdAt: yield* nowIso,
           })
           .onConflictDoNothing()
@@ -91,7 +92,13 @@ export class LibraryRepository extends Context.Service<
         const [existing] = yield* db
           .select()
           .from(libraryFiles)
-          .where(and(owner(input.library), eq(libraryFiles.hash, input.hash)));
+          .where(
+            and(
+              owner(input.library),
+              eq(libraryFiles.hash, input.hash),
+              eq(libraryFiles.sent, false),
+            ),
+          );
 
         return {
           entry: entryOf(

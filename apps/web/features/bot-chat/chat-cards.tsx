@@ -7,11 +7,13 @@ import { loginRequestResult } from "@/features/logins/login-request";
 import { isJobKind } from "@crumble/server/contract/tools";
 import type { Message } from "@/features/chat/api";
 import { displayResult } from "@/features/chat/display";
+import { sendFileResult } from "@/features/chat/send-file";
 import type { MessageCard, CardChat } from "@/features/chat/message-card";
 import { EventRow, hasContent, hasText } from "@/features/chat/transcript";
 
 const TOOL_RESULTS: Array<MessageCard> = [
   displayResult,
+  sendFileResult,
   desktopScreenshotResult,
   credentialRequestResult,
   loginRequestResult,

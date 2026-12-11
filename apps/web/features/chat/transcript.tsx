@@ -302,9 +302,11 @@ export function AttachmentImage({
 export function Attachments({
   message,
   filePath,
+  align = "end",
 }: {
-  message: Message;
+  message: Pick<Message, "files">;
   filePath: (id: string) => string;
+  align?: "start" | "end";
 }) {
   const download = useFileDownload();
 
@@ -313,7 +315,12 @@ export function Attachments({
   }
 
   return (
-    <div className="flex flex-wrap justify-end gap-2">
+    <div
+      className={cn(
+        "flex flex-wrap gap-2",
+        align === "end" ? "justify-end" : "justify-start",
+      )}
+    >
       {message.files?.map((file) => {
         if ("deleted" in file) {
           return (

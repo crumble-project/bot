@@ -27,6 +27,14 @@ export const botRequestDetails = botRequestResponse;
 
 export const reactionDetails = z.object({ emoji: z.string() });
 
+export const sendFileDetails = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  mimeType: z.string().min(1),
+  size: z.number().int().nonnegative(),
+  caption: z.string().optional(),
+});
+
 export const webPagesDetails = z.array(
   z.union([webSource, z.object({ url: z.string(), error: z.string() })]),
 );

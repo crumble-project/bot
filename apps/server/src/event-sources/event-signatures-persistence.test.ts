@@ -24,8 +24,11 @@ test("preceding-schema upgrade keeps existing sources and events unsigned, then 
   const data = folder();
   const previous = folder();
   const migrations = readdirSync(migrationsFolder("store")).sort();
-  expect(migrations.at(-1)).toContain("event_source_signatures");
-  for (const migration of migrations.slice(0, -1))
+  const signatures = migrations.findIndex((name) =>
+    name.endsWith("_event_source_signatures"),
+  );
+  expect(signatures).toBeGreaterThan(0);
+  for (const migration of migrations.slice(0, signatures))
     cpSync(
       join(migrationsFolder("store"), migration),
       join(previous, migration),
