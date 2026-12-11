@@ -22,13 +22,7 @@ export class FileStore extends Context.Service<
       source: ReadableStream<Uint8Array>,
       limit: number,
     ): Effect.Effect<{ hash: string; size: number }, FileTooLarge>;
-    putText(
-      hash: string,
-      text: string,
-      format?: "plain" | "pdf",
-    ): Effect.Effect<void>;
     bytes(hash: string): Effect.Effect<ReadableStream<Uint8Array>, NotFound>;
-    text(hash: string, format?: "plain" | "pdf"): Effect.Effect<string | null>;
     withLock<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R>;
     removeUnreferenced(hash: string): Effect.Effect<void>;
   }
@@ -137,25 +131,6 @@ export class FileStore extends Context.Service<
             );
           });
 
-        const textPathOf = (hash: string, format: "plain" | "pdf") =>
-          `${pathOf(hash)}${format === "pdf" ? ".pdf" : ""}.txt`;
-
-        const putText = (
-          hash: string,
-          text: string,
-          format: "plain" | "pdf" = "plain",
-        ) =>
-          Effect.promise(async () => {
-            const path = join(temporary, crypto.randomUUID());
-
-            try {
-              await Bun.write(path, text);
-              await rename(path, textPathOf(hash, format));
-            } finally {
-              await rm(path, { force: true });
-            }
-          }).pipe(Effect.uninterruptible);
-
         const bytes = Effect.fn("FileStore.bytes")(function* (hash: string) {
           const file = Bun.file(pathOf(hash));
 
@@ -166,13 +141,6 @@ export class FileStore extends Context.Service<
           return file.stream();
         });
 
-        const text = (hash: string, format: "plain" | "pdf" = "plain") =>
-          Effect.promise(async () => {
-            const file = Bun.file(textPathOf(hash, format));
-
-            return (await file.exists()) ? file.text() : null;
-          });
-
         const removeUnreferenced = Effect.fn("FileStore.removeUnreferenced")(
           function* (hash: string) {
             if (yield* repository.referenced(hash)) {
@@ -181,8 +149,8 @@ export class FileStore extends Context.Service<
             yield* Effect.promise(() =>
               Promise.all([
                 fs.rm(pathOf(hash), { force: true }),
-                fs.rm(textPathOf(hash, "plain"), { force: true }),
-                fs.rm(textPathOf(hash, "pdf"), { force: true }),
+                fs.rm(`${pathOf(hash)}.txt`, { force: true }),
+                fs.rm(`${pathOf(hash)}.pdf.txt`, { force: true }),
               ]),
             );
           },
@@ -191,9 +159,7 @@ export class FileStore extends Context.Service<
 
         return FileStore.of({
           put,
-          putText,
           bytes,
-          text,
           withLock: (effect) => lock.withPermit(effect),
           removeUnreferenced,
         });

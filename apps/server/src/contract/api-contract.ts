@@ -38,7 +38,6 @@ import {
   historyResponse,
   jobHistoryResponse,
   learnedChangeResponse,
-  libraryFileResponse,
   loginResponse,
   loginUseResponse,
   loginsResponse,
@@ -89,11 +88,6 @@ export type BotInput = z.input<typeof agentInput>;
 export const jobAnswerInput = z.object({
   questionId: z.string().min(1),
   text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
-});
-
-const filePageInput = z.object({
-  before: z.uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
 const fileHeaders = z.object({
@@ -722,26 +716,12 @@ export const routes = {
     request: { params: id, headers: fileHeaders, body: rawFileBody },
     responses: { 201: json(uploadFileResponse) },
   }),
-  listFiles: define({
-    method: "get",
-    path: "/v1/agents/{id}/files",
-    operationId: "listFiles",
-    request: { params: id, query: filePageInput },
-    responses: { 200: json(z.array(libraryFileResponse)) },
-  }),
   getFile: define({
     method: "get",
     path: "/v1/agents/{id}/files/{fileId}",
     operationId: "getFile",
     request: { params: id.extend({ fileId: z.uuid() }) },
     responses: { 200: fileBytes },
-  }),
-  deleteFile: define({
-    method: "delete",
-    path: "/v1/agents/{id}/files/{fileId}",
-    operationId: "deleteFile",
-    request: { params: id.extend({ fileId: z.uuid() }) },
-    responses: { 204: empty },
   }),
   attachment: define({
     method: "get",

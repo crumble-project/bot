@@ -51,7 +51,6 @@ function setup() {
           size: 5,
           name: "test.txt",
           mimeType: "text/plain",
-          text: "none",
         }),
       ),
     );
@@ -67,7 +66,7 @@ test("add with the same hash in one library twice returns existed: true and keep
   expect(second).toEqual({ entry: first.entry, existed: true });
   expect(
     await runtime.runPromise(
-      LibraryRepository.use((repo) => repo.list(library, { limit: 10 })),
+      LibraryRepository.use((repo) => repo.getMany(library, [first.entry.id])),
     ),
   ).toEqual([first.entry]);
 });
@@ -89,56 +88,33 @@ test("removeUnreferenced preserves bytes shared between bot libraries", async ()
             32,
           );
 
-          yield* files.putText(hash, "extracted text");
-
           const input = {
             hash,
             size,
             name: "shared.txt",
             mimeType: "text/plain",
-            text: "extracted" as const,
           };
 
-          const botEntry = yield* repo.add({ ...input, library });
+          yield* repo.add({ ...input, library });
 
-          const otherEntry = yield* repo.add({
+          yield* repo.add({
             ...input,
             library: otherLibrary,
           });
 
-          yield* repo.remove(library, botEntry.entry.id);
+          yield* repo.removeAll(library);
           yield* files.removeUnreferenced(hash);
           const body = yield* files.bytes(hash);
           expect(yield* Effect.promise(() => new Response(body).text())).toBe(
             "shared bytes",
           );
-          expect(yield* files.text(hash)).toBe("extracted text");
-          yield* repo.remove(otherLibrary, otherEntry.entry.id);
+          yield* repo.removeAll(otherLibrary);
           yield* files.removeUnreferenced(hash);
           expect((yield* files.bytes(hash).pipe(Effect.flip))._tag).toBe(
             "NotFound",
           );
-          expect(yield* files.text(hash)).toBeNull();
         }),
       );
     }),
   );
-});
-
-test("list returns newest first and pages by before", async () => {
-  const { runtime, library, add } = setup();
-  const first = await add("a");
-  const second = await add("b");
-  expect(
-    await runtime.runPromise(
-      LibraryRepository.use((repo) => repo.list(library, { limit: 1 })),
-    ),
-  ).toEqual([second.entry]);
-  expect(
-    await runtime.runPromise(
-      LibraryRepository.use((repo) =>
-        repo.list(library, { limit: 1, before: second.entry.id }),
-      ),
-    ),
-  ).toEqual([first.entry]);
 });

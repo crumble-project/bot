@@ -1,10 +1,10 @@
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { required } from "../shared/required";
 import { Context, Effect, Layer } from "effect";
-import { atomic, ProductDatabase } from "../shared/product-database";
+import { ProductDatabase } from "../shared/product-database";
 import { nowIso } from "../shared/time";
 import { newFileId } from "./ids";
-import { deletedLibraryFiles, libraryFiles } from "./schema";
+import { libraryFiles } from "./schema";
 
 export type LibraryRef = { kind: "bot"; agentId: string };
 
@@ -15,8 +15,6 @@ export type LibraryEntry = {
   mimeType: string;
   size: number;
   hash: string;
-  text: "none" | "extracted" | "failed";
-  description: string | null;
   createdAt: string;
 };
 
@@ -30,8 +28,6 @@ const entryOf = (row: typeof libraryFiles.$inferSelect): LibraryEntry => ({
   mimeType: row.mimeType,
   size: row.size,
   hash: row.hash,
-  text: row.text,
-  description: row.description,
   createdAt: row.createdAt,
 });
 
@@ -39,7 +35,7 @@ export class LibraryRepository extends Context.Service<
   LibraryRepository,
   {
     add(
-      input: Omit<LibraryEntry, "id" | "createdAt" | "description">,
+      input: Omit<LibraryEntry, "id" | "createdAt">,
     ): Effect.Effect<{ entry: LibraryEntry; existed: boolean }>;
     get(
       library: LibraryRef,
@@ -49,25 +45,9 @@ export class LibraryRepository extends Context.Service<
       library: LibraryRef,
       ids: ReadonlyArray<string>,
     ): Effect.Effect<Array<LibraryEntry>>;
-    list(
-      library: LibraryRef,
-      page: { before?: string; limit: number },
-    ): Effect.Effect<Array<LibraryEntry>>;
     hashes(library: LibraryRef): Effect.Effect<Array<string>>;
-    describe(
-      library: LibraryRef,
-      id: string,
-      description: string | null,
-    ): Effect.Effect<LibraryEntry | undefined>;
-    remove(
-      library: LibraryRef,
-      id: string,
-    ): Effect.Effect<LibraryEntry | undefined>;
+    removeAll(library: LibraryRef): Effect.Effect<void>;
     referenced(hash: string): Effect.Effect<boolean>;
-    deletedName(
-      library: LibraryRef,
-      id: string,
-    ): Effect.Effect<string | undefined>;
   }
 >()("crumble/files/LibraryRepository") {
   static readonly layer = Layer.effect(
@@ -88,7 +68,7 @@ export class LibraryRepository extends Context.Service<
       }, Effect.orDie);
 
       const add = Effect.fn("LibraryRepository.add")(function* (
-        input: Omit<LibraryEntry, "id" | "createdAt" | "description">,
+        input: Omit<LibraryEntry, "id" | "createdAt">,
       ) {
         const rows = yield* db
           .insert(libraryFiles)
@@ -99,7 +79,6 @@ export class LibraryRepository extends Context.Service<
             mimeType: input.mimeType,
             size: input.size,
             hash: input.hash,
-            text: input.text,
             createdAt: yield* nowIso,
           })
           .onConflictDoNothing()
@@ -138,23 +117,6 @@ export class LibraryRepository extends Context.Service<
         );
       }, Effect.orDie);
 
-      const list = Effect.fn("LibraryRepository.list")(function* (
-        library: LibraryRef,
-        page: { before?: string; limit: number },
-      ) {
-        return (yield* db
-          .select()
-          .from(libraryFiles)
-          .where(
-            and(
-              owner(library),
-              page.before ? lt(libraryFiles.id, page.before) : undefined,
-            ),
-          )
-          .orderBy(desc(libraryFiles.id))
-          .limit(page.limit)).map(entryOf);
-      }, Effect.orDie);
-
       const hashes = Effect.fn("LibraryRepository.hashes")(function* (
         library: LibraryRef,
       ) {
@@ -164,56 +126,10 @@ export class LibraryRepository extends Context.Service<
           .where(owner(library))).map((row) => row.hash);
       }, Effect.orDie);
 
-      const remove = Effect.fn("LibraryRepository.remove")(
-        function* (library: LibraryRef, id: string) {
-          const [row] = yield* db
-            .delete(libraryFiles)
-            .where(and(owner(library), eq(libraryFiles.id, id)))
-            .returning();
-
-          if (row) {
-            yield* db.insert(deletedLibraryFiles).values({
-              id: row.id,
-              agentId: row.agentId,
-              name: row.name,
-            });
-          }
-
-          return row ? entryOf(row) : undefined;
-        },
-        atomic(db),
-        Effect.orDie,
-      );
-
-      const describe = Effect.fn("LibraryRepository.describe")(function* (
+      const removeAll = Effect.fn("LibraryRepository.removeAll")(function* (
         library: LibraryRef,
-        id: string,
-        description: string | null,
       ) {
-        const [row] = yield* db
-          .update(libraryFiles)
-          .set({ description })
-          .where(and(owner(library), eq(libraryFiles.id, id)))
-          .returning();
-
-        return row ? entryOf(row) : undefined;
-      }, Effect.orDie);
-
-      const deletedName = Effect.fn("LibraryRepository.deletedName")(function* (
-        library: LibraryRef,
-        id: string,
-      ) {
-        const [row] = yield* db
-          .select({ name: deletedLibraryFiles.name })
-          .from(deletedLibraryFiles)
-          .where(
-            and(
-              eq(deletedLibraryFiles.id, id),
-              eq(deletedLibraryFiles.agentId, library.agentId),
-            ),
-          );
-
-        return row?.name;
+        yield* db.delete(libraryFiles).where(owner(library));
       }, Effect.orDie);
 
       const referenced = Effect.fn("LibraryRepository.referenced")(function* (
@@ -232,12 +148,9 @@ export class LibraryRepository extends Context.Service<
         add,
         get,
         getMany,
-        list,
         hashes,
-        describe,
-        remove,
+        removeAll,
         referenced,
-        deletedName,
       });
     }),
   );
