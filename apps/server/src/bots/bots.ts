@@ -20,12 +20,7 @@ import type {
   SnapshotOptions,
 } from "./runtime";
 import type { JobAnswerInput, SendOptions } from "./bots-submissions";
-import type {
-  BotMessageEvent,
-  PageOptions,
-  TranscriptMessage,
-} from "../transcript/transcript";
-import type { ReplyReference } from "../contract/push";
+import type { BotMessageEvent, PageOptions } from "../transcript/transcript";
 import type { usageSummary } from "./usage-summary";
 
 export type ChatPreviewActivity = {
@@ -42,12 +37,7 @@ export type PinsActivity = {
 
 export type Activity = ReplyActivity | ChatPreviewActivity | PinsActivity;
 
-type ReferencedMessage = TranscriptMessage & {
-  replyReferences: Array<ReplyReference>;
-};
-
-export type ChatSnapshot = Omit<RuntimeSnapshot, "messages"> & {
-  messages: Array<ReferencedMessage>;
+export type ChatSnapshot = RuntimeSnapshot & {
   working: Working;
   agentId: string;
   conversation: Conversation;
@@ -56,9 +46,7 @@ export type ChatSnapshot = Omit<RuntimeSnapshot, "messages"> & {
 
 type Page<K extends keyof AgentRuntimeService> =
   AgentRuntimeService[K] extends (...args: Array<never>) => Promise<infer A>
-    ? A extends { messages: Array<TranscriptMessage> }
-      ? Omit<A, "messages"> & { messages: Array<ReferencedMessage> }
-      : A
+    ? A
     : never;
 
 export class Bots extends Context.Service<
@@ -118,10 +106,7 @@ export class Bots extends Context.Service<
       kind: JobKindName,
       name: string,
       options: PageOptions,
-    ) => Effect.Effect<
-      Omit<JobPage, "messages"> & { messages: Array<ReferencedMessage> },
-      AppError
-    >;
+    ) => Effect.Effect<JobPage, AppError>;
     readonly stopJob: (
       agentId: string,
       kind: JobKindName,

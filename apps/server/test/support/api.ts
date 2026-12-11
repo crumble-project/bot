@@ -25,7 +25,6 @@ import type { ProviderSignInsAccess } from "../../src/providers/provider-auth";
 import { ProviderCredentials } from "../../src/providers/provider-credentials";
 import { hostModels } from "../../src/providers/providers";
 import { somaPlugin } from "../../src/providers/soma/plugin";
-import { Push } from "../../src/push/push";
 import { runnerOf } from "../../src/shared/runner";
 import type { Runner } from "../../src/shared/runner";
 import { DefaultSkills } from "../../src/skills/default-skills";
@@ -37,7 +36,6 @@ import type { Workspaces } from "../../src/workspaces/workspace";
 export type TestServices = {
   library?: Library["Service"];
   scheduler?: { service: Scheduler["Service"] };
-  push?: Runner<Push>;
   scriptRuns?: ScriptRuns["Service"];
   defaultSkills?: Array<DefaultSkill>;
   workspaces?: Workspaces | undefined;
@@ -60,11 +58,6 @@ const mocked = <I, S extends object>(
       Effect.map(Context.get(service)),
     ),
   );
-
-const noPush = mocked(Push, {
-  serverId: "",
-  transports: { apns: false, fcm: false },
-});
 
 const noScriptRuns = ScriptRuns.of({
   start: () => Effect.succeed({ admitted: false }),
@@ -89,9 +82,6 @@ const noBotRequests = mocked(BotRequests, {});
 const noEventSources = mocked(EventSources, {});
 const noMessageGateway = mocked(MessageGateway, { list: Effect.succeed([]) });
 
-const testPush = (push: Runner<Push> | undefined) =>
-  push?.runSync(Effect.flatMap(Push, Effect.succeed)) ?? noPush;
-
 function testServices(
   bots: TestBots,
   services: TestServices,
@@ -115,7 +105,6 @@ function testServices(
       DefaultSkills.fixed(services.defaultSkills ?? []),
     ),
     Context.add(Plugins, plugins),
-    Context.add(Push, testPush(services.push)),
     Context.add(
       ProviderSignIns,
       services.providerAuth ??

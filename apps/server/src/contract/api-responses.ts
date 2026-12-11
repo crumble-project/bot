@@ -20,7 +20,6 @@ import { loginFieldInput } from "./secrets";
 import { SCHEDULE_KINDS } from "./schedules";
 import { avatarDefinitionSchema } from "./avatar";
 import { replyEvent } from "./reply-event";
-import { replyReference } from "./push";
 import { pinnedConversations } from "./user-preferences";
 
 export const secretStatusResponse = z
@@ -226,7 +225,6 @@ const message = z
     }),
     replyTo: z.string().optional(),
     replyPreview: z.string().optional(),
-    replyReferences: z.array(replyReference),
     origin: origin.optional(),
     communication: botCommunication.optional(),
     jobQuestion: z

@@ -10,7 +10,6 @@ test("local child environments exclude installation, provider and preload config
       LANG: "en_US.UTF-8",
       CRUMBLE_DATA_DIR: "/ordinary-data",
       CRUMBLE_PUBLIC_URL: "https://example.test",
-      CRUMBLE_FCM_SERVICE_ACCOUNT_PATH: "/private/key.json",
       BETTER_AUTH_URL: "https://example.test",
       OPENAI_API_KEY: "dummy-not-forwarded",
       ANTHROPIC_API_KEY: "dummy-not-forwarded",

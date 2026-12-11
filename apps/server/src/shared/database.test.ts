@@ -40,9 +40,6 @@ function databaseFile(schema?: string) {
 const migrateStore = (file: string) =>
   Effect.runSync(migrateFile(file, migrationsFolder("store")));
 
-const migratePush = (file: string) =>
-  Effect.runSync(migrateFile(file, migrationsFolder("push")));
-
 const column = z.object({
   name: z.string(),
   type: z.string(),
@@ -455,36 +452,5 @@ describe("product database migrations", () => {
       reopened.query("SELECT COUNT(*) AS n FROM gateway_sent_messages").get(),
     ).toEqual({ n: 2 });
     reopened.close();
-  });
-});
-
-describe("push database migrations", () => {
-  test("a new database matches, and an existing one records the baseline", () => {
-    const fresh = databaseFile();
-    migratePush(fresh);
-    const existing = databaseFile(fixture("legacy-push-schema.sql"));
-    migratePush(existing);
-
-    const baseline = schemaOf(databaseFile(fixture("legacy-push-schema.sql")));
-    const current = schemaOf(fresh);
-    expect(
-      Object.fromEntries(
-        Object.keys(baseline)
-          .filter((name) => name !== "push_presence")
-          .map((name) => [name, current[name]]),
-      ),
-    ).toEqual(
-      Object.fromEntries(
-        Object.entries(baseline).filter(([name]) => name !== "push_presence"),
-      ),
-    );
-    expect(current["push_presence"]).toBeUndefined();
-    expect(
-      Object.keys(current)
-        .filter((name) => !(name in baseline))
-        .sort(),
-    ).toEqual(["chat_views", "reply_associations"]);
-    expect(schemaOf(existing)).toEqual(schemaOf(fresh));
-    expect(migrationsOf(existing)).toEqual(migrationsOf(fresh));
   });
 });

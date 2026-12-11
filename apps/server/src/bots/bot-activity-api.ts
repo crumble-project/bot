@@ -5,10 +5,10 @@ import { streamEvents } from "../shared/event-stream";
 import { canonicalReplyEvent } from "../contract/reply-event";
 import type { Activity, BotsAccess } from "./bots";
 
-function activityFrame(data: Activity, serverId: string) {
+function activityFrame(data: Activity) {
   switch (data.type) {
     case "reply":
-      return { event: "activity", data: canonicalReplyEvent(data, serverId) };
+      return { event: "activity", data: canonicalReplyEvent(data) };
     case "pins":
       return {
         event: "pins",
@@ -20,9 +20,8 @@ function activityFrame(data: Activity, serverId: string) {
 }
 
 const activitySender =
-  (serverId: string, stream: SSEStreamingApi, close: () => void) =>
-  (activity: Activity) => {
-    const { event, data } = activityFrame(activity, serverId);
+  (stream: SSEStreamingApi, close: () => void) => (activity: Activity) => {
+    const { event, data } = activityFrame(activity);
 
     if (!stream.aborted) {
       stream.writeSSE({ event, data: JSON.stringify(data) }).catch(close);
@@ -32,13 +31,12 @@ const activitySender =
 export function registerBotActivityRoutes(options: {
   register: Register;
   service: BotsAccess;
-  serverId: string;
 }) {
-  const { register, service, serverId } = options;
+  const { register, service } = options;
 
   register.plain(routes.events, (c) =>
     streamEvents(c, async ({ stream, close, onClose }) => {
-      const send = activitySender(serverId, stream, close);
+      const send = activitySender(stream, close);
 
       const sentStatuses = new Map<string, string>();
 

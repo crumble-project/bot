@@ -9,7 +9,6 @@ export const replyEvent = z
   .object({
     type: z.literal("reply"),
     eventId: z.string(),
-    serverId: z.string(),
     agentId: z.string(),
     agentName: z.string(),
     entryId: z.string().nullable(),
@@ -50,14 +49,12 @@ export type ReplyActivity = {
 
 export function canonicalReplyEvent(
   activity: Omit<ReplyActivity, "type">,
-  serverId: string,
 ): ReplyEvent {
   return {
     ...(activity.jobName && { jobName: activity.jobName }),
     ...(activity.waitingFor && { waitingFor: activity.waitingFor }),
     type: "reply",
     eventId: activity.executionId,
-    serverId,
     agentId: activity.agentId,
     agentName: activity.agentName,
     entryId: activity.entryId,

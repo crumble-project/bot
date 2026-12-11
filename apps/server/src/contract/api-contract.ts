@@ -62,7 +62,6 @@ import {
 } from "./api-responses";
 import { body, define, empty, json } from "./route";
 import { isZodSchema } from "../shared/zod-guards";
-import { pushRoutes } from "./push";
 import { adminRoutes } from "./admin";
 import {
   gatewayConfigInput,
@@ -281,7 +280,6 @@ export const routes = {
     operationId: "getCapabilities",
     responses: { 200: json(capabilitiesResponse) },
   }),
-  ...pushRoutes,
   ...adminRoutes,
   messageGateways: define({
     method: "get",

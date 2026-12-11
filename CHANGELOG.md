@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Breaking: native push delivery, device registration, and chat-attention endpoints are removed. Transcript messages no longer include `replyReferences`, and reply events no longer include `serverId`. Browser notifications and unread indicators still work while the web app is open.
+
 - Fixed: signing in from the iOS, macOS, or Android app no longer ends in **Untrusted origin**. The server refused the sign-in page when the app opened it in the browser, and again on the way back from Authentik when Authentik runs on a different site than Crumble.
 
 ## 0.8.0

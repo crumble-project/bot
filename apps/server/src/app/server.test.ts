@@ -717,8 +717,6 @@ test.serial(
       CRUMBLE_HOST: "0.0.0.0",
       CRUMBLE_PUBLIC_URL: "https://inherited.example",
       BETTER_AUTH_URL: "https://auth.example",
-      CRUMBLE_APNS_TEAM_ID: "incomplete-push-configuration",
-      CRUMBLE_FCM_SERVICE_ACCOUNT_PATH: join(dataDir, "missing-fcm.json"),
       CRUMBLE_WORKSPACE_IMAGE: "must-not-load",
     };
     const original = Object.keys(inherited).map(

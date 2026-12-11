@@ -13,7 +13,7 @@ import {
 import type { InputOrigin } from "../transcript/origins";
 import type { RuntimeWatch, SnapshotOptions } from "./runtime";
 import { latestMessagePreview } from "../transcript/transcript";
-import type { PageOptions, TranscriptMessage } from "../transcript/transcript";
+import type { PageOptions } from "../transcript/transcript";
 import type { JobKindName } from "../shared/job-kinds";
 import { usageSummary } from "./usage-summary";
 
@@ -78,21 +78,6 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
       return source;
     });
 
-  const withReferences = Effect.fnUntraced(function* (
-    agentId: string,
-    messages: Array<TranscriptMessage>,
-  ) {
-    const references = yield* context.attention.references(
-      { kind: "bot", id: agentId },
-      messages.map((message) => message.id),
-    );
-
-    return messages.map((message) => ({
-      ...message,
-      replyReferences: [...(references.get(message.id) ?? [])],
-    }));
-  });
-
   const snapshot = Effect.fn("Bots.snapshot")(function* (
     conversationId: string,
     options: SnapshotOptions = {},
@@ -108,7 +93,6 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
 
     return {
       ...read,
-      messages: yield* withReferences(owner.id, read.messages),
       agentId: owner.id,
       conversation: found,
       working: workingOf(read.status, read.partial, read.messages),
@@ -162,14 +146,9 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
       agentId: string,
       options: PageOptions,
     ) {
-      const page = yield* withAgent(agentId, (owner) =>
+      return yield* withAgent(agentId, (owner) =>
         runtime.history(owner, options),
       );
-
-      return {
-        ...page,
-        messages: yield* withReferences(agentId, page.messages),
-      };
     }),
     jobs: Effect.fn("Bots.jobs")(function* (
       agentId: string,
@@ -186,14 +165,7 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
       options: PageOptions,
     ) {
       const owner = yield* lookup.agent(agentId);
-      const page = yield* pi(() =>
-        runtime.jobHistory(owner, kind, name, options),
-      );
-
-      return {
-        ...page,
-        messages: yield* withReferences(agentId, page.messages),
-      };
+      return yield* pi(() => runtime.jobHistory(owner, kind, name, options));
     }),
     attachment: (agentId: string, entryId: string, index: number) =>
       withAgent(agentId, (owner) => runtime.attachment(owner, entryId, index)),

@@ -16,7 +16,6 @@ import type { ExecutionRepository } from "../bot-store/execution-repository";
 import { BotRuntime } from "./runtime";
 import type { AgentRuntimeService } from "./runtime";
 import type { Library } from "../files/library";
-import type { ChatAttention } from "../push/chat-attention";
 
 type StandaloneServices =
   | Bots
@@ -32,8 +31,7 @@ type StandaloneServices =
   | BotNotices
   | BotDeletion
   | ProductDatabase
-  | Library
-  | ChatAttention;
+  | Library;
 
 type StoreServices = Exclude<StandaloneServices, Bots | BotRuntime>;
 

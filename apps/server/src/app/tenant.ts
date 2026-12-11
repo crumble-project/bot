@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { randomBytes } from "node:crypto";
-import { Effect, Layer, ManagedRuntime, Schedule } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 import type { Scope } from "effect";
 import { BotRuntime } from "../bots/runtime";
 import { Bots, botsAccess } from "../bots/bots";
@@ -34,10 +34,6 @@ import { displayTools } from "../display/display";
 import { ViewerTickets } from "../bot-desktop/desktop-viewer";
 import type { Workspaces } from "../workspaces/workspace";
 import { acquireWorkspaces } from "../workspaces/machine-workspaces";
-import { Push, PushDelivery } from "../push/push";
-import { PushRepository } from "../push/push-repository";
-import { PushTransports } from "../push/push-transports";
-import { ChatAttention } from "../push/chat-attention";
 import { ProviderModels, accountModels } from "../providers/providers";
 import { ProviderSignIns } from "../providers/provider-auth";
 import { credentialInterception } from "../credentials/credential-interception";
@@ -225,26 +221,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   const schedules = BotSchedules.layer;
   const botRequests = BotRequests.layer;
 
-  const attentionCleanup = Layer.effectDiscard(
-    Effect.gen(function* () {
-      const attention = yield* ChatAttention;
-      yield* attention.cleanup.pipe(
-        Effect.repeat(Schedule.spaced("1 minute")),
-        Effect.forkScoped,
-      );
-    }),
-  );
-
-  const push = Layer.mergeAll(PushDelivery, attentionCleanup).pipe(
-    Layer.provideMerge(Push.layerNoDeps),
-    Layer.provideMerge(
-      options.emulate
-        ? Layer.succeed(PushTransports, { apns: undefined, fcm: undefined })
-        : PushTransports.layer,
-    ),
-    Layer.provideMerge(PushRepository.layerNoDeps),
-  );
-
   const leaves = Layer.mergeAll(
     workspaceTools,
     jobTools,
@@ -255,7 +231,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     historyTools,
     desktopKeepAwake,
     desktopScreenshotTools,
-    push,
     MessageGateway.layer,
     EventSources.layer.pipe(Layer.provideMerge(EventRelay.layer)),
     EventDispatcher.layer.pipe(Layer.provide(automations)),
