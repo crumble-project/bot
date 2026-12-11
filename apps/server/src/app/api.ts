@@ -49,9 +49,6 @@ import { registerGatewayRoutes } from "../message-gateway/gateway-api";
 import type { MessageGateway } from "../message-gateway/message-gateway";
 import type { EventSources } from "../event-sources/event-sources";
 import { registerEventSourceRoutes } from "../event-sources/event-sources-api";
-import { registerRescueRoutes } from "../rescue/rescue-api";
-import { Rescue } from "../rescue/rescue";
-import { RescueControlHub } from "../rescue/control-hub";
 import { handleApiError } from "./api-errors";
 import { limitBodies, pathRegister } from "./api-requests";
 import type { Library } from "../files/library";
@@ -71,9 +68,7 @@ export type ApiServices =
   | Push
   | ChatAttention
   | Scheduler
-  | ScriptRuns
-  | Rescue
-  | RescueControlHub;
+  | ScriptRuns;
 
 export type ApiBots = BotsAccess & {
   core: Runner<ApiServices>;
@@ -115,8 +110,6 @@ function apiContext(
     providerAuth,
     desktopControl: desktopControlAccess(core),
     viewerTickets: options.viewerTickets,
-    rescue: Context.get(services, Rescue),
-    rescueControlHub: Context.get(services, RescueControlHub),
     serverId: Context.get(services, Push).serverId,
   };
 }
@@ -148,7 +141,6 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
   registerWebSearchRoutes,
   registerGatewayRoutes,
   registerEventSourceRoutes,
-  registerRescueRoutes,
   registerAgentRoutes,
   registerChatRoutes,
   registerBotActivityRoutes,

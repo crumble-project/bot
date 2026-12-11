@@ -2,7 +2,6 @@ import { Layer } from "effect";
 import { LibraryRepository } from "../files/library-repository";
 import { FileStore } from "../files/file-store";
 import { Library, MAX_FILE_BYTES } from "../files/library";
-import { RescueBlobStore } from "../rescue/blob-store";
 import { DesktopControlRepository } from "../bot-desktop/desktop-control-repository";
 import { DesktopFillRepository } from "../bot-desktop/desktop-fill-repository";
 import { desktopFills } from "../bot-desktop/schema";
@@ -89,7 +88,6 @@ export const productLayer = (dataDir: string) => {
     Library.layer({ maxFileBytes: MAX_FILE_BYTES }).pipe(
       Layer.provideMerge(FileStore.layer(dataDir)),
     ),
-    RescueBlobStore.layer(dataDir),
   ).pipe(Layer.provideMerge(repositories));
 };
 

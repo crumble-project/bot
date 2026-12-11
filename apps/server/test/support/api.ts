@@ -31,11 +31,6 @@ import type { Runner } from "../../src/shared/runner";
 import { DefaultSkills } from "../../src/skills/default-skills";
 import type { DefaultSkill } from "../../src/skills/default-skills";
 import { OwnerSkills } from "../../src/skills/owner-skills";
-import { Rescue } from "../../src/rescue/rescue";
-import {
-  createRescueControlHub,
-  RescueControlHub,
-} from "../../src/rescue/control-hub";
 import { BotWorkspaces } from "../../src/workspaces/workspace";
 import type { Workspaces } from "../../src/workspaces/workspace";
 
@@ -49,8 +44,6 @@ export type TestServices = {
   plugins?: ReadonlyArray<CrumblePlugin>;
   providerAuth?: ProviderSignInsAccess;
   viewerTickets?: ViewerTickets;
-  rescue?: Rescue["Service"];
-  rescueControlHub?: RescueControlHub["Service"];
 };
 
 type TestBots = BotsAccess & {
@@ -99,19 +92,6 @@ const noMessageGateway = mocked(MessageGateway, { list: Effect.succeed([]) });
 const testPush = (push: Runner<Push> | undefined) =>
   push?.runSync(Effect.flatMap(Push, Effect.succeed)) ?? noPush;
 
-export const testRescue = (
-  core: Runner<CoreServices>,
-  controlHub: RescueControlHub["Service"] = createRescueControlHub(),
-) =>
-  core.runSync(
-    Layer.buildWithScope(
-      Rescue.layer("test-account").pipe(
-        Layer.provide(Layer.succeed(RescueControlHub, controlHub)),
-      ),
-      Scope.makeUnsafe(),
-    ).pipe(Effect.map(Context.get(Rescue))),
-  );
-
 function testServices(
   bots: TestBots,
   services: TestServices,
@@ -123,8 +103,6 @@ function testServices(
     standaloneScheduler(bots.core, (a, p, r, s) => bots.dispatch(a, p, r, s));
 
   const core = bots.core.runSync(Effect.context<CoreServices>());
-  const rescueControlHub =
-    services.rescueControlHub ?? createRescueControlHub();
 
   const context = core.pipe(
     Context.add(Library, services.library ?? Context.get(core, Library)),
@@ -154,11 +132,6 @@ function testServices(
     Context.add(BotRequests, noBotRequests),
     Context.add(MessageGateway, noMessageGateway),
     Context.add(EventSources, noEventSources),
-    Context.add(
-      Rescue,
-      services.rescue ?? testRescue(bots.core, rescueControlHub),
-    ),
-    Context.add(RescueControlHub, rescueControlHub),
   );
 
   return Context.add(

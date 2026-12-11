@@ -40,12 +40,6 @@ import { assertWorkspaceBackend } from "./workspace-backend";
 import { MASTER_KEY_VARIABLE } from "../shared/secret-box";
 import type { ServerSettings } from "./server-settings";
 import { openAPIDocument } from "../contract/api-contract";
-import { credentialAccount } from "../shared/account-id";
-import {
-  RESCUE_PREFIX,
-  RESCUE_TOKEN_HEADER,
-  rescueRefusal,
-} from "../rescue/rescue-api";
 import { logError, logInfo } from "../shared/process-log";
 
 const TENANT_PREFIXES = ["/v1/", `${VIEWER_PREFIX}/`, "/api/auth/"];
@@ -386,48 +380,6 @@ async function accountResponse(
   return response;
 }
 
-type ScopedTokenHost = {
-  closed: boolean;
-  hasUser: (userId: string) => boolean;
-  forward: (userId: string) => Promise<Response | undefined>;
-};
-
-const BEARER = /^Bearer\s+(\S+)$/iu;
-
-async function scopedTokenResponse(
-  request: Request,
-  host: ScopedTokenHost,
-  header: string,
-  refusal: () => Response,
-) {
-  if (host.closed) {
-    const response = closing();
-
-    response.headers.set("Cache-Control", "no-store");
-
-    return response;
-  }
-
-  const token = BEARER.exec(request.headers.get("authorization") ?? "")?.[1];
-  const account = token && credentialAccount(token);
-
-  if (!token || !account || !host.hasUser(account)) {
-    return refusal();
-  }
-
-  request.headers.set(header, token);
-  const response = await host.forward(account);
-
-  if (response) {
-    response.headers.set("Cache-Control", "no-store");
-  }
-
-  return response;
-}
-
-export const rescueResponse = (request: Request, host: ScopedTokenHost) =>
-  scopedTokenResponse(request, host, RESCUE_TOKEN_HEADER, rescueRefusal);
-
 async function adminResponse(state: ServerState, request: Request) {
   if (state.closed) {
     return closing();
@@ -446,14 +398,6 @@ function apiResponse(
   bunServer: Bun.Server<unknown>,
   path: string,
 ) {
-  if (path.startsWith(RESCUE_PREFIX)) {
-    return rescueResponse(request, {
-      closed: state.closed,
-      hasUser: (userId) => connectedAccounts(state).hasUser(userId),
-      forward: (userId) => forward(pool, request, bunServer, userId),
-    });
-  }
-
   if (path.startsWith("/v1/admin/")) {
     return adminResponse(state, request);
   }
@@ -507,7 +451,6 @@ const requestHandler =
   ) =>
   async (request: Request, bunServer: Bun.Server<BunWebSocketData>) => {
     await state.ready;
-    request.headers.delete(RESCUE_TOKEN_HEADER);
     const path = new URL(request.url).pathname;
     const hosted = hostedResponse(path, oauthClient);
 

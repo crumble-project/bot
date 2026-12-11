@@ -161,10 +161,7 @@ describe("Store", () => {
       ).run(skill.id, document.path, document.content);
     }
     db.run(
-      `DROP TABLE rescue_artifacts;
-      DROP TABLE rescue_tasks;
-      DROP TABLE rescue_connections;
-      DROP TABLE deleted_library_files;
+      `DROP TABLE deleted_library_files;
       DROP TABLE library_files;
       DROP TABLE station_cursors;
       DROP TABLE station_deliveries;
@@ -335,10 +332,7 @@ describe("Store", () => {
     const db = new Database(join(dir, "store.sqlite"));
     restoreLegacyProfile(dir, db, agent);
 
-    db.run(`DROP TABLE rescue_artifacts;
-      DROP TABLE rescue_tasks;
-      DROP TABLE rescue_connections;
-      DROP TABLE deleted_library_files;
+    db.run(`DROP TABLE deleted_library_files;
       DROP TABLE library_files;
       DROP TABLE station_cursors;
       DROP TABLE station_deliveries;
