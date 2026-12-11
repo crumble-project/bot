@@ -1,8 +1,8 @@
-import { asc, eq, lt } from "drizzle-orm";
+import { asc, eq, lt, sql } from "drizzle-orm";
 import { Context, Effect, Layer } from "effect";
 import { ProductDatabase } from "../shared/product-database";
 import { nowIso } from "../shared/time";
-import { eventSources, relayEvents } from "./schema";
+import { eventSources, relayEvents, rejectedRelayEvents } from "./schema";
 
 export type EventSource = typeof eventSources.$inferSelect;
 
@@ -26,7 +26,14 @@ export class EventRepository extends Context.Service<
   {
     readonly listSources: Effect.Effect<Array<EventSource>>;
     readonly getSource: (id: string) => Effect.Effect<EventSource | null>;
-    readonly addSource: (source: EventSource) => Effect.Effect<void>;
+    readonly addSource: (
+      source: typeof eventSources.$inferInsert,
+    ) => Effect.Effect<void>;
+    readonly updateSource: (
+      id: string,
+      value: Pick<EventSource, "name" | "signatureScheme">,
+    ) => Effect.Effect<void>;
+    readonly rejectEvent: (id: string, sourceId: string) => Effect.Effect<void>;
     readonly removeSource: (id: string) => Effect.Effect<boolean>;
     readonly storeEvent: (
       event: RelayEvent,
@@ -62,9 +69,48 @@ export class EventRepository extends Context.Service<
       }, Effect.orDie);
 
       const addSource = Effect.fn("EventRepository.addSource")(function* (
-        source: EventSource,
+        source: typeof eventSources.$inferInsert,
       ) {
         yield* db.insert(eventSources).values(source);
+      }, Effect.orDie);
+
+      const updateSource = Effect.fnUntraced(function* (
+        id: string,
+        value: Pick<EventSource, "name" | "signatureScheme">,
+      ) {
+        yield* db
+          .update(eventSources)
+          .set(value)
+          .where(eq(eventSources.id, id));
+      }, Effect.orDie);
+
+      const rejectEvent = Effect.fnUntraced(function* (
+        id: string,
+        sourceId: string,
+      ) {
+        const storedAt = yield* nowIso;
+        yield* db.transaction(() =>
+          Effect.gen(function* () {
+            const accepted = yield* db
+              .select({ id: relayEvents.id })
+              .from(relayEvents)
+              .where(eq(relayEvents.id, id));
+            if (accepted.length) {
+              return;
+            }
+            const rows = yield* db
+              .insert(rejectedRelayEvents)
+              .values({ id, storedAt })
+              .onConflictDoNothing()
+              .returning();
+            if (rows.length) {
+              yield* db
+                .update(eventSources)
+                .set({ rejectedCount: sql`${eventSources.rejectedCount} + 1` })
+                .where(eq(eventSources.id, sourceId));
+            }
+          }),
+        );
       }, Effect.orDie);
 
       const removeSource = Effect.fn("EventRepository.removeSource")(function* (
@@ -85,6 +131,13 @@ export class EventRepository extends Context.Service<
 
         return yield* db.transaction(() =>
           Effect.gen(function* () {
+            const rejected = yield* db
+              .select()
+              .from(rejectedRelayEvents)
+              .where(eq(rejectedRelayEvents.id, event.id));
+            if (rejected.length) {
+              return { stored: false, runs: 0 };
+            }
             const rows = yield* db
               .insert(relayEvents)
               .values({ ...event, storedAt: now })
@@ -130,6 +183,9 @@ export class EventRepository extends Context.Service<
       const prune = Effect.fn("EventRepository.prune")(function* (
         before: string,
       ) {
+        yield* db
+          .delete(rejectedRelayEvents)
+          .where(lt(rejectedRelayEvents.storedAt, before));
         const deleted = yield* db
           .delete(relayEvents)
           .where(lt(relayEvents.storedAt, before))
@@ -143,6 +199,8 @@ export class EventRepository extends Context.Service<
         getSource,
         addSource,
         removeSource,
+        updateSource,
+        rejectEvent,
         storeEvent,
         getEvent,
         eventWithSource,

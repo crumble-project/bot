@@ -1,9 +1,13 @@
-import { index, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+import type { SignatureScheme } from "../contract/event-sources";
 
 export const eventSources = sqliteTable("event_sources", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   createdAt: text("created_at").notNull(),
+  signatureScheme: text("signature_scheme").$type<SignatureScheme>(),
+  rejectedCount: integer("rejected_count").notNull().default(0),
 });
 
 export const relayEvents = sqliteTable(
@@ -22,3 +26,8 @@ export const relayEvents = sqliteTable(
   },
   (table) => [index("relay_events_by_stored_at").on(table.storedAt)],
 );
+
+export const rejectedRelayEvents = sqliteTable("rejected_relay_events", {
+  id: text("id").primaryKey(),
+  storedAt: text("stored_at").notNull(),
+});

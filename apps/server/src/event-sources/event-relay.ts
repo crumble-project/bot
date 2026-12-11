@@ -26,6 +26,8 @@ import type { RelayAccess } from "./doorstep-client";
 import { EventRepository } from "./event-repository";
 import type { RelayEvent } from "./event-repository";
 
+import { signingSecretKey, verifySignature } from "./signatures";
+
 const send = (socket: WebSocket, message: Ack) =>
   socket.send(JSON.stringify(message));
 
@@ -153,7 +155,29 @@ export class EventRelay extends Context.Service<
 
           const { id } = message.data;
 
-          yield* events.storeEvent(eventOf(message.data)).pipe(
+          const event = eventOf(message.data);
+          const ingest = Effect.gen(function* () {
+            const source = yield* events.getSource(event.sourceId);
+            if (source?.signatureScheme) {
+              const secret = yield* readSecret(
+                signingSecretKey(source.id),
+              ).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
+              if (
+                !secret ||
+                !verifySignature(
+                  source.signatureScheme,
+                  secret,
+                  event,
+                  yield* Clock.currentTimeMillis,
+                )
+              ) {
+                yield* events.rejectEvent(event.id, source.id);
+                return;
+              }
+            }
+            yield* events.storeEvent(event);
+          });
+          yield* ingest.pipe(
             Effect.matchCause({
               onFailure: () => {
                 state.error =
