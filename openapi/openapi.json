@@ -7285,6 +7285,25 @@
                           "createdAt": {
                             "type": "string"
                           },
+                          "signatureScheme": {
+                            "type": [
+                              "string",
+                              "null"
+                            ],
+                            "enum": [
+                              "github",
+                              "stripe",
+                              "standard-webhooks",
+                              null
+                            ]
+                          },
+                          "rejectedCount": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "signingSecret": {
+                            "$ref": "#/components/schemas/SecretStatus"
+                          },
                           "usedBy": {
                             "type": "integer",
                             "minimum": 0
@@ -7294,6 +7313,9 @@
                           "id",
                           "name",
                           "createdAt",
+                          "signatureScheme",
+                          "rejectedCount",
+                          "signingSecret",
                           "usedBy"
                         ]
                       }
@@ -7410,6 +7432,49 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200
+                  },
+                  "signatureScheme": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "github",
+                      "stripe",
+                      "standard-webhooks",
+                      null
+                    ]
+                  },
+                  "signingSecret": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16000
+                      },
+                      "reference": {
+                        "type": "object",
+                        "properties": {
+                          "passwordManager": {
+                            "type": "string",
+                            "enum": [
+                              "1password"
+                            ]
+                          },
+                          "reference": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          }
+                        },
+                        "required": [
+                          "passwordManager",
+                          "reference"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
                   }
                 },
                 "required": [
@@ -7437,6 +7502,25 @@
                     "createdAt": {
                       "type": "string"
                     },
+                    "signatureScheme": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "github",
+                        "stripe",
+                        "standard-webhooks",
+                        null
+                      ]
+                    },
+                    "rejectedCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "signingSecret": {
+                      "$ref": "#/components/schemas/SecretStatus"
+                    },
                     "usedBy": {
                       "type": "integer",
                       "minimum": 0
@@ -7449,6 +7533,9 @@
                     "id",
                     "name",
                     "createdAt",
+                    "signatureScheme",
+                    "rejectedCount",
+                    "signingSecret",
                     "usedBy",
                     "address"
                   ]
@@ -7540,6 +7627,229 @@
       }
     },
     "/v1/event-sources/{id}": {
+      "put": {
+        "operationId": "updateEventSource",
+        "description": "Updates a source's name and signature settings. Omit signature settings to keep them; set signatureScheme to null to disable verification. Signing secrets are never returned.",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "SessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "signatureScheme": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "github",
+                      "stripe",
+                      "standard-webhooks",
+                      null
+                    ]
+                  },
+                  "signingSecret": {
+                    "type": "object",
+                    "properties": {
+                      "value": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16000
+                      },
+                      "reference": {
+                        "type": "object",
+                        "properties": {
+                          "passwordManager": {
+                            "type": "string",
+                            "enum": [
+                              "1password"
+                            ]
+                          },
+                          "reference": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000
+                          }
+                        },
+                        "required": [
+                          "passwordManager",
+                          "reference"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "createdAt": {
+                      "type": "string"
+                    },
+                    "signatureScheme": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "github",
+                        "stripe",
+                        "standard-webhooks",
+                        null
+                      ]
+                    },
+                    "rejectedCount": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "signingSecret": {
+                      "$ref": "#/components/schemas/SecretStatus"
+                    },
+                    "usedBy": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "createdAt",
+                    "signatureScheme",
+                    "rejectedCount",
+                    "signingSecret",
+                    "usedBy"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request or operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, or invalid account session",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Resource is read-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request body exceeds the size limit",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal server error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteEventSource",
         "description": "Deletes the source on the event relay and in Crumble; its address stops working. 409 while an automation uses it.",

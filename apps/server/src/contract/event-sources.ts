@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { secretStatusResponse } from "./api-responses";
+import { secretInput } from "./secrets";
 import { CONNECTION_STATUSES } from "../shared/domain";
 
 export const relayUrlInput = z
@@ -12,8 +14,19 @@ export const relayUrlInput = z
 
 export const MAX_EVENT_SOURCE_NAME_CHARS = 200;
 
+export const signatureScheme = z.enum([
+  "github",
+  "stripe",
+  "standard-webhooks",
+]);
+export type SignatureScheme = z.infer<typeof signatureScheme>;
+
 export const eventSourceInput = z
-  .object({ name: z.string().trim().min(1).max(MAX_EVENT_SOURCE_NAME_CHARS) })
+  .object({
+    name: z.string().trim().min(1).max(MAX_EVENT_SOURCE_NAME_CHARS),
+    signatureScheme: signatureScheme.nullable().optional(),
+    signingSecret: secretInput.optional(),
+  })
   .strict();
 
 export const relayStatusResponse = z.object({
@@ -27,6 +40,9 @@ export const eventSourceResponse = z.object({
   id: z.string(),
   name: z.string(),
   createdAt: z.string(),
+  signatureScheme: signatureScheme.nullable(),
+  rejectedCount: z.number().int().nonnegative(),
+  signingSecret: secretStatusResponse,
   usedBy: z.number().int().nonnegative(),
 });
 

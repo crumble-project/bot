@@ -67,6 +67,7 @@ import {
 import {
   createdEventSourceResponse,
   eventSourceInput,
+  eventSourceResponse,
   eventSourcesResponse,
   relayStatusResponse,
   relayUrlInput,
@@ -453,6 +454,18 @@ export const routes = {
       "Creates a source on the event relay. The response's `address` contains the source's secret and is returned only once. 400 when the relay URL or token is missing, or the relay can't be reached or rejects the token.",
     request: { body: body(eventSourceInput) },
     responses: { 201: json(createdEventSourceResponse) },
+  }),
+  updateEventSource: define({
+    method: "put",
+    path: "/v1/event-sources/{id}",
+    operationId: "updateEventSource",
+    description:
+      "Updates a source's name and signature settings. Omit signature settings to keep them; set signatureScheme to null to disable verification. Signing secrets are never returned.",
+    request: {
+      params: z.object({ id: z.string().min(1).max(200) }),
+      body: body(eventSourceInput),
+    },
+    responses: { 200: json(eventSourceResponse) },
   }),
   deleteEventSource: define({
     method: "delete",

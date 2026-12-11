@@ -37,12 +37,47 @@ An event source is one webhook address on the relay. Every bot of the account
 can use it.
 
 1. In **Settings** > **Event relay**, select **Add source**.
-2. Enter a name, such as `GitHub issues`, and select **Add**.
+2. Enter a name, such as `GitHub issues`. Choose a signature scheme and signing
+   secret if your provider signs requests, then select **Add**.
 3. Copy the webhook address and paste it into the provider's webhook settings.
 
 Crumble shows the address only once. Anyone who has it can send events to the
 source, so keep it private. To revoke an address, delete the source; you can
 delete a source only while no automation uses it.
+
+## Verify signatures
+
+Choose **GitHub**, **Stripe**, or **Standard Webhooks (HMAC-SHA256)** when adding
+or editing a source. Enter the provider's signing secret, or select a connected
+[password manager](/concepts/password-managers) and enter its reference. Values
+stored in Crumble are encrypted and never returned. Leave the secret blank when
+editing to keep it. Select **None** to remove it and disable verification.
+
+Crumble checks the exact body bytes before starting any automation:
+
+- GitHub uses `X-Hub-Signature-256` (`sha256=` followed by a hex HMAC).
+- Stripe uses `Stripe-Signature` and accepts any matching `v1` signature during
+  secret rotation. Use the endpoint's signing secret, not an API key.
+- Standard Webhooks uses `webhook-id`, `webhook-timestamp`, and
+  `webhook-signature` (`v1,` followed by base64). The secret is base64, usually
+  prefixed with `whsec_`. Asymmetric signatures and Svix-prefixed headers are
+  not supported by this scheme.
+
+Missing, malformed, or invalid signatures, and unavailable signing secrets, are
+rejected. The source's row shows the total rejected count. Rejections are
+acknowledged to the relay and are not retried, even if a password manager later
+recovers. No rejected payload is kept and no automation runs for it.
+
+Stripe and Standard Webhooks timestamps must be within five minutes of Crumble's
+clock, in either direction. This also rejects events held offline by the relay
+for longer than five minutes; keep the server's clock synchronized. GitHub has
+no signed timestamp and therefore no signature expiry. Signatures do not prevent
+all replay: a valid request can be sent again within its time window (or at any
+time for GitHub). Crumble deduplicates relay event IDs for 30 days, not provider
+event IDs. Repeated relay delivery of a rejection counts only once during that
+period; the total counter remains after retention cleanup.
+
+Sources with **None** accept requests as before: their address is the only check.
 
 ## Create an event automation
 
@@ -84,10 +119,9 @@ variables are set for its command:
 
 ## Limits
 
-| Limit      | Value                                                                                    |
-| ---------- | ---------------------------------------------------------------------------------------- |
-| Body size  | 1 MiB, enforced by the relay.                                                            |
-| Delivery   | At least once. Crumble ignores a repeated event, so each automation runs once per event. |
-| Retries    | A failed hand-off to the bot's chat is retried every 30 seconds, up to 10 attempts.      |
-| Retention  | Crumble keeps events for 30 days.                                                        |
-| Signatures | Crumble doesn't check provider signatures. The secret address is the only check.         |
+| Limit     | Value                                                                                    |
+| --------- | ---------------------------------------------------------------------------------------- |
+| Body size | 1 MiB, enforced by the relay.                                                            |
+| Delivery  | At least once. Crumble ignores a repeated event, so each automation runs once per event. |
+| Retries   | A failed hand-off to the bot's chat is retried every 30 seconds, up to 10 attempts.      |
+| Retention | Crumble keeps events for 30 days.                                                        |

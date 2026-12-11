@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { DOORSTEP_PLUGIN_ID } from "@crumble/server/contract/plugins";
-import { IconTrash, IconWebhook } from "@tabler/icons-react";
+import { IconPencil, IconTrash, IconWebhook } from "@tabler/icons-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,22 @@ import { call, queryClient, send } from "@/lib/api";
 import { eventRelayQuery, eventSourcePath, eventSourcesQuery } from "./api";
 import type { EventSource, RelayStatus } from "./api";
 import { PluginSettingRows } from "@/features/plugin-settings/plugin-settings";
+import { invalidateSecrets } from "@/features/password-managers/api";
+import {
+  SecretSourceField,
+  useSecretDraft,
+  keepPlaceholder,
+} from "@/features/password-managers/secret-source-field";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+} from "@/components/ui/select";
+import type { z } from "zod";
+import type { eventSourceInput } from "@crumble/server/contract/event-sources";
+import type { SignatureScheme } from "@crumble/server/contract/event-sources";
 import { MAX_EVENT_SOURCE_NAME_CHARS } from "@crumble/server/contract/event-sources";
 
 const refresh = () =>
@@ -136,10 +152,13 @@ function RelaySection() {
 }
 
 function SourceRow({ source }: { source: EventSource }) {
+  const [editing, setEditing] = useState(false);
   const remove = useMutation({
     mutationFn: () =>
       send<"deleteEventSource">(eventSourcePath(source.id), "DELETE"),
-    onSuccess: refresh,
+    onSuccess: async () => {
+      await Promise.all([refresh(), invalidateSecrets()]);
+    },
   });
 
   return (
@@ -151,8 +170,22 @@ function SourceRow({ source }: { source: EventSource }) {
           <UsedBy count={source.usedBy} />
         </>
       }
-      description={remove.error?.message}
+      description={
+        remove.error?.message ??
+        `${source.rejectedCount} rejected${source.signatureScheme ? ` · ${SCHEME_LABELS[source.signatureScheme]}` : " · No signature checks"}`
+      }
     >
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        title="Edit"
+        onClick={() => setEditing(true)}
+      >
+        <IconPencil />
+      </Button>
+      {editing && (
+        <SourceSheet source={source} onClose={() => setEditing(false)} />
+      )}
       <ConfirmDelete
         title={`Delete ${source.name}?`}
         description="Its webhook address stops working. Events that already arrived are kept."
@@ -176,18 +209,49 @@ function SourceRow({ source }: { source: EventSource }) {
   );
 }
 
-function AddSourceSheet({ onClose }: { onClose: () => void }) {
-  const [name, setName] = useState("");
+const SCHEME_LABELS = {
+  github: "GitHub",
+  stripe: "Stripe",
+  "standard-webhooks": "Standard Webhooks (HMAC-SHA256)",
+};
+
+function SourceSheet({
+  source,
+  onClose,
+}: {
+  source?: EventSource;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState(source?.name ?? "");
+  const [scheme, setScheme] = useState<SignatureScheme | "none">(
+    source?.signatureScheme ?? "none",
+  );
+  const secret = useSecretDraft(source?.signingSecret);
 
   const create = useMutation({
-    mutationFn: (value: string) =>
-      call("createEventSource", "/v1/event-sources", "POST", { name: value }),
-    onSuccess: refresh,
+    mutationFn: () => {
+      const input: z.infer<typeof eventSourceInput> = {
+        name: name.trim(),
+        signatureScheme: scheme === "none" ? null : scheme,
+      };
+      if (scheme !== "none" && secret.input) {
+        input.signingSecret = secret.input;
+      }
+      return source
+        ? call("updateEventSource", eventSourcePath(source.id), "PUT", input)
+        : call("createEventSource", "/v1/event-sources", "POST", input);
+    },
+    onSuccess: async () => {
+      await Promise.all([refresh(), invalidateSecrets()]);
+      if (source) {
+        onClose();
+      }
+    },
   });
 
   const created = create.data;
 
-  if (created) {
+  if (created && "address" in created && typeof created.address === "string") {
     return (
       <EditorSheet
         title={`${created.name} address`}
@@ -209,12 +273,22 @@ function AddSourceSheet({ onClose }: { onClose: () => void }) {
 
   return (
     <EditorSheet
-      title="Add event source"
-      description="Crumble creates the source on the relay and shows its webhook address once."
+      title={source ? "Edit event source" : "Add event source"}
+      description={
+        source
+          ? "Missing or invalid signatures are rejected when verification is enabled."
+          : "Crumble creates the source on the relay and shows its webhook address once."
+      }
       error={create.error?.message}
-      submitLabel="Add"
-      submitDisabled={!name.trim() || create.isPending}
-      onSubmit={() => create.mutate(name.trim())}
+      submitLabel={source ? "Save" : "Add"}
+      submitDisabled={
+        !name.trim() ||
+        create.isPending ||
+        (scheme !== "none" &&
+          !secret.input &&
+          !source?.signingSecret.configured)
+      }
+      onSubmit={() => create.mutate()}
       onClose={onClose}
     >
       <Field>
@@ -227,6 +301,35 @@ function AddSourceSheet({ onClose }: { onClose: () => void }) {
           onChange={(event) => setName(event.target.value)}
         />
       </Field>
+      <Field>
+        <FieldLabel htmlFor="event-source-scheme">Signature scheme</FieldLabel>
+        <Select
+          value={scheme}
+          onValueChange={(value) => value && setScheme(value)}
+        >
+          <SelectTrigger id="event-source-scheme">
+            <SelectValue>
+              {scheme === "none" ? "None" : SCHEME_LABELS[scheme]}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">None</SelectItem>
+            {Object.entries(SCHEME_LABELS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+      {scheme !== "none" && (
+        <SecretSourceField
+          id="event-source-secret"
+          label="Signing secret"
+          {...secret.field}
+          valuePlaceholder={keepPlaceholder(source?.signingSecret)}
+        />
+      )}
     </EditorSheet>
   );
 }
@@ -248,7 +351,7 @@ function SourcesSection() {
       {sources.data?.map((source) => (
         <SourceRow key={source.id} source={source} />
       ))}
-      {adding && <AddSourceSheet onClose={() => setAdding(false)} />}
+      {adding && <SourceSheet onClose={() => setAdding(false)} />}
     </Section>
   );
 }

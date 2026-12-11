@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add optional GitHub, Stripe, and Standard Webhooks signature checks for event sources, with encrypted or password-manager signing secrets and rejected counts.
+
 - Breaking: replace file libraries and file descriptions with workspace attachments. On **Send**, the server copies each uploaded file to `/workspace/attachments/<id>/<safe name>`. Sending wakes a sleeping workspace; wake or write failures leave the message unsent and retryable. Attachment sending requires a workspace; text-only chat remains available without one. Bots and jobs use ordinary workspace tools. Original uploads remain separate for transcript downloads. Remove library browsing, upload-only pages, and library tools. Existing uploads remain in server storage and aren't migrated or copied into workspaces. Back up both the complete data directory and workspace disks before upgrading.
 
 - Breaking: native push delivery, device registration, and chat-attention endpoints are removed. Transcript messages no longer include `replyReferences`, and reply events no longer include `serverId`. Browser notifications and unread indicators still work while the web app is open.

@@ -26,7 +26,14 @@ export function registerEventSourceRoutes(options: {
   register(routes.createEventSource, function* (c) {
     const sources = yield* EventSources;
 
-    return c.json(yield* sources.create(c.req.valid("json").name), 201);
+    return c.json(yield* sources.create(c.req.valid("json")), 201);
+  });
+  register(routes.updateEventSource, function* (c) {
+    const sources = yield* EventSources;
+    return c.json(
+      yield* sources.update(c.req.param("id"), c.req.valid("json")),
+      200,
+    );
   });
   register(routes.deleteEventSource, function* (c) {
     const sources = yield* EventSources;
