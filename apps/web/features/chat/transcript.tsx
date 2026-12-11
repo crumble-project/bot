@@ -23,11 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { Message } from "./api";
 import { apiBlob } from "@/lib/api";
-import {
-  useFileDownload,
-  isPreviewable,
-  safeBlob,
-} from "@/features/library/api";
+import { useFileDownload, isPreviewable, safeBlob } from "./attachments";
 import { botStyle } from "@/components/bot-avatar";
 import type { Upload } from "./composer";
 import type { Outgoing } from "./delivery";
@@ -284,6 +280,10 @@ export function AttachmentImage({
 
   const blob = image.data;
   const attachImage = useObjectUrl(blob);
+
+  if (image.isError) {
+    return <span role="alert">Preview unavailable for {name}</span>;
+  }
 
   return blob ? (
     <img

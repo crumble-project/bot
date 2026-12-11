@@ -4,6 +4,8 @@ Self-hosted AI bots with persistent memory, continuous chats, and isolated works
 
 Bot chat uses workspace tools directly, and a bot with a workspace can start coding jobs that work in the background. On a server with a bot desktop, a bot can also start desktop jobs that operate a graphical desktop with mouse and keyboard.
 
+On **Send**, the server copies chat attachments into the bot's workspace at `/workspace/attachments/<id>/<safe name>`. Bots and jobs use ordinary workspace tools; original uploads remain available for transcript downloads. Existing uploads aren't migrated or copied into workspaces.
+
 Documentation lives at [docs.crumbli.ng](https://docs.crumbli.ng) ([`apps/docs`](apps/docs)).
 
 ## Quick start

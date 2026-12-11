@@ -71,6 +71,7 @@ export const BASE_PACKAGES = [
   "jq",
   "make",
   "openssh-client",
+  "poppler-utils",
   "procps",
   "python3",
   "python3-venv",

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Store } from "../../test/support/store";
+import { attachmentEnv } from "../../test/support/attachment-env";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { LearnedChangeRepository } from "../bot-store/learned-changes";
 import { desktopControlAccess } from "../bot-desktop/desktop-control";
 import { pathRegister } from "./api-requests";
@@ -126,8 +128,17 @@ function setup(options: TestServices = {}) {
   const fileStore = store.runtime.runSync(FileStore);
   runtime.validateFiles = (agentId: string, ids: string[]) =>
     library.validate({ kind: "bot", agentId }, ids);
-  runtime.resolveFiles = (agentId: string, ids: string[]) =>
-    resolveMessageFiles(library, fileStore, { kind: "bot", agentId }, ids);
+  runtime.resolveFiles = (owner: { id: string }, ids: string[]) =>
+    resolveMessageFiles(
+      library,
+      fileStore,
+      { kind: "bot", agentId: owner.id },
+      ids,
+      {
+        env: attachmentEnv(dir),
+        context: BACKGROUND_CONTEXT,
+      },
+    );
   const service = standaloneBots(store, runtime);
 
   const scheduler = standaloneScheduler(
@@ -767,7 +778,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     store.close();
   });
 
-  test("bot messages accept library IDs and reject legacy attachments", async () => {
+  test("bot messages accept attachment IDs and reject legacy attachments", async () => {
     const { app } = setup();
 
     const agent = await req(app, "/v1/agents", {
@@ -813,27 +824,16 @@ describe("HTTP API for bots, chats, and activity", () => {
     const first = await send(body);
     expect(first.status).toBe(202);
     const execution = await first.json();
-    expect(
-      (
-        await req(app, `/v1/agents/${agent.id}/files/${file.id}`, {
-          method: "DELETE",
-        })
-      ).status,
-    ).toBe(204);
     const retry = await send(body);
     expect(retry.status).toBe(202);
     expect((await retry.json()).id).toBe(execution.id);
 
-    const rejected = await send({
+    const reused = await send({
       content: "again",
       requestId: crypto.randomUUID(),
       files: [file.id],
     });
-
-    expect(rejected.status).toBe(400);
-    expect((await rejected.json()).error).toContain(
-      "notes.txt was deleted from the library",
-    );
+    expect(reused.status).toBe(202);
   });
 
   test("/v1/events sends pins as their own event", async () => {

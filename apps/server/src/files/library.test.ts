@@ -1,23 +1,25 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Store } from "../../test/support/store";
-import { Library } from "./library";
 import { Effect } from "effect";
-import type { LibraryRef } from "./library-repository";
+import { Store } from "../../test/support/store";
+import { migrateFile, migrationsFolder } from "../shared/database";
+import { Library } from "./library";
+import { defaultAvatarDefinition } from "../contract/avatar";
 
 const cleanups: (() => void)[] = [];
-
 afterEach(() => {
   while (cleanups.length) cleanups.pop()!();
 });
 
-test("deleted names survive reopening and remain scoped to the library", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "library-deleted-"));
-  const store = new Store(dir);
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "attachments-"));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-
+  const store = new Store(dir);
+  cleanups.push(() => store.close());
   const bot = store.createAgent({
     name: "Ada",
     description: "",
@@ -28,120 +30,111 @@ test("deleted names survive reopening and remain scoped to the library", async (
     mcpServers: [],
     delegates: [],
   });
+  const library = { kind: "bot" as const, agentId: bot.id };
+  return { store, library, dir };
+}
 
-  const library: LibraryRef = { kind: "bot", agentId: bot.id };
-  const otherBot = store.duplicateAgent(bot.id, "Grace")!;
-
-  const uploaded = await store.runtime.runPromise(
-    Library.use((service) =>
+for (const mimeType of [
+  "application/pdf",
+  "text/plain",
+  "application/octet-stream",
+]) {
+  test(`uploads ${mimeType} as original bytes`, async () => {
+    const { store, library } = setup();
+    const bytes = new Uint8Array([0, 255, 13, 10, 128]);
+    const service = store.run(Library);
+    const uploaded = await Effect.runPromise(
       service.upload(library, {
-        name: "report.txt",
-        mimeType: "text/plain",
-        body: new Blob(["hello"]).stream(),
+        name: "original.bin",
+        mimeType,
+        body: new Blob([bytes]).stream(),
       }),
-    ),
-  );
-
-  await store.runtime.runPromise(
-    Library.use((service) => service.remove(library, uploaded.file.id)),
-  );
-  store.close();
-  const reopened = new Store(dir);
-  cleanups.push(() => reopened.close());
-
-  const deleted = await reopened.runtime.runPromise(
-    Library.use((service) =>
-      service.validate(library, [uploaded.file.id]),
-    ).pipe(Effect.flip),
-  );
-
-  expect(deleted.message).toBe("report.txt was deleted from the library");
-
-  const foreign = await reopened.runtime.runPromise(
-    Library.use((service) =>
-      service.validate({ kind: "bot", agentId: otherBot.id }, [
-        uploaded.file.id,
-      ]),
-    ).pipe(Effect.flip),
-  );
-
-  expect(foreign.message).toBe("File not found in this library");
-});
-
-for (const sameLibrary of [true, false]) {
-  test(`different MIME uploads preserve extracted text in ${sameLibrary ? "the same" : "another"} library`, async () => {
-    const dir = mkdtempSync(join(tmpdir(), "library-text-"));
-    const store = new Store(dir);
-    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
-    cleanups.push(() => store.close());
-
-    const bot = store.createAgent({
-      name: "Ada",
-      description: "",
-      instructions: "",
-      provider: "faux",
-      model: "chat",
-      tools: [],
-      mcpServers: [],
-      delegates: [],
-    });
-
-    const otherBot = store.duplicateAgent(bot.id, "Grace")!;
-    const library: LibraryRef = { kind: "bot", agentId: bot.id };
-
-    const other: LibraryRef = sameLibrary
-      ? library
-      : { kind: "bot", agentId: otherBot.id };
-
-    const bytes = await Bun.file(
-      new URL("../../test/fixtures/text.pdf", import.meta.url),
-    ).arrayBuffer();
-
-    const upload = (ref: LibraryRef, mimeType: string) =>
-      store.runtime.runPromise(
-        Library.use((service) =>
-          service.upload(ref, {
-            name: "test.pdf",
-            mimeType,
-            body: new Blob([bytes]).stream(),
-          }),
-        ),
-      );
-
-    const original = await upload(library, "application/pdf");
-
-    const entries = await store.runtime.runPromise(
-      Library.use((service) => service.entries(library, [original.file.id])),
     );
-
-    const entry = entries.get(original.file.id)!;
-
-    const before = await store.runtime.runPromise(
-      Library.use((service) => service.text(entry)),
+    const downloaded = await Effect.runPromise(
+      service.download(library, uploaded.file.id),
     );
-
-    expect(before).toContain("Crumble library fixture");
-    const duplicate = await upload(other, "text/plain");
-    expect(duplicate.existed).toBe(sameLibrary);
-
-    const after = await store.runtime.runPromise(
-      Library.use((service) => service.text(entry)),
-    );
-
-    expect(after).toBe(before);
-
-    if (!sameLibrary) {
-      const otherEntries = await store.runtime.runPromise(
-        Library.use((service) => service.entries(other, [duplicate.file.id])),
-      );
-
-      const plain = await store.runtime.runPromise(
-        Library.use((service) =>
-          service.text(otherEntries.get(duplicate.file.id)!),
-        ),
-      );
-
-      expect(plain).toBe(new TextDecoder().decode(bytes));
-    }
+    expect(
+      new Uint8Array(await new Response(downloaded.body).arrayBuffer()),
+    ).toEqual(bytes);
+    expect(downloaded.file).toEqual(uploaded.file);
   });
 }
+
+test("validation rejects another bot's file", async () => {
+  const { store, library } = setup();
+  const other = store.duplicateAgent(library.agentId, "Grace")!;
+  const service = store.run(Library);
+  const uploaded = await Effect.runPromise(
+    service.upload(library, {
+      name: "private.txt",
+      mimeType: "text/plain",
+      body: new Blob(["private"]).stream(),
+    }),
+  );
+  await Effect.runPromise(service.validate(library, [uploaded.file.id]));
+  const error = await Effect.runPromise(
+    service
+      .validate({ kind: "bot", agentId: other.id }, [uploaded.file.id])
+      .pipe(Effect.flip),
+  );
+  expect(error._tag).toBe("InvalidInput");
+});
+
+test("migration preserves downloads for legacy library file IDs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "legacy-attachment-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const folder = join(dir, "migrations");
+  const source = migrationsFolder("store");
+  for (const name of readdirSync(source)) {
+    if (name < "20261211172953_workspace_attachments") {
+      cpSync(join(source, name), join(folder, name), { recursive: true });
+    }
+  }
+  await Effect.runPromise(migrateFile(join(dir, "store.sqlite"), folder));
+  const agentId = crypto.randomUUID();
+  const fileId = crypto.randomUUID();
+  const original = "legacy attachment bytes";
+  const hash = createHash("sha256").update(original).digest("hex");
+  const createdAt = "2026-01-01T00:00:00.000Z";
+  const db = new Database(join(dir, "store.sqlite"));
+  try {
+    db.run(
+      `INSERT INTO agents (id, name, avatar, description, instructions, provider, model, tools, mcp_servers, created_at, updated_at) VALUES (?, 'Ada', ?, '', '', 'faux', 'chat', '[]', '[]', ?, ?)`,
+      [
+        agentId,
+        JSON.stringify(defaultAvatarDefinition(agentId)),
+        createdAt,
+        createdAt,
+      ],
+    );
+    db.run(
+      `INSERT INTO library_files (id, agent_id, name, mime_type, size, hash, text, description, created_at) VALUES (?, ?, 'legacy.pdf', 'application/pdf', ?, ?, 'extracted', 'Legacy description', ?)`,
+      [fileId, agentId, original.length, hash, createdAt],
+    );
+    db.run(
+      `INSERT INTO deleted_library_files (id, agent_id, name) VALUES (?, ?, 'deleted.pdf')`,
+      [crypto.randomUUID(), agentId],
+    );
+  } finally {
+    db.close();
+  }
+  await Bun.write(join(dir, "files", hash), original);
+  await Bun.write(
+    join(dir, "files", `${hash}.pdf.txt`),
+    "legacy extracted text",
+  );
+  const store = new Store(dir);
+  cleanups.push(() => store.close());
+  const service = store.run(Library);
+  const downloaded = await Effect.runPromise(
+    service.download({ kind: "bot", agentId }, fileId),
+  );
+  expect(await new Response(downloaded.body).text()).toBe(original);
+  expect(downloaded.file).toEqual({
+    id: fileId,
+    name: "legacy.pdf",
+    mimeType: "application/pdf",
+    size: original.length,
+    createdAt,
+  });
+});

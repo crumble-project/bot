@@ -66,13 +66,9 @@ _Avoid_: API key, password, session
 The complete visible history of a bot chat, including messages, replies, tool activity, and compaction events.
 _Avoid_: Model context
 
-**Library**:
-The files the owner sent in a bot chat, kept for the owner to browse and for the bot to read. Each bot has its own.
-_Avoid_: Drive, storage, attachments folder
-
-**File description**:
-A sentence a bot writes about a library file, in the owner's words, so bots can find the file again from how the owner refers to it. Bots read and write it; the owner's library view doesn't show it. Distinct from workspace notes.
-_Avoid_: File note, caption, tag
+**Workspace attachment**:
+A file the owner sends with a bot chat message, available to the bot and its jobs in its workspace. Its original upload remains separate from the bot's working copy.
+_Avoid_: Library file, file description
 
 **Working context**:
 The selected recent messages, summaries, instructions, and recalled material available to the bot for its next response.

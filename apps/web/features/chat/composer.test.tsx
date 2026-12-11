@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { safeBlob } from "@/features/library/api";
+import { safeBlob } from "./attachments";
 
 test("safe blobs preserve only supported image types", () => {
   const bytes = new Blob(["<script>bad()</script>"], { type: "text/html" });

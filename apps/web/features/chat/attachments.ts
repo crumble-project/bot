@@ -3,8 +3,6 @@ import { apiRaw, bodyOf, HttpError, queryClient } from "@/lib/api";
 import { triggerDownload } from "@/lib/utils";
 import { useMutation } from "@tanstack/react-query";
 
-export type LibraryFile = ResponseBody<"listFiles">[number];
-
 export type UploadResponse = ResponseBody<"uploadFile">;
 
 export async function uploadFile(
@@ -20,11 +18,7 @@ export async function uploadFile(
     body: file,
   });
 
-  const result = await bodyOf("uploadFile", response);
-
-  void queryClient.invalidateQueries({ queryKey: ["library"] });
-
-  return result;
+  return bodyOf("uploadFile", response);
 }
 
 const imageTypes = new Set([
@@ -52,7 +46,6 @@ export function useFileDownload() {
       downloadFile(file.path, file.name, file.mimeType),
     onError: (error) => {
       if (error instanceof HttpError && error.status === 404) {
-        void queryClient.invalidateQueries({ queryKey: ["library"] });
         void queryClient.invalidateQueries({ queryKey: ["chat"] });
       }
     },

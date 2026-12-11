@@ -23,12 +23,9 @@ function setup() {
       add: () => Effect.die("unused"),
       get: () => Effect.succeed(undefined),
       getMany: () => Effect.succeed([]),
-      list: () => Effect.succeed([]),
       hashes: () => Effect.succeed([]),
-      describe: () => Effect.succeed(undefined),
-      remove: () => Effect.succeed(undefined),
+      removeAll: () => Effect.void,
       referenced: () => Effect.succeed(false),
-      deletedName: () => Effect.succeed(undefined),
     }),
   );
 
@@ -90,6 +87,24 @@ test("bytes ignores a leftover temp file and the next put replaces it", async ()
 
   expect(await new Response(bytes).text()).toBe("hello");
   expect(readdirSync(join(dir, "files", ".tmp"))).toEqual([]);
+});
+
+test("removing unreferenced bytes also cleans legacy text sidecars", async () => {
+  const { dir, runtime } = setup();
+  const { hash } = await runtime.runPromise(
+    FileStore.use((store) => store.put(stream("hello"), 10)),
+  );
+  const paths = [hash, `${hash}.txt`, `${hash}.pdf.txt`].map((name) =>
+    join(dir, "files", name),
+  );
+  await Bun.write(paths[1]!, "old text");
+  await Bun.write(paths[2]!, "old PDF text");
+  await runtime.runPromise(
+    FileStore.use((store) => store.removeUnreferenced(hash)),
+  );
+  expect(
+    await Promise.all(paths.map((path) => Bun.file(path).exists())),
+  ).toEqual([false, false, false]);
 });
 
 test("interrupted uploads finish cleanup before releasing the account lock", async () => {

@@ -17,9 +17,14 @@ can be read.
 | Workspace disks    | `MSB_HOME`, `~/.microsandbox` by default | The files in each bot's `/workspace`. Only with Microsandbox.                                    |
 | The master key     | Wherever you keep `CRUMBLE_MASTER_KEY`   | Only if you set one. See below.                                                                  |
 
-Include `users/<account>/files/` inside the data directory. It contains library
-file bytes and extracted text; `store.sqlite` holds their entries. Back up both
-together, not just the database.
+Include each account's `files/` directory inside the data directory. It holds
+original uploads used for transcript downloads, including uploads from before
+workspace attachments. Back up the entire data directory, not just the database.
+
+Workspace attachments also have working copies under `/workspace/attachments/`
+on each bot's workspace disk. Include these disks in backups. Changing a working
+copy doesn't change the original upload. Upgrading doesn't migrate or copy old
+uploads into workspace disks.
 
 Include each account’s `profiles/` directory. After migration, the profile folder holds the bot’s identity, memory, and avatar. The database alone can’t restore them. Before upgrading, back up the entire data directory. To roll back, restore that backup rather than running an older server against migrated data.
 

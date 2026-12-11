@@ -62,27 +62,15 @@ function setup() {
     () => Effect.runSync(Scope.close(scope, Exit.void)),
   );
 
-  const describe = (_kind: "bot", id: string) =>
-    Effect.runPromise(
-      Library.use((library) =>
-        library.describe(
-          { kind: "bot", agentId: agent.id },
-          id,
-          "Bot-only description",
-        ),
-      ).pipe(Effect.provideContext(context)),
-    );
-
   return {
     app,
     bot: `/v1/agents/${agent.id}/files`,
-    describe,
     other: `/v1/agents/${other.id}/files`,
   };
 }
 
 for (const kind of ["bot"] as const) {
-  test(`${kind} file routes stream, deduplicate, isolate and delete`, async () => {
+  test(`${kind} file routes stream, deduplicate and isolate`, async () => {
     const env = setup();
     const path = env[kind];
 
@@ -117,21 +105,6 @@ for (const kind of ["bot"] as const) {
       await upload("a.png", "text/html", "<script>x</script>")
     ).json();
 
-    await env.describe(kind, first.file.id);
-    const listed = await (await env.app.request(path)).json();
-    expect(JSON.stringify(listed)).not.toContain("Bot-only description");
-    expect(listed.map((file: { id: string }) => file.id)).toEqual([
-      html.file.id,
-      first.file.id,
-    ]);
-
-    const page = await (
-      await env.app.request(`${path}?limit=1&before=${html.file.id}`)
-    ).json();
-
-    expect(page.map((file: { id: string }) => file.id)).toEqual([
-      first.file.id,
-    ]);
     const downloaded = await env.app.request(`${path}/${html.file.id}`);
     expect(downloaded.headers.get("content-type")).toBe(
       "application/octet-stream",
@@ -149,25 +122,6 @@ for (const kind of ["bot"] as const) {
     expect((await env.app.request(`${env.other}/${html.file.id}`)).status).toBe(
       404,
     );
-    expect(
-      (
-        await env.app.request(`${env.other}/${html.file.id}`, {
-          method: "DELETE",
-        })
-      ).status,
-    ).toBe(404);
-    expect(
-      (await env.app.request(`${path}/${html.file.id}`, { method: "DELETE" }))
-        .status,
-    ).toBe(204);
-    expect(
-      (
-        await env.app.request(`${path}/${html.file.id}`, {
-          headers: { "If-None-Match": etag },
-        })
-      ).status,
-    ).toBe(404);
-
     const pdf = await env.app.request(path, {
       method: "POST",
       headers: {
