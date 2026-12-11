@@ -1,36 +1,10 @@
 import { diffLines } from "diff";
 import { cn } from "@/lib/utils";
 
-type Diffable =
-  | { content: string }
-  | {
-      name: string;
-      description: string;
-      instructions: string;
-      documents: Array<{ path: string; content: string }>;
-    }
-  | null;
+type Diffable = string | null;
 
 function lines(state: Diffable) {
-  if (!state) {
-    return [];
-  }
-
-  if ("content" in state) {
-    return state.content.split("\n");
-  }
-
-  return [
-    `# ${state.name}`,
-    state.description,
-    "",
-    ...state.instructions.split("\n"),
-    ...state.documents.flatMap((document) => [
-      "",
-      `--- ${document.path}`,
-      ...document.content.split("\n"),
-    ]),
-  ];
+  return state ? state.split("\n") : [];
 }
 
 type DiffLine = { kind: " " | "-" | "+"; text: string };

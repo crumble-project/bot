@@ -46,7 +46,6 @@ import {
 } from "@/features/message-gateways/message-gateways";
 import { EventRelayPage } from "@/features/event-sources/event-relay";
 import { PasswordManagersPage } from "@/features/password-managers/password-managers";
-import { SkillsPage } from "@/features/skills/skills";
 import { AutomationsPage } from "@/features/automations/automations";
 import { SoundsPage } from "@/features/sounds/sounds";
 import { AvatarsPage } from "@/features/avatars/avatars";
@@ -292,12 +291,6 @@ const eventRelayRoute = createRoute({
   component: EventRelayPage,
 });
 
-const settingsSkillsRoute = createRoute({
-  getParentRoute: () => settingsRoute,
-  path: "/skills",
-  component: SkillsPage,
-});
-
 export const router = createRouter({
   routeTree: rootRoute.addChildren([
     connectRoute,
@@ -329,7 +322,6 @@ export const router = createRouter({
         messageGatewaysRoute,
         messageGatewayRoute,
         eventRelayRoute,
-        settingsSkillsRoute,
       ]),
     ]),
   ]),

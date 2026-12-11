@@ -13,9 +13,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
-import { apiRaw, HttpError, queryClient } from "@/lib/api";
+import { apiRaw, HttpError } from "@/lib/api";
 import { triggerDownload } from "@/lib/utils";
-import { botSkillsQuery } from "@/features/skills/api";
 import { agentPath, invalidateBots } from "./api";
 import type { Bot } from "./api";
 import { readProfileFolder } from "./profile-folder";
@@ -49,13 +48,8 @@ export function useProfileFolder(bot?: Bot) {
         : z.object({ id: z.string() }).parse(await response.json()).id;
     },
     retry: false,
-    onSuccess: async (id, { update }) => {
+    onSuccess: async (id) => {
       await invalidateBots();
-      if (update && bot) {
-        await queryClient.invalidateQueries({
-          queryKey: botSkillsQuery(bot.id).queryKey,
-        });
-      }
       setReplacement(null);
       setImportedId(id);
       setMessage(
@@ -174,9 +168,9 @@ export function useProfileFolder(bot?: Bot) {
             <AlertDialogHeader>
               <AlertDialogTitle>{`Replace ${bot?.name}'s profile?`}</AlertDialogTitle>
               <AlertDialogDescription>
-                This replaces the bot&apos;s profile, memory and its own skills
-                with the folder contents. Shared skills and chat are unchanged.
-                Unsaved form edits stay here but are not included.
+                This replaces the bot&apos;s profile and memory with the folder
+                contents. Workspace files and chat are unchanged. Unsaved form
+                edits stay here but are not included.
               </AlertDialogDescription>
             </AlertDialogHeader>
             {errorText && <FieldError>{errorText}</FieldError>}

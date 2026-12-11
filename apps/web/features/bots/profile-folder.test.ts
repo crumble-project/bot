@@ -14,15 +14,15 @@ test("strips only the selected root while retaining nested paths and revision by
   expect(
     await readProfileFolder([
       file("ROOT/profile.json", "{}"),
-      file("ROOT/skills/nested/SKILL.md", "instructions"),
+      file("ROOT/notes/nested/context.md", "instructions"),
       file("ROOT/revision.txt", "revision-token\n"),
       file("ROOT/.DS_Store", "ignored"),
-      file("ROOT/skills/.DS_Store", "ignored"),
+      file("ROOT/notes/.DS_Store", "ignored"),
     ]),
   ).toEqual({
     files: [
       { path: "profile.json", content: "{}" },
-      { path: "skills/nested/SKILL.md", content: "instructions" },
+      { path: "notes/nested/context.md", content: "instructions" },
       { path: "revision.txt", content: "revision-token\n" },
     ],
   });

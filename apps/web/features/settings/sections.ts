@@ -5,7 +5,6 @@ import {
   IconLogin2,
   IconMessages,
   IconPlug,
-  IconSparkles,
   IconUser,
   IconVault,
   IconWebhook,
@@ -23,7 +22,6 @@ export type SettingsPath =
   | "/settings/integrations"
   | "/settings/message-gateways"
   | "/settings/event-relay"
-  | "/settings/skills"
   | "/settings/coding";
 
 export type SettingsItem = {
@@ -76,10 +74,7 @@ const SETTINGS_GROUPS: ReadonlyArray<SettingsGroup> = [
   },
   {
     heading: "Workspace",
-    items: [
-      { to: "/settings/skills", label: "Skills", icon: IconSparkles },
-      { to: "/settings/coding", label: "Workspaces", icon: IconCode },
-    ],
+    items: [{ to: "/settings/coding", label: "Workspaces", icon: IconCode }],
   },
 ];
 

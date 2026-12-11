@@ -42,7 +42,7 @@ import type { Bot } from "@/features/bots/api";
 import { api, queryClient } from "@/lib/api";
 import { BotAvatar } from "@/components/bot-avatar";
 import { StateDiff } from "@/components/state-diff";
-import { RevertChange, changeSummary, changeTitle } from "./changes";
+import { RevertChange, changeSummary } from "./changes";
 import { ErrorAlert, FilterPills, Page } from "@/components/page";
 import { activityKey } from "./api";
 import { ALL } from "@/features/bots/queries";
@@ -327,7 +327,7 @@ function ActivityEmpty({ kind }: { kind: string }) {
         </EmptyTitle>
         <EmptyDescription>
           {kind === ALL
-            ? "Tool calls, bot messages, and skill and memory changes will appear here."
+            ? "Tool calls, bot messages, and memory changes will appear here."
             : "Nothing of this kind yet."}
         </EmptyDescription>
       </EmptyHeader>
@@ -422,15 +422,9 @@ function ActivityMark({
 function Headline({ activity }: { activity: Activity }) {
   if (activity.kind === "change") {
     return (
-      <>
-        <span className="font-medium">
-          {changeSummary(activity.change, activity.agentName)}
-        </span>
-        <span className="text-muted-foreground">
-          {" "}
-          · {changeTitle(activity.change)}
-        </span>
-      </>
+      <span className="font-medium">
+        {changeSummary(activity.change, activity.agentName)}
+      </span>
     );
   }
 

@@ -651,15 +651,6 @@ function botInput(
 function BotSettingsLinks({ botId }: { botId: string | undefined }) {
   return (
     <>
-      <Link
-        to="/settings/skills"
-        className="flex items-center justify-between gap-4 p-3 text-sm transition-colors hover:bg-muted/50"
-      >
-        <span className="font-medium">Skills</span>
-        <span className="flex items-center gap-1 text-muted-foreground">
-          Manage in Settings <IconChevronRight className="size-4" />
-        </span>
-      </Link>
       {botId && (
         <Link
           to="/settings/credentials"
