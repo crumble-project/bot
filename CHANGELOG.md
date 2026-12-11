@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.8.0
+
 - Bots are instructed to delegate multi-step workspace work, including API exploration, debugging, and scripts, to coding jobs, keeping quick, bounded actions in chat.
 
 - Breaking: bots can no longer be paused. Every bot is always active, so a bot that was paused is active again after upgrading and its automations run again; pause or delete those automations first if they must not run. The `enabled` field is gone from bot requests and responses. A request that still sends `enabled` is accepted and the field is ignored. A bot imported from a folder is active immediately instead of starting disabled. The web UI no longer shows a **Paused** status or dims paused bots.

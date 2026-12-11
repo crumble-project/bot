@@ -34,7 +34,7 @@ This is the quickest way to a running server:
 docker run -d --name crumble --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:7337:7337 -v crumble:/var/lib/crumble \
   --env-file .env.authentik \
-  ghcr.io/crumble-project/crumble-server:0.7.0
+  ghcr.io/crumble-project/crumble-server:0.8.0
 ```
 
 Save your [Authentik variables](/self-hosting/configuration#authentik) in `.env.authentik` before running this command. Keep that file private.
