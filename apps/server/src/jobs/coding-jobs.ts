@@ -19,7 +19,7 @@ export const codingJobs: JobSpec = {
   kind: "coding",
   description: [
     `Run coding jobs: background agents with their own read, write, edit, and bash in your workspace (${WORKSPACE_PATH}).`,
-    "Do coding work yourself with those tools. Start a job only for work that runs beside you: several tasks at once, or a task that would block this chat for long.",
+    "Keep this chat responsive: delegate multi-step work to a coding job, including API exploration, debugging, and writing or running scripts. Use your own workspace tools for quick, bounded actions, such as reading a known file or making one request to a known API endpoint. If a quick action turns into investigation, hand off the remaining work to a job.",
     "Actions: start (name: lowercase letters, digits, and hyphens; message: the whole task, since the job sees your standing instructions, memory, and skills but not this chat), send (name, message; followUp: true queues it after the current answer instead of steering), stop (name: aborts its current work), status (name, or all jobs without one).",
     "Jobs keep working after your turn ends. Each answer arrives later as a message from the job; then tell the owner the outcome. Do not wait or poll for it.",
   ].join(" "),

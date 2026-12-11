@@ -24,8 +24,10 @@ The server must support workspaces before bots can use them. See
 
 When workspaces are configured, a bot can read and edit files and run shell
 commands directly in its chat. You see each step as tool activity in the
-transcript. For work that would block the chat for long, or several tasks at
-once, the bot starts a [coding job](#coding-jobs) instead.
+transcript. The bot handles quick, bounded actions directly, such as reading a
+known file or making one request to a known API endpoint. It delegates multi-step
+work, including API exploration, debugging, and scripts, to a
+[coding job](#coding-jobs) to keep the chat responsive.
 Chatting alone never starts the machine; the first workspace operation does.
 
 To let workspace commands use an API key without exposing its value, give the
