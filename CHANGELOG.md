@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Bots can send workspace files to the owner with `send_file`, with an optional caption. The web transcript previews PNG, JPEG, GIF, and WebP images inline and offers downloads for all sent files. Downloads keep the sent copy even if the workspace file changes.
+
 - Add optional GitHub, Stripe, and Standard Webhooks signature checks for event sources, with encrypted or password-manager signing secrets and rejected counts.
 
 - Breaking: replace file libraries and file descriptions with workspace attachments. On **Send**, the server copies each uploaded file to `/workspace/attachments/<id>/<safe name>`. Sending wakes a sleeping workspace; wake or write failures leave the message unsent and retryable. Attachment sending requires a workspace; text-only chat remains available without one. Bots and jobs use ordinary workspace tools. Original uploads remain separate for transcript downloads. Remove library browsing, upload-only pages, and library tools. Existing uploads remain in server storage and aren't migrated or copied into workspaces. Back up both the complete data directory and workspace disks before upgrading.
