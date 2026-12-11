@@ -52,63 +52,40 @@ Verify actual Authentik disablement and revocation behavior before deployment.
 | **Password managers**    | `/v1/password-managers`, `/v1/password-managers/{id}`                                                                                                                                                                                                           |
 | **MCP servers**          | `/v1/mcp-servers`, `/v1/mcp-servers/{id}`, `/v1/mcp-servers/{id}/oauth`, `POST /v1/mcp-servers/{id}/oauth/callback`                                                                                                                                             |
 
-## Library files
+## Workspace attachments
 
-Each bot has its own library. Use the same account session
-as for messages. File IDs belong to one library and can't be sent in another.
+Attachments sent with a bot chat message are saved in that bot's workspace at
+`/workspace/attachments/<id>/<safe name>` before the message is submitted.
+Sending starts a sleeping workspace. A wake or write failure leaves the message
+unsent, so the client can retry using the same request ID.
+Attachments require a workspace; text-only messages don't.
 
-| Operation | Bot library                             |
-| --------- | --------------------------------------- |
-| Upload    | `POST /v1/agents/{id}/files`            |
-| List      | `GET /v1/agents/{id}/files`             |
-| Download  | `GET /v1/agents/{id}/files/{fileId}`    |
-| Delete    | `DELETE /v1/agents/{id}/files/{fileId}` |
+Upload raw bytes to `POST /v1/agents/{id}/files`, not JSON or multipart data.
+Set `Content-Type` to the file's MIME type and `X-File-Name` to its percent-encoded
+UTF-8 name. Files can be up to 100 MB each. The response is `201` with a `file`
+object and an `existed` boolean. Uploads of identical bytes reuse the existing ID
+for that bot.
 
-Upload raw bytes, not JSON or multipart data. Set `Content-Type` to the file's
-MIME type and `X-File-Name` to its percent-encoded UTF-8 name. Any file type is
-accepted, up to 100 MB per file. A successful upload returns `201` with a
-`file` object containing `id`, `name`, `mimeType`, `size`, and `createdAt`,
-and an `existed` boolean.
-Uploading identical bytes to the same library returns its existing ID and
-`existed: true`. Uploading adds the entry immediately, even if no message follows.
-Only an explicit library delete removes it.
+Send `POST /v1/agents/{id}/messages` with `content`, `requestId`, and `files`,
+an array of up to eight uploaded file IDs. Content can be empty when files are
+present. The web client uploads when files are selected, before the owner sends.
+Retries reuse the same request ID, content, and file IDs.
 
-List returns a JSON array, newest first. Pass `limit` from 1 to 200, defaulting
-to 50, and `before` with the last file ID to fetch older entries.
+Download originals through `GET /v1/agents/{id}/files/{fileId}`. Uploads and
+downloads require the same account session as messages. The old library list,
+search, description, and delete interfaces are removed. Bots and jobs use
+ordinary workspace tools to read and edit attachment copies.
 
-Send a message with `files`, an array of up to eight uploaded file IDs. Content
-can be empty when the array isn't empty. For example:
-
-```json
-{
-  "content": "Read this document",
-  "requestId": "00000000-0000-4000-8000-000000000001",
-  "files": ["019a15bf-0000-7000-8000-000000000001"]
-}
-```
-
-The old base64 `attachments` field is rejected. A new send with an unknown,
-foreign, or deleted ID returns `400`. A retry with the same request ID,
-content, and file IDs returns the existing execution, even after deletion.
-Files deleted before admission become deleted markers; the message still arrives.
-
-Downloads are always attachments, with RFC 6266 `filename*`, `nosniff`, a
-sandbox content security policy, `Cache-Control: private, no-cache`, and the
-content hash as `ETag`. Only PNG, JPEG, GIF, and WebP keep their stored MIME
-type; other downloads use `application/octet-stream`. A deleted file returns
-`404`, including requests with a matching `If-None-Match`.
-
-Transcript messages expose `files` with each file's ID, name, MIME type, and
-size, or `{ "id": "...", "deleted": true }`. Legacy attachments appear as
-deleted files. The bot attachment endpoint remains only for desktop screenshots;
-Other file downloads use the bot library endpoints.
+Original uploads remain separate from workspace copies and serve transcript
+downloads. Editing or deleting a workspace copy doesn't alter the original.
+Existing uploads aren't migrated or copied into workspaces.
 
 ## Transcript and display fields
 
 Transcript messages expose `blocks` as an array discriminated by `type`. The
 server normalizes provider content before returning it. Image blocks contain
-metadata. Use file download routes for library files and the bot attachment
-endpoint for desktop screenshots.
+metadata. Use `GET /v1/agents/{id}/files/{fileId}` for original uploads and the
+bot attachment endpoint for desktop screenshots.
 
 `TranscriptBlock` and `JobHistoryItem` are named OpenAPI schemas with named
 variants. Event schemas reference the same block definitions through `$defs`.

@@ -156,10 +156,23 @@ Profiles, memory, skills, files, and schedules remain unchanged.
 
 There is no runtime switch or Axon binary to configure.
 
+## Upgrade to workspace attachments
+
+Back up the complete data directory and workspace disks before upgrading.
+Attachments sent in web chat now reach `/workspace/attachments/<id>/<safe name>`
+in the bot's workspace. Sending starts a sleeping workspace; attachment sending
+is unavailable without a workspace. Wake or write failures leave the message
+unsent and retryable.
+
+Original uploads remain in server storage for transcript downloads, separate
+from workspace copies. Existing uploads aren't migrated or copied into
+workspaces. The library browser, upload-only pages, file descriptions, and library
+tools are removed. Attach an old file to a new message to put it in a workspace.
+
 ## Upgrade from group chats
 
 Back up the complete data directory before upgrading. Group chats are removed permanently during startup, including their histories, pins, queued notifications, and group-only uploads. This includes private group histories inside member bots' stores.
 
-Member bots, direct bot chats, memories, skills, and bot libraries remain. Files still referenced by a bot library are preserved. The upgrade removes group provenance from retained memories and learned changes, but keeps their content and revert history.
+Member bots, direct bot chats, memories, skills, and bot uploads remain. Original uploads referenced by a bot are preserved. The upgrade removes group provenance from retained memories and learned changes, but keeps their content and revert history.
 
 Group APIs and older clients' group features no longer work. There is no export or conversion into bot chats. Cleanup finishes before bots or notification workers start and retries after interruption. A cleanup failure prevents startup. Restore the backup with the previous server version to recover removed data.

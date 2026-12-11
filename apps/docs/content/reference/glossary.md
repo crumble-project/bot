@@ -111,6 +111,12 @@ One webhook address on the event relay, named by the owner and usable by every b
 
 Avoid: Webhook, hook, trigger.
 
+### Workspace attachment
+
+A file the owner sends with a bot chat message, available to the bot and its jobs in its workspace. Its original upload remains separate from the bot's working copy.
+
+Avoid: Library file, file description.
+
 ### Workspace
 
 A bot's persistent files, on a disk only that bot and its jobs can reach. When workspaces are configured, a bot reads, edits, and runs commands there itself, in its bot chat, and its jobs work there too. The machine running them starts and stops as needed.
