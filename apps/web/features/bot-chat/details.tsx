@@ -17,7 +17,6 @@ import { LiveBotAvatar } from "./avatar";
 import { DesktopPreview } from "@/features/bot-desktop/desktop";
 import { finished } from "@/features/automations/timing";
 import { capabilitiesQuery } from "@/features/bots/api";
-import { RecentFiles } from "@/features/library/recent";
 
 function Automation({ schedule }: { schedule: Schedule }) {
   const toggle = useMutation(toggleScheduleOptions(schedule.id));
@@ -108,7 +107,6 @@ function DetailsBody({ bot, onClose }: { bot: Bot; onClose: () => void }) {
         </h2>
         <AutomationList schedules={schedules} automations={automations} />
       </section>
-      <RecentFiles botId={bot.id} onNavigate={onClose} />
     </div>
   );
 }

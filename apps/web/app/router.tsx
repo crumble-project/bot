@@ -49,7 +49,6 @@ import { PasswordManagersPage } from "@/features/password-managers/password-mana
 import { AutomationsPage } from "@/features/automations/automations";
 import { SoundsPage } from "@/features/sounds/sounds";
 import { AvatarsPage } from "@/features/avatars/avatars";
-import { Library } from "@/features/library/library";
 
 const rootRoute = createRootRoute();
 
@@ -136,16 +135,6 @@ const desktopRoute = createRoute({
     const { botId } = botParams.parse(desktopRoute.useParams());
 
     return <BotDesktop key={botId} botId={botId} />;
-  },
-});
-
-const botLibraryRoute = createRoute({
-  getParentRoute: () => appRoute,
-  path: "/bots/$botId/library",
-  component: function BotLibraryPage() {
-    const { botId } = botParams.parse(botLibraryRoute.useParams());
-
-    return <Library id={botId} />;
   },
 });
 
@@ -300,7 +289,6 @@ export const router = createRouter({
       botRoute,
       editBotRoute,
       desktopRoute,
-      botLibraryRoute,
       automationsRoute,
       activityRoute,
       soundsRoute,
