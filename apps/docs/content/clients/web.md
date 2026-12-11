@@ -20,7 +20,7 @@ If you have an older local account, follow the [account linking procedure](/self
 | **Bots**        | Each unpinned bot's chat, with its coding jobs and desktop jobs. Select **+** to create a bot, or **More** > **Pin** on a bot to pin it.                                                                                                                        |
 
 **Activity** lists everything bots did, by day. Filter by kind or bot, and
-revert a change to a skill or memory.
+revert a learned change to memory.
 
 Each bot's avatar shows what it's doing, and a dot marks a bot with replies you
 haven't seen. The sidebar updates as bots work, whether or not their chats are

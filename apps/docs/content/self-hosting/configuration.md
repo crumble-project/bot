@@ -13,6 +13,10 @@ published `:main` versions. Every other startup command leaves both images
 unset. Bot chat runs only on Pi, in-process, with no separate binary or runtime selector.
 Coding jobs also run in-process and need only a workspace. Desktop jobs run the same way and also need the desktop image.
 
+Development uses the same workspace image as production, including its bundled default skills.
+To change defaults, rebuild the workspace image and select the rebuilt image.
+Development startup doesn't configure or load default skills into workspaces.
+
 ## Expose the server
 
 1. Configure [Authentik](#authentik) before starting the server.
@@ -139,7 +143,6 @@ Then unset `CRUMBLE_MASTER_KEY` and start the server.
 | `CRUMBLE_AUTHENTIK_ADMIN_GROUP`   | `crumble-admins` | Authentik group granting admin access.                                                                    |
 | `CRUMBLE_AUTH_MIGRATION`          | Unset            | Set to `1` temporarily to link existing local accounts.                                                   |
 | `CRUMBLE_MASTER_KEY`              | Unset            | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key). |
-| `CRUMBLE_SKILLS_DIR`              | `./skills`       | Directory of default skills (reloaded live; follows symlinked folders).                                   |
 | `CRUMBLE_WORKSPACE_IMAGE`         | Unset            | Microsandbox image for direct workspace tools and coding jobs.                                            |
 | `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset            | Microsandbox image with a desktop. Enables desktop jobs.                                                  |
 | `NODE_ENV`                        | Unset            | Set to `production` to minify the web app.                                                                |

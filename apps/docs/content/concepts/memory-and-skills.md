@@ -1,12 +1,12 @@
 ---
-title: Memory and Skills
-description: How bots remember facts, learn reusable instructions, and how you undo what they learned.
+title: Memory and skills
+description: How bots remember facts and use skill files in their workspaces.
 sidebar:
   order: 4
 ---
 
-Memory is what a bot knows, and skills are how it does things. Both grow as
-you use the bot, and you can see and undo every change to either.
+Memory holds facts a bot remembers. Skills are task instructions stored as files in its workspace.
+You can undo memory changes in **Activity**. Skill files aren't part of that change history.
 
 ## Memory
 
@@ -49,62 +49,32 @@ Facts about a bot's workspace machine, such as where it cloned a
 repository, aren't memories: the bot keeps them in
 [workspace notes](/concepts/workspaces#workspace-notes).
 
-## Skills
+## Workspace skills
 
-A skill is a set of instructions for one kind of task, like writing a weekly
-report or deploying a project. A bot sees only each skill's name and one-line
-description, and loads the full instructions when a task calls for them. That's
-why a bot with fifty skills doesn't pay for fifty skills on every turn.
+A skill is a package of instructions for one kind of task, such as writing a weekly report.
+Its `SKILL.md` has a YAML header with a name and description, followed by instructions.
+Optional reference files sit beside it.
 
-| Kind        | What it is                                              |
-| ----------- | ------------------------------------------------------- |
-| **Default** | Ships with the server. Bots can read it, not change it. |
-| **Own**     | Belongs to one bot.                                     |
+Skills are available only in a workspace. The bot and its [coding jobs](/concepts/workspaces#coding-jobs)
+read and edit them with ordinary workspace file tools. There is no skills page, pinning, or managed installation API.
 
-A bot can write its own skills. When it changes a default skill, it makes its
-own copy, which takes the original's place for that bot only. Your other bots
-keep the original.
+The workspace uses two skill directories:
 
-A [coding job](/concepts/workspaces#coding-jobs) can use the bot's skills but can't change them.
+| Directory                         | Contents                                                        |
+| --------------------------------- | --------------------------------------------------------------- |
+| `~/.agents/skills`                | The bot's own skill packages, on its persistent workspace disk. |
+| `/usr/local/share/crumble/skills` | Default skill packages bundled in the workspace image.          |
 
-Inspect, pin, or delete skills in **Settings** > **Skills**. To add or change
-a bot's skills, chat with the bot—skills are behavior, so the bot manages its
-own skills directly and every change is recorded in **Activity**.
+`~` is the home directory of the guest user running workspace tools, not the server user's home.
+Each own skill's main document is `~/.agents/skills/<name>/SKILL.md`. When an own skill and a default have the same name,
+the own skill takes precedence for that workspace. Other bots keep their defaults.
 
-### Read a bot’s skills offline
+To add a skill, copy its package into the bot's own skill directory, or ask the bot to create it there.
+To customize a default, put a package with the same name in the own directory.
+Skill changes are ordinary file edits: they aren't recorded or reverted in **Activity**.
+Profile downloads don't include workspace skills. Back up the [workspace disk](/self-hosting/backups) to preserve them.
 
-Each bot-specific skill has a `SKILL.md` file under `profiles/BOT_ID/skills/SKILL_ID/`.
-Replace `BOT_ID` and `SKILL_ID` with the bot and skill IDs. The YAML header
-holds the skill’s name and description. The body contains its instructions.
-Supporting Markdown files live in `references/` beside `SKILL.md`.
+## Memory change history
 
-Copy the skill directory to read the instructions and references without a
-Crumble account. To edit an existing skill on the host, keep its directory
-name unchanged. Direct file edits don’t create entries in **Activity**.
-Default skills stay in the shared skills directory, outside the bot’s profile.
-
-### Installing External Skills
-
-There are two ways to add skills written outside Crumble:
-
-- **Drop them into `CRUMBLE_SKILLS_DIR`:** Place any folder containing a
-  `SKILL.md` (and optional `references/*.md` files) inside your configured
-  skills directory—whether by copying it, cloning a repository, or running a
-  CLI such as `npx skills add`. Crumble reloads `CRUMBLE_SKILLS_DIR` live and
-  follows symlinked skill folders, so new or updated skills appear without
-  restarting the server.
-- **Ask a bot in chat:** Give a bot a link to a `SKILL.md` or paste its
-  markdown and ask it to install the skill. The bot fetches or reads the skill
-  and saves it as one of its own skills, which you can then inspect, pin, or
-  delete on the **Skills** page.
-
-## Change History
-
-Crumble records the before and after state when you or a bot changes a skill through the app. Open the **Activity** page to see the diff and revert any
-change.
-
-## Pinned Skills
-
-Pin one of a bot's own skills from its menu on the **Skills** page to keep it
-as it is. Bots can't change or delete a pinned skill. Unpin it when
-you want the bot to update it again, or delete it from the same menu.
+Crumble records learned changes to a bot's memory with their source and before and after state.
+Open **Activity** to inspect a memory change and revert it.

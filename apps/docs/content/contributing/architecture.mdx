@@ -17,8 +17,8 @@ flowchart TD
   Browser["Web app (/ui) and API clients"] --> Auth["Better Auth session<br/>auth.sqlite"]
   Auth --> Tenant["Private user runtime<br/>app/tenant.ts"]
   Tenant --> API["Hono HTTP and SSE API<br/>/v1"]
-  API --> Services["Effect services<br/>Bots, BotRuntime, BotSkills, Scheduler"]
-  Services --> Product["Product SQLite<br/>store.sqlite via Drizzle<br/>bot settings, skills,<br/>schedules, credentials, changes"]
+  API --> Services["Effect services<br/>Bots, BotRuntime, Scheduler"]
+  Services --> Product["Product SQLite<br/>store.sqlite via Drizzle<br/>bot settings,<br/>schedules, credentials, changes"]
   Services --> Profiles["Profile folders<br/>bot identity, instructions, memory"]
   Services --> Pi["Pi Durable SQLite stores<br/>per-bot chat transcripts,<br/>working context and reviews"]
   Pi --> Workspaces["MachineWorkspaces<br/>Microsandbox microVM,<br/>credential proxy and Xvnc"]
@@ -40,11 +40,7 @@ CRUMBLE_DATA_DIR/
         │   └── BOT_ID/
         │       ├── SOUL.md
         │       ├── MEMORY.md
-        │       ├── avatar.json
-        │       └── skills/
-        │           └── SKILL_ID/
-        │               ├── SKILL.md
-        │               └── references/
+        │       └── avatar.json
         └── agents/
             └── BOT_ID.sqlite    one Pi Durable store per bot
 ```
@@ -67,19 +63,22 @@ anyone signed in.
 
 `app/tenant.ts`. Each account is one Effect `Layer` graph: Drizzle repositories
 over `ProductDatabase`, then feature services (`Bots`, `BotRuntime`,
-`BotSkills`, `Scheduler`, `BotWorkspaces`, `Plugins`). Features
+`Scheduler`, `BotWorkspaces`, `Plugins`). Features
 register their bot tools in `BotExtensions`. Tagged errors (`shared/errors.ts`)
 map to HTTP status codes at the Hono boundary.
 
 ### Product store and Pi Durable
 
-The profile folder holds identity, memory, the avatar definition, and bot-specific skills. The product database holds host configuration, and Pi Durable holds conversation history.
+The profile folder holds identity, memory, and the avatar definition. Skills are files on the workspace disk, not profile resources. The product database holds host configuration, and Pi Durable holds conversation history.
 
-| Store               | File                     | Holds                                                                                                                                                                                                                           |
-| ------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. `skills/` holds bot-specific instructions and references. |
-| Product SQLite      | `store.sqlite`           | Bot settings, skill IDs and lifecycle metadata, shared skill records, `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                                     |
-| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding job conversations, and post-turn reviews.                                                                                                                 |
+| Store               | File                     | Holds                                                                                                                                                                 |
+| ------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. |
+| Product SQLite      | `store.sqlite`           | Bot settings, memory changes in `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                 |
+| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding job conversations, and post-turn reviews.                                                       |
+
+Skills live in `~/.agents/skills` and `/usr/local/share/crumble/skills` inside the workspace. Here, `~` is the guest tool user's home. An own skill takes precedence over a default with the same name.
+They use ordinary workspace file tools, not managed skill APIs or a change ledger.
 
 ### Plugins
 

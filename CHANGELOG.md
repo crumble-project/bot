@@ -6,6 +6,8 @@
 
 - Breaking: native apps can no longer exchange a browser sign-in code for a Crumble session. Use the web app to sign in.
 
+- Breaking: skills are workspace files, not managed profile resources. Bots and coding jobs use `~/.agents/skills/<name>/SKILL.md`, where `~` is the guest tool user's home. Defaults stay separate in `/usr/local/share/crumble/skills`; an own skill wins by name. Remove skills settings, pinning, installation APIs, and skills from profile downloads. Learned-change history and reverts cover memory only. Back up the complete data directory before upgrading: the migration deletes database skills, their documents, and their change history without relocating them to workspace files.
+
 ## 0.8.0
 
 - Bots are instructed to delegate multi-step workspace work, including API exploration, debugging, and scripts, to coding jobs, keeping quick, bounded actions in chat.
