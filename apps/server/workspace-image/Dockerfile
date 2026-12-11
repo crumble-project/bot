@@ -33,6 +33,7 @@ RUN set -eu; \
   node --version
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY git-template /opt/crumble/git-template
+COPY skills/ /usr/local/share/crumble/skills/
 WORKDIR /workspace
 
 FROM base AS desktop

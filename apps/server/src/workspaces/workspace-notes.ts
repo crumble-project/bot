@@ -2,6 +2,10 @@ import type { Context } from "@earendil-works/chord";
 import type { PromptSection } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
+import {
+  readWorkspaceSkills,
+  workspaceSkillsLocation,
+} from "./workspace-skills";
 
 export const WORKSPACE_NOTES_FILE = ".crumble/notes.md";
 
@@ -80,13 +84,15 @@ export const chatWorkspaceSection = (
     const intro = `You work in your workspace, ${WORKSPACE_PATH}, with read, write, edit, and bash. Its files persist between turns. ${SERVERS}`;
 
     if (!input.env || !running()) {
-      return `${intro}\nIts notes are in ${NOTES_PATH}: read them before you work there.`;
+      return `${intro}\nIts notes are in ${NOTES_PATH}: read them before you work there.\n${workspaceSkillsLocation} The skill list is not loaded while the workspace is unavailable.`;
     }
 
     const notes = await readWorkspaceNotes(input.env, context);
 
-    return notes
+    const skills = await readWorkspaceSkills(input.env, context);
+    const workspace = notes
       ? `${intro}\nFacts you learned about this workspace, kept in ${NOTES_PATH}. ${USE_NOTES}\n${notes}\n${UPDATE}`
       : `${intro}\nNo notes yet: keep facts about this workspace in ${NOTES_PATH}. ${UPDATE}`;
+    return `${workspace}\n\n${skills}`;
   },
 });

@@ -2,6 +2,36 @@ import path from "node:path";
 
 export const WORKSPACE_PATH = "/workspace";
 
+export const DEFAULT_SKILLS_PATH = "/usr/local/share/crumble/skills";
+
+export const PROTECT_DEFAULT_SKILLS = `set -eu
+skills='${DEFAULT_SKILLS_PATH}'
+mkdir -p "$skills"
+mount --bind "$skills" "$skills"
+mount -o remount,bind,ro "$skills"`;
+
+export const PERSISTENT_SKILLS_PATH = `${WORKSPACE_PATH}/.agents/skills`;
+
+export const PREPARE_SKILLS = `set -eu
+home="\${HOME:?Workspace tools need HOME}"
+case "$home" in /*) ;; *) echo 'HOME must be absolute' >&2; exit 1 ;; esac
+skills="$home/.agents/skills"
+persistent='${PERSISTENT_SKILLS_PATH}'
+mkdir -p "$persistent" "$home/.agents"
+if [ "$skills" = "$persistent" ]; then
+  exit 0
+fi
+if [ -d "$skills" ] && [ ! -L "$skills" ]; then
+  test ! -e "$skills.before-persistence"
+  cp -an "$skills/." "$persistent/"
+  mv "$skills" "$skills.before-persistence"
+fi
+if [ -L "$skills" ]; then
+  test "$(readlink "$skills")" = "$persistent"
+else
+  ln -s "$persistent" "$skills"
+fi`;
+
 export const GUEST_FILES = "/opt/crumble";
 
 export const GIT_TEMPLATE_DIR = `${GUEST_FILES}/git-template`;
