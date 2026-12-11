@@ -46,6 +46,7 @@ export class Library extends Context.Service<
         name: string;
         mimeType: string;
         body: ReadableStream<Uint8Array>;
+        sent?: boolean;
       },
     ): Effect.Effect<
       { file: LibraryFile; existed: boolean },
@@ -94,6 +95,7 @@ export class Library extends Context.Service<
             name: string;
             mimeType: string;
             body: ReadableStream<Uint8Array>;
+            sent?: boolean;
           },
         ) {
           return yield* files.withLock(
@@ -105,6 +107,7 @@ export class Library extends Context.Service<
                 name: input.name,
                 mimeType: input.mimeType,
                 ...stored,
+                sent: input.sent ?? false,
               });
 
               return {
