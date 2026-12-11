@@ -42,7 +42,7 @@ The issuer must be the full provider issuer URL, including `/application/o/crumb
 5. Assign application access and admin group membership in Authentik.
 6. Configure the environment variables and restart Crumble.
 
-Web and native users select **Sign in with Authentik**. First sign-in creates a new Crumble account automatically.
+Select **Sign in with Authentik**. First sign-in creates a new Crumble account automatically.
 Admins belong to `crumble-admins`, or the group named by `CRUMBLE_AUTHENTIK_ADMIN_GROUP`.
 There is no first-user promotion. Crumble has no production user creation, editing, deletion, invites, or sign-up settings.
 Manage identities and application access in Authentik. Admins still manage shared workspace settings in **Settings** > **Coding**.
@@ -124,46 +124,6 @@ The wrapped file is deleted only after the plain key is unwrapped and saved to
 disk. If unwrapping fails, both files stay as they were.
 
 Then unset `CRUMBLE_MASTER_KEY` and start the server.
-
-## Push Notifications
-
-Without push keys, the apps post local notifications only while they're
-connected to the server. To reach a phone in the background, give the server
-keys for the Apple Push Notification service (APNs), Firebase Cloud Messaging
-(FCM), or both. Only keys that belong to the app's developer can reach that
-build of the app, so this works for apps you sign yourself.
-
-Put the APNs `.p8` key and the FCM service account JSON in a folder outside the
-repository, readable by the container's `bun` user, then start the server:
-
-```bash
-CRUMBLE_PUSH_KEYS_DIR=/srv/crumble/push-keys \
-CRUMBLE_APNS_TEAM_ID=TEAM_ID \
-CRUMBLE_APNS_KEY_ID=KEY_ID \
-CRUMBLE_APNS_PRIVATE_KEY_PATH=/run/crumble-push/AuthKey_KEY_ID.p8 \
-CRUMBLE_APNS_ALLOWED_TOPICS=ng.crumbli.ios \
-CRUMBLE_FCM_SERVICE_ACCOUNT_PATH=/run/crumble-push/fcm-service-account.json \
-  docker compose -f compose.yaml -f compose.push.yaml up -d
-```
-
-Set all four `CRUMBLE_APNS_*` variables or none. A partial or invalid push
-configuration stops accounts from starting, with an error that begins
-`Push configuration:`. `GET /v1/push` shows which transports are active.
-
-New pushes become eligible at least three seconds after entering the server's
-queue. This delay is fixed, not configurable. Before each delivery or retry,
-the server suppresses pushes to every device when the reply was acknowledged
-as displayed or its bot chat is active in any reporting client.
-Suppressed pushes do not return when you leave the chat.
-
-The web app reports attention only while the chat is displayed in a visible,
-focused tab. It acknowledges the exact reply text or loaded request card when
-that content enters the viewport. Presence alone does not mark a reply seen.
-
-Apple and Android clients still register devices and receive pushes. Their
-foreground chats do not report attention until those clients adopt the new
-[chat attention API](/contributing#chat-attention-api). Browser notifications
-and unread counters are unchanged.
 
 ## Environment Variables
 
