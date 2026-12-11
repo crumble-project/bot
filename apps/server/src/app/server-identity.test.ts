@@ -219,6 +219,33 @@ test.serial(
       expect(
         (await fetch(`${origin}/v1/agents`, { headers: first })).status,
       ).toBe(401);
+      const nativeStart = await fetch(
+        `${origin}/api/auth/native/start?${new URLSearchParams({
+          redirect_uri: "ng.crumbli.android:/auth/callback",
+          state: "app-state",
+          code_challenge: "c".repeat(43),
+        })}`,
+        { redirect: "manual" },
+      );
+      const complete = new URL(
+        nativeStart.headers.get("location")!,
+      ).searchParams.get("next")!;
+      const returned = await fetch(`${origin}${complete}`, {
+        redirect: "manual",
+        headers: { cookie: second.cookie, "sec-fetch-site": "cross-site" },
+      });
+      expect(returned.status).toBe(302);
+      expect(returned.headers.get("location")).toStartWith(
+        "ng.crumbli.android:/auth/callback?code=",
+      );
+      expect(
+        (
+          await fetch(`${origin}${complete}`, {
+            redirect: "manual",
+            headers: { cookie: second.cookie, origin: "https://evil.test" },
+          })
+        ).status,
+      ).toBe(403);
       expect(
         (
           await fetch(

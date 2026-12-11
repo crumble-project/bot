@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed: a first sign-in from the iOS, macOS, or Android app no longer ends in **Untrusted origin** when Authentik runs on a different site than Crumble. Signing in to the web app in the same browser first was the workaround.
+
 ## 0.8.0
 
 - Bots are instructed to delegate multi-step workspace work, including API exploration, debugging, and scripts, to coding jobs, keeping quick, bounded actions in chat.
