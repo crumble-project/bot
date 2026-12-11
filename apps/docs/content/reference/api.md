@@ -26,37 +26,6 @@ There is no production user CRUD, invite API, or sign-up setting. Admin access f
 Browsers use the `better-auth.session_token` cookie. Cookie-authenticated writes require an `Origin` matching the server's configured address.
 Signing out ends the Crumble session, not the global Authentik session.
 
-### Native sign-in
-
-Native clients use the system browser and Proof Key for Code Exchange (PKCE):
-
-1. Generate a random `state`, a code verifier, and its S256 code challenge.
-2. Open `GET /api/auth/native/start?redirect_uri=CALLBACK&state=STATE&code_challenge=CHALLENGE` in the browser.
-3. Complete Authentik sign-in.
-4. Validate the returned `state` against the original value.
-5. Exchange the returned `code` with `POST /api/auth/native/exchange` and JSON `{ "code": "CODE", "codeVerifier": "VERIFIER" }`.
-6. Use the response's `token` as a Crumble bearer token for `/v1` requests.
-
-Replace `CALLBACK` with a URL-encoded allowed callback, `STATE` with the random state, and `CHALLENGE` with the S256 challenge.
-Replace `CODE` with the returned code and `VERIFIER` with the original code verifier.
-Allowed callbacks match exactly:
-
-- `ng.crumbli.ios:/auth/callback`
-- `ng.crumbli.mac:/auth/callback`
-- `ng.crumbli.mac.dev:/auth/callback`
-- `ng.crumbli.android:/auth/callback`
-
-The browser returns only `code` and `state`. Codes expire after 60 seconds and can be used once.
-No identity provider token appears in the callback URL. The exchange returns `{ "token": "CRUMBLE_BEARER_TOKEN" }`, not an Authentik token.
-
-Replace `SESSION_TOKEN` with that Crumble token and the example origin with your server's public URL:
-
-```bash
-curl --fail-with-body \
-  -H "Authorization: Bearer SESSION_TOKEN" \
-  https://crumble.example/v1/capabilities
-```
-
 ### Access checks
 
 Crumble introspects OAuth tokens approximately every 60 seconds; disablement and revocation are not instantaneous.

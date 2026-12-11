@@ -12,7 +12,7 @@ Each account owns its data under `CRUMBLE_DATA_DIR/users/USER_ID`. The root `aut
 
 Claude Code uses `CRUMBLE_DATA_DIR/users/USER_ID/claude` for its account-specific configuration and `CRUMBLE_DATA_DIR/users/USER_ID/claude-work` as its working directory. The server ignores both `CLAUDE_CONFIG_DIR` and the legacy `CRUMBLE_CLAUDE_CONFIG_DIR` environment variable. It can use one shared executable from `PATH` or `CRUMBLE_CLAUDE_COMMAND`, while each account keeps a separate Claude Code login.
 
-Native clients use browser Authentik sign-in and exchange a short-lived, one-use code for a Crumble bearer token. See the [native authentication contract](https://docs.crumbli.ng/reference/api#native-sign-in). Browser sessions use HTTP-only cookies; writes require the configured `Origin`.
+Browser sessions use HTTP-only cookies; writes require the configured `Origin`.
 
 Local identity is limited to isolated development profiles, such as `bun run dev:emulate`, and explicit programmatic tests with `identity: 'local'`. Ordinary `bun run dev` requires Authentik configuration; missing configuration fails startup.
 

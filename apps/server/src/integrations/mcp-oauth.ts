@@ -116,12 +116,6 @@ const CLIENT_METADATA = {
 
 export const CLIENT_DOCUMENT_PATH = "/oauth/client-metadata.json";
 
-const NATIVE_REDIRECTS = [
-  "ng.crumbli.mac:/oauth/callback",
-  "ng.crumbli.mac.dev:/oauth/callback",
-  "ng.crumbli.ios:/oauth/callback",
-];
-
 export type ClientDocument = { url: string; redirectUris: Array<string> };
 
 export function clientDocument(publicUrl: URL): ClientDocument {
@@ -129,7 +123,7 @@ export function clientDocument(publicUrl: URL): ClientDocument {
 
   return {
     url: `${base}${CLIENT_DOCUMENT_PATH}`,
-    redirectUris: [`${base}${MCP_OAUTH_WEB_PATH}`, ...NATIVE_REDIRECTS],
+    redirectUris: [`${base}${MCP_OAUTH_WEB_PATH}`],
   };
 }
 
@@ -364,7 +358,7 @@ function registrationHint(
     "",
   );
 
-  return `Sign in from ${web}, or from the Mac or iOS app, if it supports client metadata documents; otherwise add the server with a token`;
+  return `Sign in from ${web} if it supports client metadata documents; otherwise add the server with a token`;
 }
 
 const ownerSecret = async (storage: SecretStorage, server: MCPServer) =>

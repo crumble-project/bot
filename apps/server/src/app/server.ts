@@ -13,7 +13,6 @@ import type { BunWebSocketData } from "@hono/bun";
 import { createAuth, trustedOriginsFor } from "./auth";
 import { authentikConfig } from "./authentik";
 import type { AuthentikConfig } from "./authentik";
-import { NativeAuth } from "./native-auth";
 import { accountDir, accountsDir } from "./data-dir";
 import { DataDirLocked, lockDataDir } from "./data-lock";
 import { adminAPI } from "./admin-api";
@@ -80,11 +79,7 @@ function hostedResponse(
   return undefined;
 }
 
-const SIGN_IN_NAVIGATION_PATHS = new Set([
-  "/api/auth/callback/authentik",
-  "/api/auth/native/start",
-  "/api/auth/native/complete",
-]);
+const SIGN_IN_NAVIGATION_PATHS = new Set(["/api/auth/callback/authentik"]);
 
 function untrustedOrigin(
   request: Request,
@@ -207,7 +202,6 @@ type Accounts = Awaited<ReturnType<typeof createAuth>>;
 type ServerState = {
   identity?: Accounts;
   admin?: ReturnType<typeof adminAPI>;
-  nativeAuth?: NativeAuth;
   accessTimer?: ReturnType<typeof setInterval>;
   accessSweep?: Promise<void>;
   closed: boolean;
@@ -496,12 +490,6 @@ const requestHandler =
           { headers: { "Cache-Control": "no-store" } },
         );
       }
-      if (path.startsWith("/api/auth/native/")) {
-        return (
-          state.nativeAuth?.handle(request) ??
-          new Response("Not found", { status: 404 })
-        );
-      }
       if (
         accounts.identity &&
         !allowedIdentityPath(path, accounts.identity.migration)
@@ -560,7 +548,6 @@ async function connectAccounts(
     },
     identity,
   );
-  state.nativeAuth = new NativeAuth(state.identity, origin);
   state.admin = adminAPI({
     accounts: state.identity,
     origin: () => origin,
@@ -622,7 +609,6 @@ export async function startServer(options: ServerOptions = {}) {
     }
     state.closed = true;
     clearInterval(state.accessTimer);
-    state.nativeAuth?.close();
 
     try {
       await state.accessSweep;
