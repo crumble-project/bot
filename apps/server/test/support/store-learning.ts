@@ -2,43 +2,12 @@ import { Effect } from "effect";
 import {
   ChangeReverter,
   LearnedChangeRepository,
-} from "../../src/skills/skill-changes";
-import { SkillRepository } from "../../src/skills/skill-repository";
-import type { NewSkill, SkillPatch } from "../../src/skills/skill-repository";
+} from "../../src/bot-store/learned-changes";
 import type { ChangeBy } from "../../src/shared/domain";
-import type { LearnedChange, Skill } from "../../src/contract/skills";
+import type { LearnedChange } from "../../src/contract/learned-changes";
 import type { StoreRun } from "./store";
 
-const skillStore = (run: StoreRun) => ({
-  listSkills: (agentId: string | null = null): Array<Skill> => {
-    return run(Effect.flatMap(SkillRepository, (r) => r.list(agentId)));
-  },
-  getSkill: (skillId: string) => {
-    return run(Effect.flatMap(SkillRepository, (r) => r.get(skillId)));
-  },
-  createSkill: (
-    input: NewSkill,
-    skillId?: string,
-    by?: ChangeBy | null,
-  ): Skill => {
-    return run(
-      Effect.flatMap(SkillRepository, (r) => r.create(input, skillId, by)),
-    );
-  },
-  updateSkill: (skillId: string, patch: SkillPatch, by?: ChangeBy | null) => {
-    return run(
-      Effect.flatMap(SkillRepository, (r) => r.update(skillId, patch, by)),
-    );
-  },
-  recordSkillUse: (skillId: string) => {
-    run(Effect.flatMap(SkillRepository, (r) => r.recordUse(skillId)));
-  },
-  deleteSkill: (skillId: string, by?: ChangeBy | null) => {
-    return run(Effect.flatMap(SkillRepository, (r) => r.delete(skillId, by)));
-  },
-});
-
-const learnedChangeStore = (run: StoreRun) => ({
+export const learningStore = (run: StoreRun) => ({
   listChanges: (
     agentId: string | null | undefined,
     options: { limit?: number | undefined; before?: string | undefined } = {},
@@ -63,9 +32,4 @@ const learnedChangeStore = (run: StoreRun) => ({
   revertChange: (changeId: string, by: ChangeBy): LearnedChange | null => {
     return run(Effect.flatMap(ChangeReverter, (r) => r.revert(changeId, by)));
   },
-});
-
-export const learningStore = (run: StoreRun) => ({
-  ...skillStore(run),
-  ...learnedChangeStore(run),
 });

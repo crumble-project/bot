@@ -12,7 +12,6 @@ import {
   secretInput,
 } from "./secrets";
 import { reasoningPreviewInput, reasoningPreviewResponse } from "./reasoning";
-import { skillLifecycleInput } from "./skills";
 import { MAX_ATTACHMENTS } from "../shared/attachment-rules";
 import { MAX_MESSAGE_CHARS, MAX_SECRET_CHARS } from "../shared/limits";
 import { MAX_MCP_SERVER_NAME_CHARS } from "./limits";
@@ -39,8 +38,6 @@ import {
   historyResponse,
   jobHistoryResponse,
   learnedChangeResponse,
-  libraryFileResponse,
-  listedSkillResponse,
   loginResponse,
   loginUseResponse,
   loginsResponse,
@@ -56,13 +53,11 @@ import {
   scheduleResponse,
   scheduleRunResponse,
   scriptRunResponse,
-  skillPackageResponse,
   uploadFileResponse,
   usageResponse,
 } from "./api-responses";
 import { body, define, empty, json } from "./route";
 import { isZodSchema } from "../shared/zod-guards";
-import { pushRoutes } from "./push";
 import { adminRoutes } from "./admin";
 import {
   gatewayConfigInput,
@@ -94,11 +89,6 @@ export type BotInput = z.input<typeof agentInput>;
 export const jobAnswerInput = z.object({
   questionId: z.string().min(1),
   text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
-});
-
-const filePageInput = z.object({
-  before: z.uuid().optional(),
-  limit: z.coerce.number().int().min(1).max(200).default(50),
 });
 
 const fileHeaders = z.object({
@@ -235,7 +225,6 @@ export const attachmentIndex = z.coerce
 const id = z.object({ id: z.string() });
 
 const credentialParams = id.extend({ name: z.string() });
-const skillParams = id.extend({ skillId: z.string() });
 
 const isDefaultField = (
   field: z.ZodType,
@@ -282,7 +271,6 @@ export const routes = {
     operationId: "getCapabilities",
     responses: { 200: json(capabilitiesResponse) },
   }),
-  ...pushRoutes,
   ...adminRoutes,
   messageGateways: define({
     method: "get",
@@ -562,7 +550,7 @@ export const routes = {
     path: "/v1/agents/{id}/folder",
     operationId: "updateAgentFolder",
     description:
-      "Replaces the profile and own skills, preserving host configuration and existing skill metadata. Requires revision.txt from the latest download; stale or missing revisions return 409. Omitted own skills are deleted. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
+      "Replaces the portable profile files, preserving host configuration. Requires revision.txt from the latest download; stale or missing revisions return 409. Workspace files are not included. Accepts up to 512 files, 512 KiB per file and 8 MiB total UTF-8 content.",
     request: { params: id, body: body(agentFolderInput) },
     responses: { 200: json(agentResponse) },
   }),
@@ -741,26 +729,12 @@ export const routes = {
     request: { params: id, headers: fileHeaders, body: rawFileBody },
     responses: { 201: json(uploadFileResponse) },
   }),
-  listFiles: define({
-    method: "get",
-    path: "/v1/agents/{id}/files",
-    operationId: "listFiles",
-    request: { params: id, query: filePageInput },
-    responses: { 200: json(z.array(libraryFileResponse)) },
-  }),
   getFile: define({
     method: "get",
     path: "/v1/agents/{id}/files/{fileId}",
     operationId: "getFile",
     request: { params: id.extend({ fileId: z.uuid() }) },
     responses: { 200: fileBytes },
-  }),
-  deleteFile: define({
-    method: "delete",
-    path: "/v1/agents/{id}/files/{fileId}",
-    operationId: "deleteFile",
-    request: { params: id.extend({ fileId: z.uuid() }) },
-    responses: { 204: empty },
   }),
   attachment: define({
     method: "get",
@@ -979,40 +953,12 @@ export const routes = {
     request: { params: credentialParams, query: credentialUsesInput },
     responses: { 200: json(z.array(loginUseResponse)) },
   }),
-  agentSkills: define({
-    method: "get",
-    path: "/v1/agents/{id}/skills",
-    operationId: "listAgentSkills",
-    description: "The bot's own skill packages.",
-    request: { params: id },
-    responses: { 200: json(z.array(skillPackageResponse)) },
-  }),
-  updateAgentSkill: define({
-    method: "patch",
-    path: "/v1/agents/{id}/skills/{skillId}",
-    operationId: "updateAgentSkill",
-    description: "Pins or unpins a skill so bots cannot change or delete it.",
-    request: {
-      params: skillParams,
-      body: body(skillLifecycleInput),
-    },
-    responses: {
-      200: json(z.union([skillPackageResponse, z.null()])),
-    },
-  }),
-  deleteAgentSkill: define({
-    method: "delete",
-    path: "/v1/agents/{id}/skills/{skillId}",
-    operationId: "deleteAgentSkill",
-    request: { params: skillParams },
-    responses: { 204: empty },
-  }),
   changes: define({
     method: "get",
     path: "/v1/changes",
     operationId: "listChanges",
     description:
-      "Skill and memory changes by owners, bots, and reviews, newest first, with the state before and after each. Page with `before` set to the last change's ID.",
+      "Memory changes by owners, bots, and reviews, newest first, with the state before and after each. Page with `before` set to the last change's ID.",
     request: { query: changesInput },
     responses: { 200: json(z.array(learnedChangeResponse)) },
   }),
@@ -1024,12 +970,6 @@ export const routes = {
       "Restores the state before the change, whatever happened since, and records the revert as a change of its own.",
     request: { params: id },
     responses: { 201: json(learnedChangeResponse) },
-  }),
-  skills: define({
-    method: "get",
-    path: "/v1/skills",
-    operationId: "listSkills",
-    responses: { 200: json(z.array(listedSkillResponse)) },
   }),
   schedules: define({
     method: "get",
@@ -1086,7 +1026,7 @@ export const routes = {
     path: "/v1/activity/feed",
     operationId: "getActivityFeed",
     description:
-      "Bots' tool calls, tool results, MCP calls, and bot messages, and skill and memory changes, newest first. Page with `cursor` set to the previous page's `nextCursor`. A page may hold fewer than `limit` items while `hasMore` is true.",
+      "Bots' tool calls, tool results, MCP calls, and bot messages, and memory changes, newest first. Page with `cursor` set to the previous page's `nextCursor`. A page may hold fewer than `limit` items while `hasMore` is true.",
     request: { query: activityInput },
     responses: { 200: json(activityFeedResponse) },
   }),

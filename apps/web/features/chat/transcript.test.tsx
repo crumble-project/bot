@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import { waitFor } from "@/test/wait-for";
 import { Window } from "happy-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Suspense, act, startTransition } from "react";
@@ -20,7 +21,6 @@ const message = (id: string): Message => ({
   entryId: id,
   role: "assistant",
   content: "",
-  replyReferences: [],
 });
 
 const pending = new Promise<never>(() => {});
@@ -117,6 +117,82 @@ test("attachment image URLs follow replacement and unmount", async () => {
       }
     }
 
+    window.close();
+  }
+});
+
+test("a failed image preview reports the error and still offers download", async () => {
+  const window = new Window();
+  const globals = Object.getOwnPropertyDescriptors(globalThis);
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  Object.defineProperties(globalThis, {
+    window: { configurable: true, value: window },
+    document: { configurable: true, value: window.document },
+    IS_REACT_ACT_ENVIRONMENT: { configurable: true, value: true },
+  });
+  const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async () => Response.json({ error: "File unavailable" }, { status: 404 }),
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+  const container = document.createElement("div");
+  const root = createRoot(container);
+
+  try {
+    await act(async () =>
+      root.render(
+        <QueryClientProvider client={client}>
+          <Attachments
+            message={{
+              ...message("owner"),
+              files: [
+                {
+                  id: "file",
+                  name: "photo.png",
+                  mimeType: "image/png",
+                  size: 5,
+                },
+              ],
+            }}
+            filePath={() => "/photo"}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => {
+      await waitFor(
+        () => container.textContent?.includes("Preview unavailable") === true,
+      );
+    });
+    expect(container.textContent).toContain(
+      "Preview unavailable for photo.png",
+    );
+    const download = container.querySelector<HTMLButtonElement>(
+      '[title="Download photo.png"]',
+    )!;
+    expect(download.disabled).toBe(false);
+    await act(async () => download.click());
+    await act(async () => {
+      await waitFor(
+        () => container.textContent?.includes("File unavailable") === true,
+      );
+    });
+    expect(container.textContent).toContain("File unavailable");
+    expect(download.disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    fetchMock.mockRestore();
+    for (const key of ["window", "document", "IS_REACT_ACT_ENVIRONMENT"]) {
+      if (globals[key]) {
+        Object.defineProperty(globalThis, key, globals[key]);
+      } else {
+        Reflect.deleteProperty(globalThis, key);
+      }
+    }
     window.close();
   }
 });

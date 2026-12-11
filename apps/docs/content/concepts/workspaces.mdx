@@ -54,13 +54,13 @@ file's location, so chatting never starts the machine just to read notes.
 
 A coding job is a separate background agent with its own conversation. It
 works in the bot's `/workspace` with file reading, writing, editing, and shell
-commands, plus the bot's skills and web search. Coding jobs need only a
+commands, plus workspace skills and web search. Coding jobs need only a
 configured workspace: there is nothing else to set up. A bot without a
 workspace has no coding jobs.
 
 The bot starts a job and gives it a name of lowercase letters, digits, and
-hyphens. The job starts with the bot's standing instructions, memory, and
-skills. It doesn't see the chat's messages, so the bot writes the whole task
+hyphens. The job starts with the bot's standing instructions and memory.
+It reads and edits [workspace skills](/concepts/memory-and-skills#workspace-skills) as ordinary files. It doesn't see the chat's messages, so the bot writes the whole task
 into the job's first message.
 
 Jobs run in the background, so the bot stays free to chat. When a job
@@ -87,8 +87,7 @@ also download the job's transcript from the pane.
 - **Ask questions.** When only you can decide something, the job finishes
   what doesn't depend on it and says what it needs in its report. The bot then
   asks you in chat.
-- **Reach beyond the workspace.** A job can't start other jobs, write memory
-  or skills, delegate to other bots, schedule automations, or use
+- **Reach beyond the workspace.** A job can't start other jobs, write memory, delegate to other bots, schedule automations, or use
   integrations.
 - **Publish work on its own.** A job doesn't commit, push, or open pull
   requests automatically. Like any workspace command, it can run `git` with
@@ -97,15 +96,14 @@ also download the job's transcript from the pane.
 ## Desktop jobs
 
 A desktop job is a separate background agent with its own conversation. It
-operates the bot desktop with mouse and keyboard, plus the bot's skills and
-web search. It has no file or shell tools of its own. Desktop jobs need only
+operates the bot desktop with mouse and keyboard and web search. It has no file or shell tools of its own. Desktop jobs need only
 a server with a bot desktop: there is nothing else to set up. See
 [Set up workspaces](/self-hosting/workspaces).
 
 Desktop jobs work like coding jobs. The bot starts a job, names it with
 lowercase letters, digits, and hyphens, and writes the whole task into the
 job's first message, because the job starts with the bot's standing
-instructions, memory, and skills, not the chat's messages. The job runs in
+instructions and memory, not the chat's messages. The job runs in
 the background, and its report arrives in the bot chat as a message from the
 job. The bot can send the job more messages, stop its current work, and check
 whether it's working or idle. A job survives a server restart.
@@ -138,7 +136,7 @@ the transcript download.
 - **Ask questions.** The job stops and says what it needs in its report. The
   bot then asks you in chat.
 - **Reach beyond the bot desktop.** A job can't start other jobs, write
-  memory or skills, delegate to other bots, schedule automations, or use
+  memory, delegate to other bots, schedule automations, or use
   integrations.
 
 ## What's on the bot desktop

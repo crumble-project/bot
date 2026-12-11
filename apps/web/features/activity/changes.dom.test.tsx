@@ -1,22 +1,23 @@
-import { afterEach, spyOn, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { Window } from "happy-dom";
 import { act } from "react";
 import { queryClient } from "@/lib/api";
-import { botSkillsQuery } from "@/features/skills/api";
+import { botsQuery } from "@/features/bots/api";
 import { waitFor, waitForIdle } from "@/test/wait-for";
 import type { Change } from "./api";
 import { requestPath } from "@/test/request-path";
+import { agentFixture } from "@/test/agent-fixture";
 
 const change: Change = {
   id: "change-1",
   agentId: "bot-1",
-  actor: "review",
-  target: "skill",
-  targetId: "skill-1",
+  actor: "bot",
+  target: "memory",
+  targetId: "bot-1",
   action: "update",
-  before: null,
-  after: null,
+  before: "Old memory",
+  after: "New memory",
   source: null,
   revertsId: null,
   createdAt: "2026-11-05T00:00:00.000Z",
@@ -24,10 +25,9 @@ const change: Change = {
 
 afterEach(() => queryClient.clear());
 
-test("reverting a change to a bot's own skill refreshes that bot's skills", async () => {
+test("reverting memory refreshes the bot list with the restored memory", async () => {
   const window = new Window({ url: "http://localhost" });
   const globals = Object.getOwnPropertyDescriptors(globalThis);
-
   const values = {
     window,
     document: window.document,
@@ -41,35 +41,38 @@ test("reverting a change to a bot's own skill refreshes that bot's skills", asyn
     requestAnimationFrame: window.requestAnimationFrame.bind(window),
     cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
   };
-
   for (const [key, value] of Object.entries(values)) {
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
 
+  let memory = "New memory";
+  const bot = () => agentFixture({ id: "bot-1", name: "Moss", memory });
   const fetch = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
-      async (input: RequestInfo | URL) =>
-        Response.json(requestPath(input).endsWith("/skills") ? [] : {}),
-      {
-        preconnect: globalThis.fetch.preconnect,
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = requestPath(input);
+        if (path === "/v1/agents") {
+          return Response.json([bot()]);
+        }
+        if (path === "/v1/changes/change-1/revert" && init?.method === "POST") {
+          memory = "Old memory";
+          return Response.json(change);
+        }
+        return new Response("Not found", { status: 404 });
       },
+      { preconnect: globalThis.fetch.preconnect },
     ),
   );
-
-  const skills = botSkillsQuery("bot-1");
-
-  queryClient.setQueryData(skills.queryKey, []);
-
-  const stopObserving = new QueryObserver(queryClient, skills).subscribe(
+  queryClient.setQueryData(botsQuery.queryKey, [bot()]);
+  const stopObserving = new QueryObserver(queryClient, botsQuery).subscribe(
     () => {},
   );
+  await waitForIdle(queryClient);
 
   const { createRoot } = await import("react-dom/client");
   const { RevertChange } = await import("./changes");
   const container = document.createElement("div");
-
   document.body.append(container);
-
   const root = createRoot(container);
 
   try {
@@ -87,20 +90,22 @@ test("reverting a change to a bot's own skill refreshes that bot's skills", asyn
       const buttons = document.querySelectorAll<HTMLButtonElement>(
         '[role="alertdialog"] button',
       );
-
       [...buttons].find((button) => button.textContent === "Revert")!.click();
     });
     await waitFor(
       () =>
-        fetch.mock.calls.some(([path]) => path === "/v1/agents/bot-1/skills"),
-      "the bot's skills to refetch",
+        queryClient.getQueryData(botsQuery.queryKey)?.[0]?.memory ===
+        "Old memory",
+      "the restored memory",
     );
     await waitForIdle(queryClient);
+    expect(queryClient.getQueryData(botsQuery.queryKey)?.[0]?.memory).toBe(
+      "Old memory",
+    );
   } finally {
     stopObserving();
     await act(async () => root.unmount());
     fetch.mockRestore();
-
     for (const key of Object.keys(values)) {
       if (globals[key]) {
         Object.defineProperty(globalThis, key, globals[key]);
@@ -108,7 +113,6 @@ test("reverting a change to a bot's own skill refreshes that bot's skills", asyn
         Reflect.deleteProperty(globalThis, key);
       }
     }
-
     window.close();
   }
 });

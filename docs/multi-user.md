@@ -8,11 +8,11 @@ To preserve existing accounts, back up first and temporarily set `CRUMBLE_AUTH_M
 
 Token introspection runs approximately every 60 seconds. Disabled or revoked access denies sessions and closes the account runtime, stopping bots, automations, workspaces, and gateways without deleting data. Authentik outages fail closed too; later checks allow recovery. Verify real Authentik behavior before deployment. Signing out of Crumble does not globally sign out of Authentik.
 
-Each account owns its data under `CRUMBLE_DATA_DIR/users/USER_ID`. The root `auth.sqlite` contains account identities and sessions. Back up `.auth-secret` and every user's `.secret.key` with the databases. With `CRUMBLE_MASTER_KEY` set, each user's key is stored wrapped in `.secret.key.wrapped` instead, and the master key is backed up separately. Shared memories and skills belong to one account, and bundled skills remain read-only server defaults.
+Each account owns its data under `CRUMBLE_DATA_DIR/users/USER_ID`. The root `auth.sqlite` contains account identities and sessions. Back up `.auth-secret` and every user's `.secret.key` with the databases. With `CRUMBLE_MASTER_KEY` set, each user's key is stored wrapped in `.secret.key.wrapped` instead, and the master key is backed up separately. Each bot's own skills live at `~/.agents/skills/<name>/SKILL.md` on its private workspace disk. `~` is the guest tool user's home, not the server user's home. Default skill packages ship separately at `/usr/local/share/crumble/skills` in the workspace image.
 
 Claude Code uses `CRUMBLE_DATA_DIR/users/USER_ID/claude` for its account-specific configuration and `CRUMBLE_DATA_DIR/users/USER_ID/claude-work` as its working directory. The server ignores both `CLAUDE_CONFIG_DIR` and the legacy `CRUMBLE_CLAUDE_CONFIG_DIR` environment variable. It can use one shared executable from `PATH` or `CRUMBLE_CLAUDE_COMMAND`, while each account keeps a separate Claude Code login.
 
-Native clients use browser Authentik sign-in and exchange a short-lived, one-use code for a Crumble bearer token. See the [native authentication contract](https://docs.crumbli.ng/reference/api#native-sign-in). Browser sessions use HTTP-only cookies; writes require the configured `Origin`.
+Browser sessions use HTTP-only cookies; writes require the configured `Origin`.
 
 Local identity is limited to isolated development profiles, such as `bun run dev:emulate`, and explicit programmatic tests with `identity: 'local'`. Ordinary `bun run dev` requires Authentik configuration; missing configuration fails startup.
 

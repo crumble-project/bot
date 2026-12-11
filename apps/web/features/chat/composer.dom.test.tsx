@@ -376,7 +376,7 @@ test("typing keeps working when the draft can't be saved", async () => {
   );
 });
 
-test("pending uploads block sending, removal never deletes, and duplicates are reported", async () => {
+test("pending uploads block sending until completion", async () => {
   let finish!: (response: Response) => void;
   const calls: Array<RequestInit> = [];
   let sent = 0;
@@ -446,7 +446,11 @@ test("pending uploads block sending, removal never deletes, and duplicates are r
           ),
         ),
       );
-      await waitFor(shows(container, "Already in the library"));
+      await waitFor(
+        () =>
+          container.querySelector<HTMLButtonElement>('[title="Send"]')
+            ?.disabled === false,
+      );
       await act(async () =>
         container
           .querySelector<HTMLButtonElement>(`[title="Remove ${file.name}"]`)!
@@ -578,7 +582,7 @@ test("failed uploads prevent sending until removed", async () => {
   );
 });
 
-test("removing a pending upload does not delete its completed library entry", async () => {
+test("removing a pending upload keeps it out of the composer after completion", async () => {
   let finish!: (response: Response) => void;
   const methods: Array<string> = [];
 

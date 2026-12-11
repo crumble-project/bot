@@ -22,8 +22,7 @@ import { ScriptRunRepository } from "../automations/script-run-repository";
 import {
   ChangeReverter,
   LearnedChangeRepository,
-} from "../skills/skill-changes";
-import { SkillRepository } from "../skills/skill-repository";
+} from "../bot-store/learned-changes";
 import { credentialAuthorities } from "../credentials/schema";
 import { passwordManagers, secrets } from "../secrets/schema";
 import { LoginRepository } from "../logins/login-repository";
@@ -76,7 +75,6 @@ export const productLayer = (dataDir: string) => {
     AgentCredentialRepository.layer,
     LoginRepository.layer,
     DesktopFillRepository.layer,
-    SkillRepository.layer(dataDir),
   ).pipe(Layer.provideMerge(withAgents));
 
   const repositories = Layer.mergeAll(

@@ -1,16 +1,11 @@
 import { CodingTools } from "@earendil-works/pi-durable/tools";
-import {
-  SKILL_TOOL_NAME,
-  WEB_EXTRACT_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from "../contract/tools";
+import { WEB_EXTRACT_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../contract/tools";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
 import { agentTools } from "./jobs";
 import type { JobSpec } from "./jobs";
 
 const JOB_TOOLS = new Set([
   ...(CodingTools.tools ?? []).map((tool) => tool.name),
-  SKILL_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
   WEB_EXTRACT_TOOL_NAME,
 ]);

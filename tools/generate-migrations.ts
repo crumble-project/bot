@@ -1,12 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-const [database, ...args] = process.argv.slice(2);
-if (database !== "store" && database !== "push") {
-  process.stderr.write(
-    "Usage: bun tools/generate-migrations.ts <store|push> [drizzle-kit options]\n",
-  );
-  process.exit(1);
-}
+const args = process.argv.slice(2);
 const result = Bun.spawnSync(
   [
     "bunx",
@@ -14,7 +8,7 @@ const result = Bun.spawnSync(
     "drizzle-kit",
     "generate",
     "--config",
-    `drizzle.${database}.config.ts`,
+    "drizzle.store.config.ts",
     ...args,
   ],
   {

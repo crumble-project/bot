@@ -17,11 +17,21 @@ can be read.
 | Workspace disks    | `MSB_HOME`, `~/.microsandbox` by default | The files in each bot's `/workspace`. Only with Microsandbox.                                    |
 | The master key     | Wherever you keep `CRUMBLE_MASTER_KEY`   | Only if you set one. See below.                                                                  |
 
-Include `users/<account>/files/` inside the data directory. It contains library
-file bytes and extracted text; `store.sqlite` holds their entries. Back up both
-together, not just the database.
+Include each account's `files/` directory inside the data directory. It holds
+original uploads used for transcript downloads, including uploads from before
+workspace attachments. Back up the entire data directory, not just the database.
 
-Include each account’s `profiles/` directory. After migration, the profile folder holds the bot’s identity, memory, avatar, and bot-specific skill packages. The database alone can’t restore them. Before upgrading, back up the entire data directory. To roll back, restore that backup rather than running an older server against migrated data.
+Workspace attachments also have working copies under `/workspace/attachments/`
+on each bot's workspace disk. Include these disks in backups. Changing a working
+copy doesn't change the original upload. Upgrading doesn't migrate or copy old
+uploads into workspace disks.
+
+Include each account’s `profiles/` directory. After migration, the profile folder holds the bot’s identity, memory, and avatar. The database alone can’t restore them. Before upgrading, back up the entire data directory. To roll back, restore that backup rather than running an older server against migrated data.
+
+Workspace disks also hold each bot's own skills at `~/.agents/skills/<name>/SKILL.md`.
+Here, `~` is the guest tool user's home, not the server user's home.
+Include these files in workspace backups; profile downloads don't include them.
+Defaults ship separately at `/usr/local/share/crumble/skills` in the workspace image.
 
 Include each account's `agents/` directory. Pi reads earlier chats from `agents/BOT_ID.sqlite`; replace `BOT_ID` with the bot ID.
 Chats created during the Axon-only period are lost on return to Pi and are not imported. Keep a pre-upgrade backup.

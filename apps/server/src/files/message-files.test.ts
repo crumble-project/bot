@@ -1,73 +1,143 @@
-import { describe, expect, test } from "bun:test";
-import { DESCRIPTION_HINT, modelBlocks } from "./message-files";
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, mkdirSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { Effect } from "effect";
+import { Store } from "../../test/support/store";
+import { attachmentEnv } from "../../test/support/attachment-env";
+import { Library } from "./library";
+import { FileStore } from "./file-store";
+import { modelBlocks, resolveMessageFiles } from "./message-files";
+import { attachmentPath } from "./workspace-attachments";
+import { httpStatus } from "../shared/errors";
 
-const textOf = (block: ReturnType<typeof modelBlocks>[number] | undefined) => {
-  if (block?.type !== "text") throw new Error("Expected text");
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()!();
+});
 
-  return block.text;
-};
-
-describe("modelBlocks", () => {
-  test("renders inline text, references, images and deleted files with their IDs", () => {
-    const file = {
-      id: "file-id",
-      name: "notes.txt",
-      mimeType: "text/plain",
-      size: 4,
-    };
-
-    const blocks = modelBlocks([
-      { file, description: null, content: { kind: "text", text: "note" } },
-      { file, description: null, content: { kind: "reference" } },
-      {
-        file: { ...file, id: "image-id", mimeType: "image/png" },
-        description: null,
-        content: { kind: "image", data: "YWJj" },
-      },
-      { file: { id: "deleted-id", deleted: true } },
-    ]);
-
-    const inline = textOf(blocks[0]);
-
-    expect(inline).toContain("note");
-    expect(inline).toContain("file-id");
-
-    const reference = textOf(blocks[1]);
-
-    expect(reference).toContain("file-id");
-    expect(reference).toContain("library");
-    expect(textOf(blocks[2])).toContain("image-id");
-    expect(blocks[3]).toEqual({
-      type: "image",
-      mimeType: "image/png",
-      data: "YWJj",
-    });
-
-    const deleted = textOf(blocks[4]);
-
-    expect(deleted).toContain("deleted");
-    expect(deleted).toContain("deleted-id");
+function setup() {
+  const dir = mkdtempSync(join(tmpdir(), "message-files-"));
+  const store = new Store(dir);
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  cleanups.push(() => store.close());
+  const agent = store.createAgent({
+    name: "Ada",
+    description: "",
+    instructions: "",
+    provider: "faux",
+    model: "chat",
+    tools: [],
+    mcpServers: [],
+    delegates: [],
   });
+  const library = store.runtime.runSync(Library);
+  const fileStore = store.runtime.runSync(FileStore);
+  const ref = { kind: "bot" as const, agentId: agent.id };
+  const environment = { env: attachmentEnv(dir), context: BACKGROUND_CONTEXT };
+  const upload = (name: string, text: string, mimeType = "text/plain") =>
+    Effect.runPromise(
+      library.upload(ref, { name, mimeType, body: new Blob([text]).stream() }),
+    );
+  const deliver = (ids: string[]) =>
+    Effect.runPromise(
+      resolveMessageFiles(library, fileStore, ref, ids, environment),
+    );
+  return { dir, upload, deliver, environment, library, fileStore, ref };
+}
 
-  test("shows a description, or the hint when a file has none", () => {
-    const file = {
-      id: "file-id",
-      name: "IMG_0231.jpg",
-      mimeType: "application/zip",
-      size: 4,
-    };
+test("sanitizes attachment filenames without letting IDs escape their directory", () => {
+  expect(attachmentPath("one", "../../a\\report?.pdf")).toBe(
+    "/workspace/attachments/one/report_.pdf",
+  );
+  expect(attachmentPath("one", "..")).toBe("/workspace/attachments/one/file");
+  expect(() => attachmentPath("../escape", "safe")).toThrow(
+    "Invalid attachment ID",
+  );
+});
 
-    const [described, undescribed] = modelBlocks([
-      {
-        file,
-        description: "Lena's birth certificate",
-        content: { kind: "reference" },
-      },
-      { file, description: null, content: { kind: "reference" } },
-    ]);
+test("delivers same-named attachments to distinct readable paths", async () => {
+  const { dir, upload, deliver } = setup();
+  const first = await upload("report.txt", "first");
+  const second = await upload("report.txt", "second");
+  const resolved = await deliver([first.file.id, second.file.id]);
+  expect(
+    await Bun.file(
+      join(dir, "attachments", first.file.id, "report.txt"),
+    ).text(),
+  ).toBe("first");
+  expect(
+    await Bun.file(
+      join(dir, "attachments", second.file.id, "report.txt"),
+    ).text(),
+  ).toBe("second");
+  const blocks = JSON.stringify(modelBlocks(resolved));
+  expect(blocks).toContain(attachmentPath(first.file.id, "report.txt"));
+  expect(blocks).toContain(attachmentPath(second.file.id, "report.txt"));
+  expect(blocks).not.toContain("library tool");
+});
 
-    expect(textOf(described)).toContain('"Lena\'s birth certificate"');
-    expect(textOf(described)).not.toContain(DESCRIPTION_HINT);
-    expect(textOf(undescribed)).toContain(DESCRIPTION_HINT);
+test("retains image blocks alongside the workspace path", async () => {
+  const { upload, deliver } = setup();
+  const image = await upload("image.png", "image bytes", "image/png");
+  const blocks = modelBlocks(await deliver([image.file.id]));
+  expect(blocks).toContainEqual({
+    type: "image",
+    mimeType: "image/png",
+    data: Buffer.from("image bytes").toString("base64"),
   });
+  expect(JSON.stringify(blocks)).toContain(
+    attachmentPath(image.file.id, "image.png"),
+  );
+});
+
+test("rejects symlinked attachment directories without writing outside the workspace", async () => {
+  const { dir, upload, deliver } = setup();
+  const file = await upload("secret.txt", "secret");
+  const outside = mkdtempSync(join(tmpdir(), "attachment-outside-"));
+  cleanups.push(() => rmSync(outside, { recursive: true, force: true }));
+  mkdirSync(join(dir, "attachments"));
+  symlinkSync(outside, join(dir, "attachments", file.file.id));
+  await expect(deliver([file.file.id])).rejects.toThrow("Retry the message");
+  expect(await Bun.file(join(outside, "secret.txt")).exists()).toBe(false);
+});
+
+test("delivery without a workspace is a retryable server failure", async () => {
+  const { upload, library, fileStore, ref } = setup();
+  const file = await upload("report.txt", "complete");
+  const error = await Effect.runPromise(
+    resolveMessageFiles(library, fileStore, ref, [file.file.id]).pipe(
+      Effect.flip,
+    ),
+  );
+  expect(error._tag).toBe("Unavailable");
+  expect(httpStatus(error)).toBe(503);
+});
+
+test("delivery with missing original bytes is a retryable server failure", async () => {
+  const { dir, upload, library, fileStore, ref, environment } = setup();
+  const file = await upload("report.txt", "complete");
+  rmSync(join(dir, "files"), { recursive: true });
+  const error = await Effect.runPromise(
+    resolveMessageFiles(
+      library,
+      fileStore,
+      ref,
+      [file.file.id],
+      environment,
+    ).pipe(Effect.flip),
+  );
+  expect(error._tag).toBe("Unavailable");
+  expect(httpStatus(error)).toBe(503);
+});
+
+test("retry replaces a partial copy rather than appending to it", async () => {
+  const { dir, upload, deliver } = setup();
+  const file = await upload("report.txt", "complete");
+  const target = join(dir, "attachments", file.file.id, "report.txt");
+  mkdirSync(join(dir, "attachments", file.file.id), { recursive: true });
+  await Bun.write(target, "partial");
+  await deliver([file.file.id]);
+  expect(await Bun.file(target).text()).toBe("complete");
 });

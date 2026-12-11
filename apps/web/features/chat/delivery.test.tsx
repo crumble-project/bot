@@ -8,7 +8,7 @@ function Outgoing() {
   return <p>{useOutgoing("bot:bot").length}</p>;
 }
 
-test("delivery retries the same request and file IDs", async () => {
+test("server delivery failures allow retry with the same request, reply, and file IDs", async () => {
   const bodies: Array<string> = [];
 
   const fetchMock = spyOn(globalThis, "fetch").mockImplementation(
@@ -25,6 +25,7 @@ test("delivery retries the same request and file IDs", async () => {
   const message = {
     requestId: "same-request",
     content: "hello",
+    replyTo: "original-entry",
     uploads: [
       {
         id: "file-id",
@@ -36,12 +37,18 @@ test("delivery retries the same request and file IDs", async () => {
   };
 
   try {
-    await deliver("bot:delivery-test", "/v1/agents/bot/messages", message);
+    const failure = await deliver(
+      "bot:delivery-test",
+      "/v1/agents/bot/messages",
+      message,
+    );
+    expect(failure).toEqual({ reason: "down", rejected: false });
     await deliver("bot:delivery-test", "/v1/agents/bot/messages", message);
     expect(bodies).toHaveLength(2);
     expect(JSON.parse(bodies[0]!)).toEqual({
       content: "hello",
       requestId: "same-request",
+      replyTo: "original-entry",
       files: ["file-id"],
     });
     expect(bodies[1]).toBe(bodies[0]);

@@ -1,18 +1,10 @@
 import type { ToolRegistration } from "@earendil-works/pi-durable";
 import type { Agent } from "../contract/agents";
-import {
-  SKILL_TOOL_NAME,
-  WEB_EXTRACT_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-} from "../contract/tools";
+import { WEB_EXTRACT_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../contract/tools";
 import { agentTools } from "../jobs/jobs";
 import type { JobSpec } from "../jobs/jobs";
 
-const JOB_TOOLS = new Set([
-  SKILL_TOOL_NAME,
-  WEB_SEARCH_TOOL_NAME,
-  WEB_EXTRACT_TOOL_NAME,
-]);
+const JOB_TOOLS = new Set([WEB_SEARCH_TOOL_NAME, WEB_EXTRACT_TOOL_NAME]);
 
 export const desktopJobs = (
   agent: Pick<Agent, "desktopModel">,

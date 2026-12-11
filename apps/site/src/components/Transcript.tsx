@@ -25,7 +25,7 @@ type Choice = When &
   (
     | { kind: "held"; action: string; quote: string }
     | { kind: "reply" }
-    | { kind: "learned"; skill: string; before: string; after: string }
+    | { kind: "learned"; before: string; after: string }
   ) & { options: Array<Option> };
 
 type Scenario = { name: string; intro: Array<Line>; choice: Choice };
@@ -179,7 +179,6 @@ const scenarios: Array<Scenario> = [
     choice: {
       ...nov2,
       kind: "learned",
-      skill: "weekly-report",
       before: "Send to the team list",
       after: "Send to Maya, under 200 words",
       options: [
@@ -1018,7 +1017,7 @@ function ChoiceBody({
 }) {
   const heading =
     choice.kind === "learned"
-      ? `Learned change to the ${choice.skill} skill`
+      ? "Learned change to memory"
       : "Held for your approval";
 
   return (

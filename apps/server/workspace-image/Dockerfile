@@ -5,7 +5,7 @@ RUN ln -s bun /usr/local/bin/bunx
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     bash build-essential ca-certificates curl file git jq make openssh-client procps python3 python3-venv ripgrep \
-    unzip xz-utils \
+    poppler-utils unzip xz-utils \
   && rm -rf /var/lib/apt/lists/*
 ARG TARGETARCH
 ARG GH_VERSION=2.103.3
@@ -33,6 +33,7 @@ RUN set -eu; \
   node --version
 ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY git-template /opt/crumble/git-template
+COPY skills/ /usr/local/share/crumble/skills/
 WORKDIR /workspace
 
 FROM base AS desktop

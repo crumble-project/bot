@@ -20,8 +20,6 @@ import {
 } from "@/components/ui/message-scroller";
 import { Skeleton } from "@/components/ui/skeleton";
 import { randomId } from "@/lib/utils";
-import { getChatAttention } from "@/lib/chat-attention";
-import { AttentionChatContext, selectAttentionChat } from "./reply-attention";
 import { agentPath } from "@/features/bots/api";
 import { chatQuery, historyPage } from "./api";
 import type { HistoryPage, Message } from "./api";
@@ -346,30 +344,9 @@ export function ConversationMessages({
   renderMessage: (message: Message) => ReactNode;
 }) {
   const { hasMore, oldest, loadEarlier, shown, outgoing } = conversation;
-  const chatKey = conversation.attentionKey;
-
-  useEffect(() => {
-    const separator = chatKey.indexOf(":");
-    const kind = chatKey.slice(0, separator);
-    const id = chatKey.slice(separator + 1);
-
-    if (kind !== "bot" || !id) {
-      return;
-    }
-    const controller = getChatAttention();
-    const release = selectAttentionChat(chatKey);
-
-    controller.setChat({ kind, id });
-
-    return () => {
-      if (release()) {
-        controller.setChat(null);
-      }
-    };
-  }, [chatKey]);
 
   return (
-    <AttentionChatContext value={conversation.attentionKey}>
+    <>
       {hasMore && oldest && (
         <LoadEarlier
           pending={loadEarlier.isPending}
@@ -393,7 +370,7 @@ export function ConversationMessages({
           conversation={conversation}
         />
       ))}
-    </AttentionChatContext>
+    </>
   );
 }
 

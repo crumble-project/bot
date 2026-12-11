@@ -6,7 +6,6 @@ import { FileStore } from "./file-store";
 import type { FileTooLarge } from "./file-store";
 import { LibraryRepository } from "./library-repository";
 import type { LibraryEntry, LibraryRef } from "./library-repository";
-import { extractPdfText } from "./pdf-text";
 
 export { MAX_FILE_BYTES } from "../shared/attachment-rules";
 
@@ -52,19 +51,6 @@ export class Library extends Context.Service<
       { file: LibraryFile; existed: boolean },
       FileTooLarge | NotFound
     >;
-    list(
-      library: LibraryRef,
-      page: { before?: string; limit: number },
-    ): Effect.Effect<Array<LibraryFile>, NotFound>;
-    browse(
-      library: LibraryRef,
-      page: { before?: string; limit: number },
-    ): Effect.Effect<Array<LibraryEntry>, NotFound>;
-    describe(
-      library: LibraryRef,
-      id: string,
-      description: string | null,
-    ): Effect.Effect<LibraryEntry | undefined>;
     download(
       library: LibraryRef,
       id: string,
@@ -72,12 +58,10 @@ export class Library extends Context.Service<
       { file: LibraryFile; hash: string; body: ReadableStream<Uint8Array> },
       NotFound
     >;
-    remove(library: LibraryRef, id: string): Effect.Effect<void, NotFound>;
     entries(
       library: LibraryRef,
       ids: ReadonlyArray<string>,
     ): Effect.Effect<Map<string, LibraryEntry>>;
-    text(entry: LibraryEntry): Effect.Effect<string | null>;
     validate(
       library: LibraryRef,
       ids: ReadonlyArray<string>,
@@ -116,53 +100,11 @@ export class Library extends Context.Service<
             Effect.gen(function* () {
               yield* exists(library);
               const stored = yield* files.put(input.body, options.maxFileBytes);
-              let text: LibraryEntry["text"] = "none";
-
-              if (input.mimeType === "application/pdf") {
-                const body = yield* files.bytes(stored.hash);
-
-                const extracted = yield* Effect.promise(async () =>
-                  extractPdfText(
-                    new Uint8Array(await new Response(body).arrayBuffer()),
-                    { ms: 10_000, memoryMib: 256 },
-                  ),
-                );
-
-                if (extracted.kind === "text") {
-                  yield* files.putText(stored.hash, extracted.text, "pdf");
-                  text = "extracted";
-                } else if (extracted.kind === "failed") {
-                  text = "failed";
-                }
-              } else if (attachmentKind(input.mimeType) === "text") {
-                const body = yield* files.bytes(stored.hash);
-
-                const bytes = yield* Effect.promise(() =>
-                  new Response(body).arrayBuffer(),
-                );
-
-                let decoded: string | undefined;
-
-                try {
-                  decoded = new TextDecoder("utf-8", { fatal: true }).decode(
-                    bytes,
-                  );
-                } catch {
-                  text = "failed";
-                }
-
-                if (decoded !== undefined) {
-                  yield* files.putText(stored.hash, decoded);
-                  text = "extracted";
-                }
-              }
-
               const result = yield* repository.add({
                 library,
                 name: input.name,
                 mimeType: input.mimeType,
                 ...stored,
-                text,
               });
 
               return {
@@ -171,24 +113,6 @@ export class Library extends Context.Service<
               };
             }),
           );
-        });
-
-        const list = Effect.fn("Library.list")(function* (
-          library: LibraryRef,
-          page: { before?: string; limit: number },
-        ) {
-          yield* exists(library);
-
-          return (yield* repository.list(library, page)).map(publicFile);
-        });
-
-        const browse = Effect.fn("Library.browse")(function* (
-          library: LibraryRef,
-          page: { before?: string; limit: number },
-        ) {
-          yield* exists(library);
-
-          return yield* repository.list(library, page);
         });
 
         const download = Effect.fn("Library.download")(function* (
@@ -207,23 +131,6 @@ export class Library extends Context.Service<
             hash: entry.hash,
             body: yield* files.bytes(entry.hash),
           };
-        });
-
-        const remove = Effect.fn("Library.remove")(function* (
-          library: LibraryRef,
-          id: string,
-        ) {
-          yield* files.withLock(
-            Effect.gen(function* () {
-              yield* exists(library);
-              const entry = yield* repository.remove(library, id);
-
-              if (!entry) {
-                return yield* new NotFound({ message: "File not found" });
-              }
-              yield* files.removeUnreferenced(entry.hash);
-            }),
-          );
         });
 
         const entries = Effect.fn("Library.entries")(function* (
@@ -248,13 +155,7 @@ export class Library extends Context.Service<
             if (found.has(id)) {
               continue;
             }
-            const name = yield* repository.deletedName(library, id);
-
-            return yield* new InvalidInput({
-              message: name
-                ? `${name} was deleted from the library`
-                : "File not found in this library",
-            });
+            return yield* new InvalidInput({ message: "File not found" });
           }
         });
 
@@ -266,18 +167,7 @@ export class Library extends Context.Service<
             Effect.gen(function* () {
               const hashes = yield* repository.hashes(library);
 
-              while (true) {
-                const page = yield* repository.list(library, { limit: 100 });
-
-                if (!page.length) {
-                  break;
-                }
-                yield* Effect.forEach(
-                  page,
-                  (entry) => repository.remove(library, entry.id),
-                  { discard: true },
-                );
-              }
+              yield* repository.removeAll(library);
 
               if (removeOwner) {
                 yield* removeOwner;
@@ -294,21 +184,9 @@ export class Library extends Context.Service<
 
         return Library.of({
           upload,
-          list,
-          browse,
-          describe: (library, id, description) =>
-            repository.describe(library, id, description),
           download,
-          remove,
           entries,
           validate,
-          text: (entry) =>
-            entry.text === "extracted"
-              ? files.text(
-                  entry.hash,
-                  entry.mimeType === "application/pdf" ? "pdf" : "plain",
-                )
-              : Effect.succeed(null),
           removeLibrary,
         });
       }),

@@ -13,7 +13,6 @@ import type { BunWebSocketData } from "@hono/bun";
 import { createAuth, trustedOriginsFor } from "./auth";
 import { authentikConfig } from "./authentik";
 import type { AuthentikConfig } from "./authentik";
-import { NativeAuth } from "./native-auth";
 import { accountDir, accountsDir } from "./data-dir";
 import { DataDirLocked, lockDataDir } from "./data-lock";
 import { adminAPI } from "./admin-api";
@@ -79,6 +78,8 @@ function hostedResponse(
 
   return undefined;
 }
+
+const SIGN_IN_NAVIGATION_PATHS = new Set(["/api/auth/callback/authentik"]);
 
 function untrustedOrigin(
   request: Request,
@@ -147,7 +148,6 @@ type ServerOptions = {
   hostname?: string;
   port?: number;
   publicUrl?: string;
-  skillsDir?: string;
   workspaceEnv?: Record<string, string | undefined>;
   workspaces?: (
     userId: string,
@@ -201,7 +201,6 @@ type Accounts = Awaited<ReturnType<typeof createAuth>>;
 type ServerState = {
   identity?: Accounts;
   admin?: ReturnType<typeof adminAPI>;
-  nativeAuth?: NativeAuth;
   accessTimer?: ReturnType<typeof setInterval>;
   accessSweep?: Promise<void>;
   closed: boolean;
@@ -273,7 +272,6 @@ function tenantPool(pool: {
       pending = createTenant({
         dataDir: userDir,
         tenantId: userId,
-        skillsDir: options.skillsDir ?? process.env["CRUMBLE_SKILLS_DIR"],
         oauthClient,
         workspaceEnv: options.emulate
           ? {}
@@ -463,13 +461,13 @@ const requestHandler =
     }
     const requestOrigin = request.headers.get("origin");
 
-    const oidcCallback =
+    const signInNavigation =
       request.method === "GET" &&
       requestOrigin === null &&
-      path === "/api/auth/callback/authentik";
+      SIGN_IN_NAVIGATION_PATHS.has(path);
 
     if (
-      !oidcCallback &&
+      !signInNavigation &&
       untrustedOrigin(request, requestOrigin, state.trustedOrigins)
     ) {
       return Response.json({ error: "Untrusted origin" }, { status: 403 });
@@ -488,12 +486,6 @@ const requestHandler =
             migration: accounts.identity?.migration ?? false,
           },
           { headers: { "Cache-Control": "no-store" } },
-        );
-      }
-      if (path.startsWith("/api/auth/native/")) {
-        return (
-          state.nativeAuth?.handle(request) ??
-          new Response("Not found", { status: 404 })
         );
       }
       if (
@@ -554,7 +546,6 @@ async function connectAccounts(
     },
     identity,
   );
-  state.nativeAuth = new NativeAuth(state.identity, origin);
   state.admin = adminAPI({
     accounts: state.identity,
     origin: () => origin,
@@ -616,7 +607,6 @@ export async function startServer(options: ServerOptions = {}) {
     }
     state.closed = true;
     clearInterval(state.accessTimer);
-    state.nativeAuth?.close();
 
     try {
       await state.accessSweep;

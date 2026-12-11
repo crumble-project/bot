@@ -117,7 +117,6 @@ for (const kind of ["bot"] as const) {
         )
       )._tag,
     ).toBe("NotFound");
-    expect(await Effect.runPromise(fixture.files.text(entry.hash))).toBeNull();
   });
 
   test(`deleting a ${kind} preserves bytes referenced by the other library`, async () => {

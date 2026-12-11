@@ -29,7 +29,8 @@ adds the bot desktop, which enables [desktop jobs](/concepts/workspaces#desktop-
 From a checkout, `bun run dev` selects the published `:main` coding and
 desktop images for you. Microsandbox downloads each image the first time it's
 needed. You can override either variable, or set it to an empty string to turn
-that image off.
+that image off. Development doesn't copy default skills into workspaces at boot.
+After editing bundled default skills, [rebuild the images](#building-the-images-yourself) and select the rebuilt images.
 
 Workspace disks live in `MSB_HOME`, which defaults to `~/.microsandbox`.
 Include it in your [backups](/self-hosting/backups).

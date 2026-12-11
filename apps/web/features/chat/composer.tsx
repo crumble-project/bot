@@ -32,7 +32,7 @@ import {
   MAX_ATTACHMENTS,
   MAX_FILE_BYTES,
 } from "@crumble/server/contract/limits";
-import { uploadFile } from "@/features/library/api";
+import { uploadFile } from "./attachments";
 
 export type Upload = {
   name: string;
@@ -40,7 +40,6 @@ export type Upload = {
   size?: number;
   id?: string;
   status: "pending" | "ready" | "error";
-  existed?: boolean;
   error?: string;
   preview?: string;
 };
@@ -119,8 +118,7 @@ function useAttachments(path: string) {
 
         if (file.size <= 100 * 1024 * 1024) {
           void uploadFile(path, file).then(
-            ({ file: entry, existed }) =>
-              finish({ ...entry, status: "ready", existed }),
+            ({ file: entry }) => finish({ ...entry, status: "ready" }),
             () => finish({ status: "error", error: "Upload failed" }),
           );
         }
@@ -274,7 +272,6 @@ export function UploadChips({
           {upload.status === "error" && (
             <span>{upload.error ?? "Upload failed"}</span>
           )}
-          {upload.existed && <span>Already in the library</span>}
           <Button
             type="button"
             variant="ghost"

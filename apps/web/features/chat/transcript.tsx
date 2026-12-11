@@ -23,11 +23,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { Message } from "./api";
 import { apiBlob } from "@/lib/api";
-import {
-  useFileDownload,
-  isPreviewable,
-  safeBlob,
-} from "@/features/library/api";
+import { useFileDownload, isPreviewable, safeBlob } from "./attachments";
 import { botStyle } from "@/components/bot-avatar";
 import type { Upload } from "./composer";
 import type { Outgoing } from "./delivery";
@@ -36,7 +32,6 @@ import { Reply } from "@/components/markdown";
 import { reactionDetails } from "@crumble/server/contract/tool-details";
 import { REACTION_TOOL_NAME } from "@crumble/server/contract/tools";
 import { blocksOf, toolDetailsOf } from "./tool-details";
-import { ReplyAttention } from "./reply-attention";
 
 export function mergeMessages(older: Array<Message>, live: Array<Message>) {
   const byId = new Map<string, Message>();
@@ -285,6 +280,10 @@ export function AttachmentImage({
 
   const blob = image.data;
   const attachImage = useObjectUrl(blob);
+
+  if (image.isError) {
+    return <span role="alert">Preview unavailable for {name}</span>;
+  }
 
   return blob ? (
     <img
@@ -658,18 +657,9 @@ export function BotMessage({
   reactions?: Array<Reaction> | undefined;
   onReply?: ((message: Message) => void) | undefined;
 }) {
-  const [element, setElement] = useState<HTMLDivElement | null>(null);
-
   return (
     <MessageRow align="start">
       <MessageContent>
-        <ReplyAttention
-          element={element}
-          ready={hasText(message)}
-          references={message.replyReferences.filter(
-            (reference) => reference.surface.kind === "text",
-          )}
-        />
         {sender && <MessageHeader>{sender}</MessageHeader>}
         <div className="flex w-full min-w-0 items-center gap-1">
           <Bubble
@@ -677,7 +667,7 @@ export function BotMessage({
             className="*:data-[slot=bubble-content]:bg-bot-soft!"
             style={color ? botStyle(color) : undefined}
           >
-            <BubbleContent ref={setElement}>
+            <BubbleContent>
               <Reply
                 source={message.presentation?.text ?? message.content}
                 citations={message.presentation?.citations}

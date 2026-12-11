@@ -26,37 +26,6 @@ There is no production user CRUD, invite API, or sign-up setting. Admin access f
 Browsers use the `better-auth.session_token` cookie. Cookie-authenticated writes require an `Origin` matching the server's configured address.
 Signing out ends the Crumble session, not the global Authentik session.
 
-### Native sign-in
-
-Native clients use the system browser and Proof Key for Code Exchange (PKCE):
-
-1. Generate a random `state`, a code verifier, and its S256 code challenge.
-2. Open `GET /api/auth/native/start?redirect_uri=CALLBACK&state=STATE&code_challenge=CHALLENGE` in the browser.
-3. Complete Authentik sign-in.
-4. Validate the returned `state` against the original value.
-5. Exchange the returned `code` with `POST /api/auth/native/exchange` and JSON `{ "code": "CODE", "codeVerifier": "VERIFIER" }`.
-6. Use the response's `token` as a Crumble bearer token for `/v1` requests.
-
-Replace `CALLBACK` with a URL-encoded allowed callback, `STATE` with the random state, and `CHALLENGE` with the S256 challenge.
-Replace `CODE` with the returned code and `VERIFIER` with the original code verifier.
-Allowed callbacks match exactly:
-
-- `ng.crumbli.ios:/auth/callback`
-- `ng.crumbli.mac:/auth/callback`
-- `ng.crumbli.mac.dev:/auth/callback`
-- `ng.crumbli.android:/auth/callback`
-
-The browser returns only `code` and `state`. Codes expire after 60 seconds and can be used once.
-No identity provider token appears in the callback URL. The exchange returns `{ "token": "CRUMBLE_BEARER_TOKEN" }`, not an Authentik token.
-
-Replace `SESSION_TOKEN` with that Crumble token and the example origin with your server's public URL:
-
-```bash
-curl --fail-with-body \
-  -H "Authorization: Bearer SESSION_TOKEN" \
-  https://crumble.example/v1/capabilities
-```
-
 ### Access checks
 
 Crumble introspects OAuth tokens approximately every 60 seconds; disablement and revocation are not instantaneous.
@@ -76,71 +45,47 @@ Verify actual Authentik disablement and revocation behavior before deployment.
 | **Bot desktop**          | `POST /v1/agents/{id}/desktop/viewer`, `/v1/agents/{id}/desktop/control`, `GET /v1/agents/{id}/desktop/status`                                                                                                                                                  |
 | **Credentials**          | `/v1/agents/{id}/credentials`, `/v1/agents/{id}/credentials/{name}`, `/v1/agents/{id}/credentials/{name}/uses`                                                                                                                                                  |
 | **Logins**               | `/v1/agents/{id}/logins`, `/v1/agents/{id}/logins/{name}`, `/v1/agents/{id}/logins/{name}/uses`                                                                                                                                                                 |
-| **Skills**               | `GET /v1/skills`, `GET /v1/agents/{id}/skills`, `PATCH /v1/agents/{id}/skills/{skillId}`, `DELETE /v1/agents/{id}/skills/{skillId}`                                                                                                                             |
-| **Changes**              | `/v1/changes`, `POST /v1/changes/{id}/revert`                                                                                                                                                                                                                   |
+| **Memory changes**       | `/v1/changes`, `POST /v1/changes/{id}/revert`                                                                                                                                                                                                                   |
 | **Schedules & activity** | `GET /v1/schedules`, `PATCH /v1/schedules/{id}`, `DELETE /v1/schedules/{id}`, `POST /v1/schedules/{id}/run`, `/v1/executions`, `/v1/activity/feed`                                                                                                              |
 | **Event relay**          | `/v1/event-relay`, `/v1/event-sources`, `/v1/event-sources/{id}`                                                                                                                                                                                                |
 | **Providers & models**   | `/v1/providers`, `/v1/providers/{provider}`, `POST /v1/providers/soma/oauth`, `POST /v1/providers/soma/oauth/{id}`, `DELETE /v1/providers/soma/oauth/{id}`, `/v1/models`, `/v1/usage`                                                                           |
 | **Password managers**    | `/v1/password-managers`, `/v1/password-managers/{id}`                                                                                                                                                                                                           |
 | **MCP servers**          | `/v1/mcp-servers`, `/v1/mcp-servers/{id}`, `/v1/mcp-servers/{id}/oauth`, `POST /v1/mcp-servers/{id}/oauth/callback`                                                                                                                                             |
 
-## Library files
+## Workspace attachments
 
-Each bot has its own library. Use the same account session
-as for messages. File IDs belong to one library and can't be sent in another.
+Attachments sent with a bot chat message are saved in that bot's workspace at
+`/workspace/attachments/<id>/<safe name>` before the message is submitted.
+Sending starts a sleeping workspace. A wake or write failure leaves the message
+unsent, so the client can retry using the same request ID.
+Attachments require a workspace; text-only messages don't.
 
-| Operation | Bot library                             |
-| --------- | --------------------------------------- |
-| Upload    | `POST /v1/agents/{id}/files`            |
-| List      | `GET /v1/agents/{id}/files`             |
-| Download  | `GET /v1/agents/{id}/files/{fileId}`    |
-| Delete    | `DELETE /v1/agents/{id}/files/{fileId}` |
+Upload raw bytes to `POST /v1/agents/{id}/files`, not JSON or multipart data.
+Set `Content-Type` to the file's MIME type and `X-File-Name` to its percent-encoded
+UTF-8 name. Files can be up to 100 MB each. The response is `201` with a `file`
+object and an `existed` boolean. Uploads of identical bytes reuse the existing ID
+for that bot.
 
-Upload raw bytes, not JSON or multipart data. Set `Content-Type` to the file's
-MIME type and `X-File-Name` to its percent-encoded UTF-8 name. Any file type is
-accepted, up to 100 MB per file. A successful upload returns `201` with a
-`file` object containing `id`, `name`, `mimeType`, `size`, and `createdAt`,
-and an `existed` boolean.
-Uploading identical bytes to the same library returns its existing ID and
-`existed: true`. Uploading adds the entry immediately, even if no message follows.
-Only an explicit library delete removes it.
+Send `POST /v1/agents/{id}/messages` with `content`, `requestId`, and `files`,
+an array of up to eight uploaded file IDs. Content can be empty when files are
+present. The web client uploads when files are selected, before the owner sends.
+Retries reuse the same request ID, content, and file IDs.
 
-List returns a JSON array, newest first. Pass `limit` from 1 to 200, defaulting
-to 50, and `before` with the last file ID to fetch older entries.
+Download originals through `GET /v1/agents/{id}/files/{fileId}`. Uploads and
+downloads require the same account session as messages. The old library list,
+search, description, and delete interfaces are removed. Bots and jobs use
+ordinary workspace tools to read and edit attachment copies.
 
-Send a message with `files`, an array of up to eight uploaded file IDs. Content
-can be empty when the array isn't empty. For example:
-
-```json
-{
-  "content": "Read this document",
-  "requestId": "00000000-0000-4000-8000-000000000001",
-  "files": ["019a15bf-0000-7000-8000-000000000001"]
-}
-```
-
-The old base64 `attachments` field is rejected. A new send with an unknown,
-foreign, or deleted ID returns `400`. A retry with the same request ID,
-content, and file IDs returns the existing execution, even after deletion.
-Files deleted before admission become deleted markers; the message still arrives.
-
-Downloads are always attachments, with RFC 6266 `filename*`, `nosniff`, a
-sandbox content security policy, `Cache-Control: private, no-cache`, and the
-content hash as `ETag`. Only PNG, JPEG, GIF, and WebP keep their stored MIME
-type; other downloads use `application/octet-stream`. A deleted file returns
-`404`, including requests with a matching `If-None-Match`.
-
-Transcript messages expose `files` with each file's ID, name, MIME type, and
-size, or `{ "id": "...", "deleted": true }`. Legacy attachments appear as
-deleted files. The bot attachment endpoint remains only for desktop screenshots;
-Other file downloads use the bot library endpoints.
+Original uploads remain separate from workspace copies and serve transcript
+downloads. Editing or deleting a workspace copy doesn't alter the original.
+Existing uploads aren't migrated or copied into workspaces.
 
 ## Transcript and display fields
 
 Transcript messages expose `blocks` as an array discriminated by `type`. The
 server normalizes provider content before returning it. Image blocks contain
-metadata. Use file download routes for library files and the bot attachment
-endpoint for desktop screenshots.
+metadata. Use `GET /v1/agents/{id}/files/{fileId}` for original uploads and the
+bot attachment endpoint for desktop screenshots.
 
 `TranscriptBlock` and `JobHistoryItem` are named OpenAPI schemas with named
 variants. Event schemas reference the same block definitions through `$defs`.

@@ -57,7 +57,7 @@ export type ChangeBy = { actor: ChangeActor; source?: ChangeSource | null };
 
 export const CHANGE_ACTIONS = ["create", "update", "delete", "revert"] as const;
 
-export const CHANGE_TARGETS = ["skill"] as const;
+export const CHANGE_TARGETS = ["memory"] as const;
 
 export const WAITING_FOR = ["approval", "credential", "login"] as const;
 

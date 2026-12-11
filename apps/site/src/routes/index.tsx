@@ -64,8 +64,8 @@ function Home() {
       <Screenshot />
 
       <p>
-        Each <a href={`${docs}/concepts`}>bot</a> has a name, instructions,
-        memories, and skills. You talk to it in the{" "}
+        Each <a href={`${docs}/concepts`}>bot</a> has a name, instructions, and
+        memory. You talk to it in the{" "}
         <a href={`${docs}/clients/web`}>web app</a> or on{" "}
         <a href={`${docs}/concepts/discord`}>Discord</a>.
       </p>
@@ -84,8 +84,8 @@ function Home() {
         <a href={`${docs}/concepts/schedules-and-integrations`}>automations</a>{" "}
         on a schedule or when a webhook arrives, hand work to each other, and
         use your <a href={`${docs}/concepts/logins`}>logins</a> without seeing
-        them. Every change they make to their own skills and memory can be
-        undone.
+        them. Learned changes to their memory can be undone. Skills are files in
+        their workspaces.
       </p>
 
       <p>

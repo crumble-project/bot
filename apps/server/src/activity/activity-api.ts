@@ -11,7 +11,7 @@ import type { BotLookup } from "../bot-ports/bot-lookup";
 import { ConversationRepository } from "../bot-store/conversation-repository";
 import { InvalidInput } from "../shared/errors";
 import { accessOf, noServices } from "../shared/runner";
-import { LearnedChangeRepository } from "../skills/skill-changes";
+import { LearnedChangeRepository } from "../bot-store/learned-changes";
 
 export function registerActivityRoutes(options: {
   register: Register<

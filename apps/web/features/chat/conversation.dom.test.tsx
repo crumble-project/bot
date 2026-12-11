@@ -45,7 +45,6 @@ const owner = {
   entryId: "bot:1",
   role: "user",
   content: "The original",
-  replyReferences: [],
 };
 
 const page: ChatSnapshot = {
@@ -409,7 +408,6 @@ const jobResult = (id: number, toolName: string) => ({
   entryId: `bot:${id}`,
   role: "toolResult",
   content: "",
-  replyReferences: [],
   toolName,
   toolDetails: { name: "build", status: "idle" },
 });

@@ -49,48 +49,31 @@ flowchart LR
 **Compaction never deletes anything you can see.** It only changes what the
 bot reads on its next turn.
 
-## Files
+## Workspace attachments
 
-In the web client, attach any file up to 100 MB, with at most eight files per
-message. Attaching uploads the file to that chat's library immediately.
-Removing it from the composer removes it from the draft, not the library.
-Uploading the same content again reuses the entry in that library.
+In the web client, attach up to eight files, each up to 100 MB, then select **Send**.
+Choosing a file uploads the original to the server. It reaches the workspace only when you send it.
 
-A bot's details list its five newest files; select one to download it. Select
-**See all** there to open the full library.
-It lists files newest first as a list or a grid. Select a file to download it,
-or use its menu to delete it. Select **Upload**, or drop files onto the page,
-to add files to the library without sending a message. Each bot has its own library. Files sent on Discord don't reach the bot or
-its library.
+Sending saves each attachment in the bot's workspace under
+`/workspace/attachments/<id>/<safe name>`. Each attachment has its own ID;
+its filename is sanitized so it stays inside that directory. The bot and its
+jobs read these files with ordinary workspace tools. There is no separate
+file library, file-description tool, or upload-only page.
 
-The bot receives small UTF-8 text files inline, up to 32 KB of text. Crumble
-extracts PDF text at upload and uses the same inline limit. Longer text and
-other formats arrive as references with a name, type, and size. Every file the
-bot receives states its file ID. If PDF extraction fails or finds no text, the
-reference says so.
+If the workspace is asleep, sending wakes it before saving the attachments.
+Without a configured workspace, attachment sending is unavailable; text-only
+chat still works. If waking or saving fails, the message isn't submitted to
+the bot. The chat shows the failed send; select **Retry** to try again.
+A retry reuses the same send rather than creating another bot turn.
 
-The bot's library tool can list files, search the whole library by name,
-description, and text, read a file's text in parts, and search within a file.
-Bots keep a short description of what each file is, such as "birth
-certificate", so they can find a scan or photo later from how you refer to it.
-The library page doesn't show these descriptions. A bot
-with a workspace can copy a file there to inspect other formats.
+Original uploads remain available for transcript downloads. Editing or deleting
+a workspace copy doesn't change the original download. Keep both the server's
+data directory and workspace disks in your backups.
 
-PNG, JPEG, GIF, and WebP images up to 5 MB reach the model as images; larger
-images arrive as references. A bot whose model reads images sees them as they
-are. A bot whose model can't read images refuses a message with an inline image.
-The web chat warns you as soon as you attach such an image, with a link to the
-bot's profile. A refused message goes back to the composer so you can remove the
-image or send it again after changing the model.
-
-Deleting a library file stops future downloads and changes its transcript
-entry to **File deleted**. A queued message still arrives, with a deleted-file
-note. What the bot already read stays in its working context until compaction.
-Deleting the bot also removes its library.
-
-Files attached before the library update aren't migrated: their transcript
-entries show **File deleted**. Older native clients need an update before they
-can send files again.
+Existing uploads aren't migrated or copied into workspaces. Their original bytes
+stay in server storage, but the old library browser and library tools are gone.
+To give a bot an old file in its workspace, attach it to a new message.
+Files sent on Discord don't reach the bot; use the web client instead.
 
 ## Bringing Back an Earlier Message
 

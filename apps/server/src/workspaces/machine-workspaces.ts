@@ -16,6 +16,8 @@ import {
   VNC_PORT,
   WORKSPACE_PATH,
   GUEST_DAEMON,
+  PREPARE_SKILLS,
+  PROTECT_DEFAULT_SKILLS,
 } from "../../workspace-image/guest";
 import type {
   ClosableWorkspaces,
@@ -167,9 +169,17 @@ export const prepareGuest = Effect.fn("prepareGuest")(function* (
     { concurrency: ops.concurrency },
   );
 
+  yield* bootStep("Preparing persistent own skills", () =>
+    ops.run(PREPARE_SKILLS),
+  );
+
   for (const { step, command } of setup.commands) {
     yield* bootStep(step, () => ops.run(command));
   }
+
+  yield* bootStep("Protecting default skills", () =>
+    ops.run(PROTECT_DEFAULT_SKILLS),
+  );
 
   if (desktop) {
     yield* ops.startDesktop(DESKTOP_DISPLAY_ONLY);

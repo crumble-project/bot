@@ -11,9 +11,6 @@
         "eventId": {
           "type": "string"
         },
-        "serverId": {
-          "type": "string"
-        },
         "agentId": {
           "type": "string"
         },
@@ -53,7 +50,6 @@
       "required": [
         "type",
         "eventId",
-        "serverId",
         "agentId",
         "agentName",
         "entryId",

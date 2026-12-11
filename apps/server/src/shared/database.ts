@@ -7,7 +7,7 @@ import type { EffectSQLiteBunDatabase } from "drizzle-orm/effect-sqlite-bun";
 import { migrate } from "drizzle-orm/sqlite-core/effect/session";
 import { readCommentFreeMigrations } from "./migration-files";
 
-export const migrationsFolder = (database: "store" | "push") =>
+export const migrationsFolder = (database: "store") =>
   fileURLToPath(new URL(`../../drizzle/${database}`, import.meta.url));
 
 export const migrateDatabase = Effect.fn("migrateDatabase")(function* (

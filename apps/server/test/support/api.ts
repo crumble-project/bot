@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Scope } from "effect";
+import { Context, Effect, Layer } from "effect";
 import { createAPI } from "../../src/app/api";
 import type { ApiServices } from "../../src/app/api";
 import type { CoreServices } from "../../src/app/core-layer";
@@ -25,21 +25,15 @@ import type { ProviderSignInsAccess } from "../../src/providers/provider-auth";
 import { ProviderCredentials } from "../../src/providers/provider-credentials";
 import { hostModels } from "../../src/providers/providers";
 import { somaPlugin } from "../../src/providers/soma/plugin";
-import { Push } from "../../src/push/push";
 import { runnerOf } from "../../src/shared/runner";
 import type { Runner } from "../../src/shared/runner";
-import { DefaultSkills } from "../../src/skills/default-skills";
-import type { DefaultSkill } from "../../src/skills/default-skills";
-import { OwnerSkills } from "../../src/skills/owner-skills";
 import { BotWorkspaces } from "../../src/workspaces/workspace";
 import type { Workspaces } from "../../src/workspaces/workspace";
 
 export type TestServices = {
   library?: Library["Service"];
   scheduler?: { service: Scheduler["Service"] };
-  push?: Runner<Push>;
   scriptRuns?: ScriptRuns["Service"];
-  defaultSkills?: Array<DefaultSkill>;
   workspaces?: Workspaces | undefined;
   plugins?: ReadonlyArray<CrumblePlugin>;
   providerAuth?: ProviderSignInsAccess;
@@ -60,11 +54,6 @@ const mocked = <I, S extends object>(
       Effect.map(Context.get(service)),
     ),
   );
-
-const noPush = mocked(Push, {
-  serverId: "",
-  transports: { apns: false, fcm: false },
-});
 
 const noScriptRuns = ScriptRuns.of({
   start: () => Effect.succeed({ admitted: false }),
@@ -89,9 +78,6 @@ const noBotRequests = mocked(BotRequests, {});
 const noEventSources = mocked(EventSources, {});
 const noMessageGateway = mocked(MessageGateway, { list: Effect.succeed([]) });
 
-const testPush = (push: Runner<Push> | undefined) =>
-  push?.runSync(Effect.flatMap(Push, Effect.succeed)) ?? noPush;
-
 function testServices(
   bots: TestBots,
   services: TestServices,
@@ -110,12 +96,7 @@ function testServices(
     Context.add(Scheduler, scheduler.service),
     Context.add(ScriptRuns, services.scriptRuns ?? noScriptRuns),
     Context.add(BotWorkspaces, services.workspaces),
-    Context.add(
-      DefaultSkills,
-      DefaultSkills.fixed(services.defaultSkills ?? []),
-    ),
     Context.add(Plugins, plugins),
-    Context.add(Push, testPush(services.push)),
     Context.add(
       ProviderSignIns,
       services.providerAuth ??
@@ -134,16 +115,7 @@ function testServices(
     Context.add(EventSources, noEventSources),
   );
 
-  return Context.add(
-    context,
-    OwnerSkills,
-    Effect.runSync(
-      Layer.buildWithScope(OwnerSkills.layer, Scope.makeUnsafe()).pipe(
-        Effect.map(Context.get(OwnerSkills)),
-        Effect.provideContext(context),
-      ),
-    ),
-  );
+  return context;
 }
 
 export const testAPI = (

@@ -4,6 +4,14 @@
 
 - Add optional GitHub, Stripe, and Standard Webhooks signature checks for event sources, with encrypted or password-manager signing secrets and rejected counts.
 
+- Breaking: replace file libraries and file descriptions with workspace attachments. On **Send**, the server copies each uploaded file to `/workspace/attachments/<id>/<safe name>`. Sending wakes a sleeping workspace; wake or write failures leave the message unsent and retryable. Attachment sending requires a workspace; text-only chat remains available without one. Bots and jobs use ordinary workspace tools. Original uploads remain separate for transcript downloads. Remove library browsing, upload-only pages, and library tools. Existing uploads remain in server storage and aren't migrated or copied into workspaces. Back up both the complete data directory and workspace disks before upgrading.
+
+- Breaking: native push delivery, device registration, and chat-attention endpoints are removed. Transcript messages no longer include `replyReferences`, and reply events no longer include `serverId`. Browser notifications and unread indicators still work while the web app is open.
+
+- Breaking: native apps can no longer exchange a browser sign-in code for a Crumble session. Use the web app to sign in.
+
+- Breaking: skills are workspace files, not managed profile resources. Bots and coding jobs use `~/.agents/skills/<name>/SKILL.md`, where `~` is the guest tool user's home. Defaults stay separate in `/usr/local/share/crumble/skills`; an own skill wins by name. Remove skills settings, pinning, installation APIs, and skills from profile downloads. Learned-change history and reverts cover memory only. Back up the complete data directory before upgrading: the migration deletes database skills, their documents, and their change history without relocating them to workspace files.
+
 ## 0.8.0
 
 - Bots are instructed to delegate multi-step workspace work, including API exploration, debugging, and scripts, to coding jobs, keeping quick, bounded actions in chat.

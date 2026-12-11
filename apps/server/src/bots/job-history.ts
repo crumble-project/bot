@@ -74,7 +74,7 @@ export function jobItems(
       }
 
       if (result) {
-        step.result = { ...result, replyReferences: [] };
+        step.result = result;
       }
 
       return [step];

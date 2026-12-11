@@ -3,7 +3,6 @@ import type { JobAnswer } from "../jobs/job-types";
 import { logged } from "../shared/app-errors";
 import { activeExecution } from "../shared/domain";
 import type { Execution } from "../shared/domain";
-import { formatMessageId } from "../shared/entry-ids";
 import { nowIso } from "../shared/time";
 import type { Activity } from "./bots";
 import type { BotsContext } from "./bots-context";
@@ -106,14 +105,6 @@ export const botsNotifications = (context: BotsContext, status: BotsStatus) => {
     }
 
     const entryId = answer.entryId;
-
-    yield* context.attention.register({
-      eventId: answer.eventId,
-      chat: { kind: "bot", id: owner.id },
-      entryId,
-      messageId: formatMessageId(entryId, 0),
-      surface: { kind: "text" },
-    });
 
     yield* emit({
       type: "reply",

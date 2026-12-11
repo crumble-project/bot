@@ -93,8 +93,7 @@ Local identity is limited to isolated development profiles and explicit programm
 | Path                           | Contents                                                                                        |
 | ------------------------------ | ----------------------------------------------------------------------------------------------- |
 | `apps/server/src/`             | Server feature modules such as `bots/` and `jobs/`, with colocated `*.test.ts` files |
-| `apps/server/drizzle/`         | SQLite migrations for `store.sqlite` and `push.sqlite`                                          |
-| `apps/server/skills/`          | Bundled default skills                                                                          |
+| `apps/server/drizzle/`         | SQLite migrations for `store.sqlite`                                          |
 | `apps/server/workspace-image/` | Guest manifest, Dockerfile, and desktop scripts for workspace images                            |
 | `apps/web/`                    | Web UI, grouped by feature and bundled by the server                                            |
 | `apps/docs/`                   | User and contributor docs at [docs.crumbli.ng](https://docs.crumbli.ng)                         |
@@ -176,11 +175,10 @@ The `commit-msg` hook checks each commit, and the PR title workflow checks pull 
 
 ## Database migrations
 
-Store tables live in each feature's `schema.ts` or `schema.<part>.ts` under `apps/server/src/`; [`drizzle.store.config.ts`](apps/server/drizzle.store.config.ts) finds new files automatically. Push tables live in `apps/server/src/push/schema.ts`. Edit the schema, then generate the migration:
+Store tables live in each feature's `schema.ts` or `schema.<part>.ts` under `apps/server/src/`; [`drizzle.store.config.ts`](apps/server/drizzle.store.config.ts) finds new files automatically. Edit the schema, then generate the migration:
 
 ```bash
-bun run --cwd apps/server db:generate --name short_description       # store.sqlite
-bun run --cwd apps/server db:generate:push --name short_description  # push.sqlite
+bun run --cwd apps/server db:generate --name short_description  # store.sqlite
 ```
 
 These wrappers forward options to Drizzle, then move statement separators into adjacent `statements.json` metadata. Keep each SQL file and its metadata together. Historical migration hashes and statement order remain unchanged. See [ADR 0023](docs/adr/0023-comment-free-migration-metadata.md).

@@ -11,8 +11,8 @@ Unlike a chat thread you throw away, a bot builds up memory and skills over
 time.
 
 Bots don't share much by default. Each one has its own chat, its own
-[workspace](/concepts/workspaces), and its own private memory and skills. If you edit a bot’s name, standing instructions,
-memory, or skills, its next chat turn uses the changes.
+[workspace](/concepts/workspaces), and its own private memory. Skills are files in that workspace, not managed profile settings.
+If you edit a bot's name, standing instructions, or memory, its next chat turn uses the changes.
 
 ## Capabilities
 
@@ -22,7 +22,7 @@ Some features need a configured provider, workspace, or integration:
 
 | Capability       | What the bot can do                                                    | Details                                                                           |
 | ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| **Memory**       | Save facts to its private memory and to memory shared with your bots.  | [Memory and Skills](/concepts/memory-and-skills)                                  |
+| **Memory**       | Save facts to its private memory note.                                 | [Memory and Skills](/concepts/memory-and-skills)                                  |
 | **Messaging**    | Ask your other bots questions, or hand work to them.                   | [Messaging Other Bots](/concepts/schedules-and-integrations#messaging-other-bots) |
 | **Coding**       | Edit files and run commands in its workspace, and start coding jobs.   | [Workspaces and Jobs](/concepts/workspaces)                                       |
 | **Bot desktop**  | Start desktop jobs that operate a desktop with mouse and keyboard.     | [Workspaces and Jobs](/concepts/workspaces)                                       |

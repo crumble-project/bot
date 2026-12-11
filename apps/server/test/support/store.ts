@@ -61,13 +61,6 @@ export class Store {
   createExecution = this.bots.createExecution;
   updateExecution = this.bots.updateExecution;
 
-  listSkills = this.learning.listSkills;
-  getSkill = this.learning.getSkill;
-  createSkill = this.learning.createSkill;
-  updateSkill = this.learning.updateSkill;
-  recordSkillUse = this.learning.recordSkillUse;
-  deleteSkill = this.learning.deleteSkill;
-
   listChanges = this.learning.listChanges;
   getChange = this.learning.getChange;
   listChangesOfExecution = this.learning.listChangesOfExecution;

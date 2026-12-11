@@ -80,22 +80,6 @@ const upload = Effect.fnUntraced(function* (
   return result.value;
 });
 
-const list = Effect.fnUntraced(function* (
-  library: LibraryRef,
-  page: { before?: string | undefined; limit: number },
-) {
-  const input: Parameters<Library["Service"]["list"]>[1] = {
-    limit: page.limit,
-  };
-
-  if (page.before !== undefined) {
-    input.before = page.before;
-  }
-  const service = yield* Library;
-
-  return yield* service.list(library, input);
-});
-
 const download = Effect.fnUntraced(function* (library: LibraryRef, id: string) {
   const service = yield* Library;
 
@@ -106,9 +90,6 @@ const download = Effect.fnUntraced(function* (library: LibraryRef, id: string) {
     headers: downloadHeaders(result.file, result.hash),
   });
 });
-
-const remove = (library: LibraryRef, id: string) =>
-  Effect.flatMap(Library, (service) => service.remove(library, id));
 
 export function registerFileRoutes({
   register,
@@ -125,27 +106,10 @@ export function registerFileRoutes({
     },
     { parsesBody: true },
   );
-  register(routes.listFiles, function* (c) {
-    return c.json(
-      yield* list(
-        { kind: "bot", agentId: c.req.param("id") },
-        c.req.valid("query"),
-      ),
-      200,
-    );
-  });
   register(routes.getFile, function* (c) {
     return yield* download(
       { kind: "bot", agentId: c.req.param("id") },
       c.req.param("fileId"),
     );
-  });
-  register(routes.deleteFile, function* (c) {
-    yield* remove(
-      { kind: "bot", agentId: c.req.param("id") },
-      c.req.param("fileId"),
-    );
-
-    return c.body(null, 204);
   });
 }

@@ -19,7 +19,9 @@ import { Store } from "../../test/support/store";
 import { Context, Effect, Layer } from "effect";
 import { Library } from "../files/library";
 import { FileStore } from "../files/file-store";
-import { DESCRIPTION_HINT, resolveMessageFiles } from "../files/message-files";
+import { resolveMessageFiles } from "../files/message-files";
+import { attachmentEnv } from "../../test/support/attachment-env";
+import { FileError } from "@earendil-works/pi-durable/env";
 import { EventRepository } from "../event-sources/event-repository";
 import {
   eventRequest,
@@ -34,6 +36,7 @@ import { agentRuntime, contentText } from "../../test/support/runtime";
 import { until } from "../../test/support/until";
 import { ProductDatabase } from "../shared/product-database";
 import { executions } from "../bot-store/schema.executions";
+import { httpStatus, Unavailable } from "../shared/errors";
 
 const dirs: string[] = [];
 
@@ -49,6 +52,7 @@ function open(
   responses: FauxResponseStep[],
   input: ("text" | "image")[] = ["text", "image"],
   extensions?: RuntimeCallbacks["extensions"],
+  callbacks: Partial<RuntimeCallbacks> = {},
 ) {
   const faux = fauxProvider({
     provider: "faux",
@@ -78,21 +82,23 @@ function open(
     agentRuntime(
       {
         models,
-        library,
+        env: () => attachmentEnv(dir),
         validateFiles: (agentId, ids) =>
           library.validate({ kind: "bot", agentId }, ids),
-        resolveFiles: (agentId, ids) =>
+        resolveFiles: (agentId, ids, environment) =>
           resolveMessageFiles(
             library,
             fileStore,
             { kind: "bot", agentId },
             ids,
+            environment,
           ),
         existingFiles: (agentId, ids) =>
           library
             .entries({ kind: "bot", agentId }, ids)
             .pipe(Effect.map((entries) => new Set(entries.keys()))),
         ...(extensions && { extensions }),
+        ...callbacks,
       },
       { dataDir: dir },
     ),
@@ -105,10 +111,11 @@ function setup(
   responses: FauxResponseStep[],
   input?: ("text" | "image")[],
   extensions?: RuntimeCallbacks["extensions"],
+  callbacks: Partial<RuntimeCallbacks> = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "bot-chat-"));
   dirs.push(dir);
-  const opened = open(dir, responses, input, extensions);
+  const opened = open(dir, responses, input, extensions, callbacks);
 
   const agent = opened.store.createAgent({
     name: "Chat",
@@ -130,71 +137,6 @@ async function settle(service: { store: Store }, executionId: string) {
 
   return status();
 }
-
-test("library tool reads only the bot chat library", async () => {
-  const seen: string[] = [];
-  let selected = "";
-  const { service, agent, store, library } = setup([
-    () =>
-      fauxAssistantMessage(fauxToolCall("library", { action: "list" }), {
-        stopReason: "toolUse",
-      }),
-    (context) => {
-      seen.push(JSON.stringify(context.messages.at(-1)?.content));
-      return fauxAssistantMessage(
-        fauxToolCall("library", { action: "read", id: selected }),
-        { stopReason: "toolUse" },
-      );
-    },
-    (context) => {
-      seen.push(JSON.stringify(context.messages.at(-1)?.content));
-      return fauxAssistantMessage("Read it.");
-    },
-  ]);
-  const other = store.createAgent({
-    name: "Other",
-    description: "",
-    instructions: "",
-    provider: "faux",
-    model: "chat",
-    tools: [],
-    mcpServers: [],
-    delegates: [],
-  });
-  const own = await Effect.runPromise(
-    library.upload(
-      { kind: "bot", agentId: agent.id },
-      {
-        name: "own-notes.txt",
-        mimeType: "text/plain",
-        body: new Blob(["own secret"]).stream(),
-      },
-    ),
-  );
-  await Effect.runPromise(
-    library.upload(
-      { kind: "bot", agentId: other.id },
-      {
-        name: "foreign-notes.txt",
-        mimeType: "text/plain",
-        body: new Blob(["foreign secret"]).stream(),
-      },
-    ),
-  );
-  selected = own.file.id;
-  const chat = (await service.chat(agent.id)).id;
-  const submission = await service.runtime.submit(
-    agent,
-    chat,
-    "Read my file",
-    crypto.randomUUID(),
-  );
-  expect((await service.runtime.wait(submission, agent)).status).toBe("done");
-  expect(seen[0]).toContain("own-notes.txt");
-  expect(seen[0]).not.toContain("foreign-notes.txt");
-  expect(seen[1]).toContain("own secret");
-  await service.close();
-});
 
 describe("continuous bot chat", () => {
   async function compactedChat() {
@@ -699,7 +641,79 @@ describe("script automations", () => {
   });
 });
 
-describe("library files", () => {
+describe("workspace attachments", () => {
+  test.each(["start", "write"] as const)(
+    "a workspace %s failure stays visible and retries the same attachment",
+    async (stage) => {
+      let failing = true;
+      let directory = "";
+      const { service, store, agent, library, dir } = setup(
+        [fauxAssistantMessage("received")],
+        undefined,
+        undefined,
+        {
+          env: () => {
+            if (failing && stage === "start") {
+              throw new Error("workspace startup failed");
+            }
+            return attachmentEnv(directory, () =>
+              failing && stage === "write"
+                ? new FileError("permission_denied", "workspace write failed")
+                : undefined,
+            );
+          },
+        },
+      );
+      directory = dir;
+      const uploaded = await Effect.runPromise(
+        library.upload(
+          { kind: "bot", agentId: agent.id },
+          {
+            name: "retry.txt",
+            mimeType: "text/plain",
+            body: new Blob(["complete bytes"]).stream(),
+          },
+        ),
+      );
+      const ids = [uploaded.file.id];
+      const error = await service
+        .sendChat(agent.id, "read", uuid(80), undefined, ids)
+        .catch((error: unknown) => error);
+      expect(error).toBeInstanceOf(Unavailable);
+      expect(httpStatus(error as Unavailable)).toBe(503);
+      expect((error as Unavailable).message).toContain("Retry the message");
+      const failed = store.listExecutions(agent.id)[0]!;
+      expect(failed.status).toBe("failed");
+      expect(failed.submissionId).toBeNull();
+      expect(store.executionAttachments(failed.id)).toEqual(ids);
+      const snapshot = await service.chatSnapshot(agent.id);
+      expect(snapshot.error).toContain("Retry the message");
+      expect(
+        snapshot.messages.filter((message) => message.role === "user"),
+      ).toEqual([]);
+      failing = false;
+      const retried = await service.sendChat(
+        agent.id,
+        "read",
+        uuid(80),
+        undefined,
+        ids,
+      );
+      expect(retried.id).toBe(failed.id);
+      expect(await settle(service, retried.id)).toBe("done");
+      expect(
+        await Bun.file(join(dir, "attachments", ids[0]!, "retry.txt")).text(),
+      ).toBe("complete bytes");
+      expect(store.executionAttachments(retried.id)).toEqual([]);
+      expect(
+        (await service.chatSnapshot(agent.id)).messages.filter(
+          (message) => message.role === "user",
+        ),
+      ).toHaveLength(1);
+      await service.close();
+    },
+  );
+
   test("a text-only model rejects image blocks but accepts large image references", async () => {
     const { service, agent, library } = setup(
       [fauxAssistantMessage("received")],
@@ -750,11 +764,11 @@ describe("library files", () => {
   });
 
   bunTest(
-    "routes text, PDF, image and other files by their limits",
+    "announces workspace paths for every format while preserving image input",
     async () => {
       const seen: unknown[] = [];
 
-      const { service, store, agent, library } = setup([
+      const { service, agent, library, dir } = setup([
         (context) => {
           seen.push(context.messages.at(-1)?.content);
 
@@ -837,195 +851,118 @@ describe("library files", () => {
         block.type === "text" ? [block.text as string] : [],
       );
       const text = shown.join("\n");
-      expect(text).toContain("small text");
-      expect(text).toContain(large);
-      expect(text).toContain("library tool");
-      expect(text).toContain("Crumble library fixture");
-      expect(text.toLowerCase()).toContain("no text could be read");
+      expect(text).not.toContain("small text");
+      expect(text).not.toContain("library tool");
+      for (const id of [small, large, pdf, scan, image, bigImage, zip]) {
+        expect(text).toContain(`/workspace/attachments/${id}/`);
+      }
+      expect(
+        await Bun.file(join(dir, "attachments", small, "small.txt")).text(),
+      ).toBe("small text");
+      expect(
+        await Bun.file(join(dir, "attachments", pdf, "text.pdf")).bytes(),
+      ).toEqual(await Bun.file("apps/server/test/fixtures/text.pdf").bytes());
       expect(text).toContain(image);
       expect(text).toContain(bigImage);
       expect(text).toContain(zip);
       expect(blocks.filter((block) => block.type === "image")).toHaveLength(1);
 
-      const entry = (await Effect.runPromise(library.entries(ref, [pdf]))).get(
-        pdf,
-      )!;
-
-      const fileStore = store.runtime.runSync(FileStore);
-      await Effect.runPromise(
-        fileStore.putText(entry.hash, "x".repeat(32769), "pdf"),
-      );
-
-      const resolved = await Effect.runPromise(
-        resolveMessageFiles(library, fileStore, ref, [pdf]),
-      );
-
-      expect("content" in resolved[0]! && resolved[0].content.kind).toBe(
-        "reference",
-      );
       await service.close();
     },
   );
 
-  bunTest("delivers a queued message after its file is deleted", async () => {
+  bunTest("preserves attachment metadata and deduplicates sends", async () => {
     const seen: unknown[] = [];
 
     const { service, store, agent, library } = setup([
       (context) => {
         seen.push(context.messages.at(-1)?.content);
 
-        return fauxAssistantMessage("received");
+        return fauxAssistantMessage("got them");
       },
     ]);
 
     const ref = { kind: "bot" as const, agentId: agent.id };
 
-    const upload = await Effect.runPromise(
-      library.upload(ref, {
-        name: "queued.txt",
-        mimeType: "text/plain",
-        body: new Blob(["queued"]).stream(),
-      }),
+    const upload = (name: string, mimeType: string, data: Uint8Array) =>
+      Effect.runPromise(
+        library.upload(ref, {
+          name,
+          mimeType,
+          body: new Blob([new Uint8Array(data)]).stream(),
+        }),
+      );
+
+    const image = await upload(
+      "dot.png",
+      "image/png",
+      Buffer.from(png, "base64"),
     );
 
-    const chat = await service.chat(agent.id);
+    const text = await upload(
+      "notes.txt",
+      "text/plain",
+      Buffer.from(notes, "base64"),
+    );
 
-    const execution = store.createExecution({
-      agentId: agent.id,
-      conversationId: chat.id,
-      scheduleId: null,
-      submissionId: null,
-      requestId: uuid(15),
-      prompt: "queued",
-      replyTo: null,
-      attachments: [upload.file.id],
-      attachmentsDigest: "digest",
-      status: "pending",
-      error: null,
+    const ids = [image.file.id, text.file.id];
+    await expect(
+      service.sendChat(agent.id, "bad", uuid(9), undefined, [
+        crypto.randomUUID(),
+      ]),
+    ).rejects.toThrow();
+
+    const execution = await service.sendChat(
+      agent.id,
+      "what is this?",
+      uuid(1),
+      undefined,
+      ids,
+    );
+
+    await settle(service, execution.id);
+    expect(JSON.stringify(seen[0])).toContain(
+      `/workspace/attachments/${text.file.id}/notes.txt`,
+    );
+    expect(seen[0]).toContainEqual({
+      type: "image",
+      data: png,
+      mimeType: "image/png",
     });
-
-    await Effect.runPromise(library.remove(ref, upload.file.id));
-    await service.recover();
-    expect(await settle(service, execution.id)).toBe("done");
-    expect(JSON.stringify(seen)).toContain(
-      "deleted from the library before it arrived",
-    );
+    expect(store.executionAttachments(execution.id)).toEqual([]);
 
     const shown = (await service.chatSnapshot(agent.id)).messages.find(
       (message) => message.role === "user",
-    );
+    )!;
 
-    expect(shown?.files).toEqual([{ id: upload.file.id, deleted: true }]);
+    expect(shown.files).toEqual([
+      { id: image.file.id, name: "dot.png", mimeType: "image/png", size: 70 },
+      {
+        id: text.file.id,
+        name: "notes.txt",
+        mimeType: "text/plain",
+        size: 12,
+      },
+    ]);
+    await expect(
+      service.runtime.attachment(agent, shown.entryId, 0),
+    ).rejects.toThrow("Attachment not found");
+    expect(
+      (
+        await service.sendChat(
+          agent.id,
+          "what is this?",
+          uuid(1),
+          undefined,
+          ids,
+        )
+      ).id,
+    ).toBe(execution.id);
+    await expect(
+      service.sendChat(agent.id, "what is this?", uuid(1), undefined, [
+        text.file.id,
+      ]),
+    ).rejects.toThrow("different message");
     await service.close();
   });
-
-  bunTest(
-    "delivers files, rejects unknown IDs and preserves retries after deletion",
-    async () => {
-      const seen: unknown[] = [];
-
-      const { service, store, agent, library } = setup([
-        (context) => {
-          seen.push(context.messages.at(-1)?.content);
-
-          return fauxAssistantMessage("got them");
-        },
-      ]);
-
-      const ref = { kind: "bot" as const, agentId: agent.id };
-
-      const upload = (name: string, mimeType: string, data: Uint8Array) =>
-        Effect.runPromise(
-          library.upload(ref, {
-            name,
-            mimeType,
-            body: new Blob([new Uint8Array(data)]).stream(),
-          }),
-        );
-
-      const image = await upload(
-        "dot.png",
-        "image/png",
-        Buffer.from(png, "base64"),
-      );
-
-      const text = await upload(
-        "notes.txt",
-        "text/plain",
-        Buffer.from(notes, "base64"),
-      );
-
-      const ids = [image.file.id, text.file.id];
-      await expect(
-        service.sendChat(agent.id, "bad", uuid(9), undefined, [
-          crypto.randomUUID(),
-        ]),
-      ).rejects.toThrow();
-
-      const execution = await service.sendChat(
-        agent.id,
-        "what is this?",
-        uuid(1),
-        undefined,
-        ids,
-      );
-
-      await settle(service, execution.id);
-      expect(seen[0]).toEqual([
-        { type: "text", text: `[message ${uuid(1)}]\nwhat is this?` },
-        {
-          type: "text",
-          text: `File "dot.png" (id: ${image.file.id}). ${DESCRIPTION_HINT}`,
-        },
-        { type: "image", data: png, mimeType: "image/png" },
-        {
-          type: "text",
-          text: `File "notes.txt" (id: ${text.file.id}). ${DESCRIPTION_HINT}\n<attachment name="notes.txt">\nBuy oat milk\n</attachment>`,
-        },
-      ]);
-      expect(store.executionAttachments(execution.id)).toEqual([]);
-
-      let shown = (await service.chatSnapshot(agent.id)).messages.find(
-        (message) => message.role === "user",
-      )!;
-
-      expect(shown.files).toEqual([
-        { id: image.file.id, name: "dot.png", mimeType: "image/png", size: 70 },
-        {
-          id: text.file.id,
-          name: "notes.txt",
-          mimeType: "text/plain",
-          size: 12,
-        },
-      ]);
-      await expect(
-        service.runtime.attachment(agent, shown.entryId, 0),
-      ).rejects.toThrow("Attachment not found");
-      await Effect.runPromise(library.remove(ref, text.file.id));
-      shown = (await service.chatSnapshot(agent.id)).messages.find(
-        (message) => message.role === "user",
-      )!;
-      expect(shown.files?.[1]).toEqual({ id: text.file.id, deleted: true });
-      expect(
-        (
-          await service.sendChat(
-            agent.id,
-            "what is this?",
-            uuid(1),
-            undefined,
-            ids,
-          )
-        ).id,
-      ).toBe(execution.id);
-      await expect(
-        service.sendChat(agent.id, "what is this?", uuid(1), undefined, [
-          text.file.id,
-        ]),
-      ).rejects.toThrow("different message");
-      await expect(
-        service.sendChat(agent.id, "again", uuid(2), undefined, [text.file.id]),
-      ).rejects.toThrow("notes.txt was deleted from the library");
-      await service.close();
-    },
-  );
 });

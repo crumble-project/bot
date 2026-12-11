@@ -38,15 +38,16 @@ import { profileFileTools } from "./profile-file-tools";
 import type { ProfileFiles } from "./profile-file-tools";
 import { SettingsRepository } from "../shared/settings-repository";
 import { AgentRepository } from "../bot-store/agent-repository";
+import {
+  LearnedChangeRepository,
+  learnedProfileWriter,
+} from "../bot-store/learned-changes";
 import { BotExtensions } from "../bot-ports/bot-extensions";
 import { clockInstructions, conversationInstructions } from "./prompts";
 import type { defineTool } from "@earendil-works/pi-durable";
-import { SkillReads, skillTool } from "../skills/skill-library";
-import { BotSkills } from "../skills/skills";
-import { skillManageTool } from "../skills/skill-manage";
 import { FileStore } from "../files/file-store";
 import { Library } from "../files/library";
-import { libraryExtension } from "../files/library-tool";
+import type { AttachmentEnvironment } from "../files/workspace-attachments";
 import { modelBlocks, resolveMessageFiles } from "../files/message-files";
 import type { MessageFile, ResolvedFile } from "../files/message-files";
 import {
@@ -62,7 +63,12 @@ import type {
   TranscriptMessage,
   TranscriptPage,
 } from "../transcript/transcript";
-import { InvalidInput, NotFound } from "../shared/errors";
+import {
+  InvalidInput,
+  NotFound,
+  Unavailable,
+  errorText,
+} from "../shared/errors";
 import { listJobs } from "../jobs/jobs";
 import type { JobKindName } from "../shared/job-kinds";
 import { JOB_KINDS, jobKindTitle } from "../shared/job-kinds";
@@ -77,8 +83,6 @@ export type RuntimeCallbacks = ProfileFiles & {
   workspaceAvailable?: boolean;
   models: Models;
   ownerTimezone: () => string | undefined;
-  skillLibrary: BotSkills["Service"];
-  library: Library["Service"];
   validateFiles: (
     agentId: string,
     ids: ReadonlyArray<string>,
@@ -86,7 +90,8 @@ export type RuntimeCallbacks = ProfileFiles & {
   resolveFiles: (
     agentId: string,
     ids: ReadonlyArray<string>,
-  ) => Effect.Effect<Array<ResolvedFile>>;
+    environment?: AttachmentEnvironment,
+  ) => Effect.Effect<Array<ResolvedFile>, Unavailable>;
   existingFiles: (
     agentId: string,
     ids: ReadonlyArray<string>,
@@ -125,9 +130,6 @@ type HarnessRecord = {
   choices: { agent: Agent };
   snapshots: Map<ConversationId, Agent>;
   files: Array<BotTool>;
-  skill: BotTool;
-  skillManage: BotTool;
-  library: BotTool;
   registry: ReturnType<typeof createRegistry>;
   extensions: Array<Extension>;
 };
@@ -322,7 +324,6 @@ function modelToolsOf(tools: Array<BotTool>) {
 }
 
 export class AgentRuntime {
-  private readonly skillReads = new SkillReads();
   private readonly records: HarnessFiles<HarnessRecord>;
   constructor(
     dataDir: string,
@@ -335,8 +336,32 @@ export class AgentRuntime {
     return this.callbacks.validateFiles(agentId, ids);
   }
 
-  resolveFiles(agentId: string, ids: ReadonlyArray<string>) {
-    return this.callbacks.resolveFiles(agentId, ids);
+  resolveFiles(
+    agent: Agent,
+    ids: ReadonlyArray<string>,
+    conversationId: string,
+  ) {
+    return Effect.gen({ self: this }, function* () {
+      const environment = yield* Effect.tryPromise({
+        try: async () => {
+          const record = await this.open(agent);
+          const env = await this.callbacks.env?.(
+            agent,
+            {
+              conversationId: localConversationId(agent.id, conversationId),
+              read: record.harness,
+            },
+            BACKGROUND_CONTEXT,
+          );
+          return env ? { env, context: BACKGROUND_CONTEXT } : undefined;
+        },
+        catch: (error) =>
+          new Unavailable({
+            message: `Could not start workspace for attachments: ${errorText(error)}. Retry the message.`,
+          }),
+      });
+      return yield* this.callbacks.resolveFiles(agent.id, ids, environment);
+    });
   }
 
   private async currentFiles(
@@ -385,75 +410,17 @@ export class AgentRuntime {
     return (await this.open(agent)).harness.usage(BACKGROUND_CONTEXT);
   }
 
-  private skillTools(agent: Agent) {
-    const currentAgent = () => {
-      const current = this.callbacks.currentAgent(agent);
-
-      if (!current) {
-        throw new Error("Skill access is unavailable for this bot");
-      }
-
-      return current;
-    };
-
-    const library = this.callbacks.skillLibrary;
-
-    const skill = skillTool({
-      skills: async () => Effect.runPromise(library.available(currentAgent())),
-      used: async (loaded, runKey) => {
-        this.skillReads.mark(runKey, loaded.id);
-        await Effect.runPromise(library.used(loaded));
-      },
-    });
-
-    const skillManage = skillManageTool({
-      library,
-      reads: this.skillReads,
-      agent: currentAgent,
-    });
-
-    return { skill, skillManage };
-  }
-
-  private libraryTools(agent: Agent) {
-    return libraryExtension({
-      agent,
-      library: this.callbacks.library,
-      libraries: () => [{ kind: "bot", agentId: agent.id }],
-      workspace: this.callbacks.workspaceAvailable === true,
-    });
-  }
-
   private toolExtensions(agent: Agent, snapshots: Map<ConversationId, Agent>) {
     const files = profileFileTools(
       agent,
       this.callbacks,
       (id) => snapshots.get(id) ?? agent,
     );
-    const { skill, skillManage } = this.skillTools(agent);
-
     const registry = createRegistry();
 
-    const skillExtension = defineExtension({
-      name: "skills",
-      tools: [skill, skillManage],
-    });
-
     registry.install(defineExtension({ name: "profile-files", tools: files }));
-    registry.install(skillExtension);
-    const library = this.libraryTools(agent);
-    const libraryTool = library.tools?.[0];
-
-    if (!libraryTool) {
-      throw new Error("Library tool is missing");
-    }
-    registry.install(library);
-
     return {
       files,
-      skill,
-      skillManage,
-      library: libraryTool,
       registry,
     };
   }
@@ -518,10 +485,6 @@ export class AgentRuntime {
     return installed;
   }
 
-  private async availableSkills(agent: Agent) {
-    return Effect.runPromise(this.callbacks.skillLibrary.available(agent));
-  }
-
   private async configure(
     record: HarnessRecord,
     agent: Agent,
@@ -533,13 +496,9 @@ export class AgentRuntime {
     const offered = await this.installExtensions(record, agent);
 
     const localId = localConversationId(agent.id, conversationId);
-    const skills = await this.availableSkills(agent);
 
     const tools = [
       ...record.files,
-      ...(skills.length ? [record.skill] : []),
-      record.skillManage,
-      record.library,
       ...offered
         .flatMap((extension) => extension.tools ?? [])
         .filter((tool) => !JOB_ONLY_TOOLS.has(tool.name)),
@@ -561,12 +520,7 @@ export class AgentRuntime {
         model: { provider: agent.provider, modelId: agent.model },
         thinkingLevel: agent.inference?.thinkingLevel ?? "off",
 
-        instructions: conversationInstructions(
-          agent,
-          skills,
-          agent.memory,
-          clock,
-        ),
+        instructions: conversationInstructions(agent, agent.memory, clock),
         tools,
         modelTools: modelToolsOf(tools),
       },
@@ -1028,25 +982,27 @@ export class BotRuntime extends Context.Service<
       BotRuntime,
       Effect.gen(function* () {
         const agents = yield* AgentRepository;
+        const writeProfile = learnedProfileWriter(
+          agents,
+          yield* LearnedChangeRepository,
+        );
         const settings = yield* SettingsRepository;
         const extensions = yield* BotExtensions;
         const models = yield* ProviderModels;
-        const skillLibrary = yield* BotSkills;
         const library = yield* Library;
         const fileStore = yield* FileStore;
         const callbacks: RuntimeCallbacks = {
           ...options,
           models,
-          skillLibrary,
-          library,
           validateFiles: (agentId, ids) =>
             library.validate({ kind: "bot", agentId }, ids),
-          resolveFiles: (agentId, ids) =>
+          resolveFiles: (agentId, ids, environment) =>
             resolveMessageFiles(
               library,
               fileStore,
               { kind: "bot", agentId },
               ids,
+              environment,
             ),
           existingFiles: (agentId, ids) =>
             library
@@ -1061,9 +1017,9 @@ export class BotRuntime extends Context.Service<
           extensions: (agent) => extensions.forAgent(agent),
           readProfileFile: (id, path) =>
             Effect.runSync(agents.readProfileFile(id, path)),
-          writeProfile: async (id, patch, revision) => {
+          writeProfile: async (id, patch, revision, by) => {
             const result = await Effect.runPromise(
-              agents.update(id, patch, revision).pipe(Effect.result),
+              writeProfile(id, patch, revision, by).pipe(Effect.result),
             );
             if (result._tag === "Failure") {
               throw result.failure;

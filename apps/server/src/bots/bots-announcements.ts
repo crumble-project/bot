@@ -83,20 +83,6 @@ export const botsAnnouncements = (
       return;
     }
 
-    const surface = waitingFor ? latest.waiting : reply;
-
-    if (surface && (!waitingFor || surface.toolCallId)) {
-      yield* context.attention.register({
-        eventId: execution.id,
-        chat: { kind: "bot", id: owner.id },
-        entryId: surface.entryId,
-        messageId: surface.id,
-        surface: waitingFor
-          ? { kind: "tool-card", toolCallId: surface.toolCallId ?? "" }
-          : { kind: "text" },
-      });
-    }
-
     yield* emit({
       type: "reply",
       executionId: execution.id,

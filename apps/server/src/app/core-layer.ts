@@ -1,6 +1,4 @@
 import { Layer } from "effect";
-import { ChatAttention } from "../push/chat-attention";
-import { PushDatabase } from "../push/push-database";
 import { DesktopControl } from "../bot-desktop/desktop-control";
 import { BotDeletion } from "../bot-ports/bot-deletion";
 import { BotNeeds } from "../bot-ports/bot-needs";
@@ -32,7 +30,6 @@ assertVendorIds(
 
 export const coreLayer = (dataDir: string) =>
   Layer.mergeAll(
-    ChatAttention.layer,
     DesktopControl.layer,
     Credentials.layer,
     Logins.layer,
@@ -52,7 +49,6 @@ export const coreLayer = (dataDir: string) =>
       Layer.mergeAll(BotNotices.layer, BotDeletion.layer, BotNeeds.layer),
     ),
     Layer.provideMerge(secretsLayer(passwordManagers)),
-    Layer.provideMerge(PushDatabase.layer(dataDir)),
     Layer.provideMerge(productLayer(dataDir)),
   );
 

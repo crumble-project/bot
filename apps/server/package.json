@@ -8,8 +8,7 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "db:generate": "bun ../../tools/generate-migrations.ts store",
-    "db:generate:push": "bun ../../tools/generate-migrations.ts push"
+    "db:generate": "bun ../../tools/generate-migrations.ts"
   },
   "dependencies": {
     "@1password/sdk": "0.6.0",
@@ -26,7 +25,6 @@
     "@hono/bun": "1.0.1",
     "@hono/zod-openapi": "1.6.4",
     "@novnc/novnc": "1.7.0",
-    "apns2": "^14.0.0",
     "asn1js": "4.1.0",
     "better-auth": "^1.7.30",
     "cron-parser": "5.10.7",
@@ -34,14 +32,12 @@
     "discord.js": "14.28.1",
     "drizzle-orm": "1.0.0-rc.5",
     "effect": "4.2.1",
-    "google-auth-library": "^11.4.0",
     "hono": "5.0.0",
     "microsandbox": "0.7.16",
     "open-bot-avatar": "file:../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz",
     "otpauth": "^9.6.0",
     "pele": "1.13.0",
     "pkijs": "4.0.1",
-    "unpdf": "3.0.0",
     "zod": "4.6.7"
   },
   "devDependencies": {

@@ -10,6 +10,7 @@ import {
   DESKTOP_CHROME_APPS,
   DESKTOP_ENV,
   DESKTOP_ENV_FILE,
+  DEFAULT_SKILLS_PATH,
   DESKTOP_PACKAGES,
   DESKTOP_SOURCES,
   FILES_PROGRAM,
@@ -92,6 +93,7 @@ describe("the Dockerfile matches the guest manifest", () => {
   });
 
   test("paths", () => {
+    expect(baseStage).toContain(`COPY skills/ ${DEFAULT_SKILLS_PATH}/\n`);
     expect(dockerfile).toContain(`COPY git-template ${GIT_TEMPLATE_DIR}\n`);
     expect(dockerfile).toContain(`COPY desktop/ ${GUEST_FILES}/\n`);
     expect(dockerfile).toContain(`WORKDIR ${WORKSPACE_PATH}\n`);

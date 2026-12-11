@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { AgentRepository } from "../bot-store/agent-repository";
+import {
+  ChangeReverter,
+  LearnedChangeRepository,
+  learnedProfileWriter,
+} from "../bot-store/learned-changes";
 import { readProfile, updateProfile } from "../bot-store/profile-folder";
 import { ProductDatabase } from "../shared/product-database";
 import { agentInput } from "../contract/agents";
@@ -20,12 +25,21 @@ async function setup() {
   const directory = mkdtempSync(join(tmpdir(), "profile-file-tools-"));
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   const runtime = ManagedRuntime.make(
-    AgentRepository.layer(directory).pipe(
+    ChangeReverter.layer.pipe(
+      Layer.provideMerge(
+        Layer.merge(
+          AgentRepository.layer(directory),
+          LearnedChangeRepository.layer,
+        ),
+      ),
       Layer.provideMerge(ProductDatabase.layer(directory)),
     ),
   );
   cleanups.push(() => runtime.dispose());
   const repo = await runtime.runPromise(AgentRepository);
+  const changes = await runtime.runPromise(LearnedChangeRepository);
+  const reverter = await runtime.runPromise(ChangeReverter);
+  const writeProfile = learnedProfileWriter(repo, changes);
   const other = await runtime.runPromise(
     repo.create(agentInput.parse({ name: "Other" }), "other"),
   );
@@ -39,9 +53,9 @@ async function setup() {
       currentAgent: (snapshot) => runtime.runSync(repo.get(snapshot.id)),
       readProfileFile: (id, path) =>
         runtime.runSync(repo.readProfileFile(id, path)),
-      writeProfile: async (id, patch, expected) => {
+      writeProfile: async (id, patch, expected, by) => {
         const result = await runtime.runPromise(
-          repo.update(id, patch, expected).pipe(
+          writeProfile(id, patch, expected, by).pipe(
             Effect.match({
               onSuccess: (value) => ({ value }),
               onFailure: (error) => ({ error }),
@@ -71,6 +85,9 @@ async function setup() {
     run,
     root,
     read: () => runtime.runSync(repo.get(agent.id))!,
+    changes: () => runtime.runSync(changes.list(agent.id)),
+    revert: (id: string) =>
+      runtime.runPromise(reverter.revert(id, { actor: "owner" })),
     nextTurn: () => {
       turn = runtime.runSync(repo.get(agent.id))!;
     },
@@ -148,6 +165,7 @@ test("refuses invalid content, ambiguous edits, and non-profile paths without ch
       f.run("edit_file", { path: "SOUL.md", oldText, newText: "x" }),
     ).rejects.toThrow();
   expect(f.read()).toEqual(f.agent);
+  expect(f.changes()).toEqual([]);
 });
 
 for (const afterSave of [false, true])
@@ -162,6 +180,7 @@ for (const afterSave of [false, true])
       f.run("write_file", { path: "MEMORY.md", content: "draft" }),
     ).rejects.toThrow("profile changed");
     expect(f.read()).toEqual(before);
+    expect(f.changes()).toHaveLength(afterSave ? 1 : 0);
     f.nextTurn();
     await f.run("write_file", { path: "MEMORY.md", content: "reconciled" });
     expect(f.read()).toMatchObject({
@@ -169,6 +188,63 @@ for (const afterSave of [false, true])
       instructions: "Owner update",
     });
   });
+
+test("records real memory tool writes with their source and restores them through reverts", async () => {
+  const f = await setup();
+  await f.run("write_file", { path: "MEMORY.md", content: "Earlier" });
+  await f.run("edit_file", {
+    path: "MEMORY.md",
+    oldText: "Earlier",
+    newText: "Learned",
+  });
+  const [edit, write] = f.changes();
+  expect(f.changes()).toHaveLength(2);
+  expect(write).toMatchObject({
+    actor: "bot",
+    target: "memory",
+    targetId: f.agent.id,
+    before: "",
+    after: "Earlier",
+    source: { conversationId: `${f.agent.id}:1` },
+  });
+  expect(edit).toMatchObject({
+    actor: "bot",
+    before: "Earlier",
+    after: "Learned",
+    source: { conversationId: `${f.agent.id}:1` },
+  });
+  const reverted = await f.revert(edit!.id);
+  expect(f.read().memory).toBe("Earlier");
+  expect(readFileSync(join(f.root, f.agent.id, "MEMORY.md"), "utf8")).toBe(
+    "Earlier",
+  );
+  expect(f.changes()).toHaveLength(3);
+  expect(reverted).toMatchObject({
+    actor: "owner",
+    action: "revert",
+    revertsId: edit!.id,
+    before: "Learned",
+    after: "Earlier",
+  });
+  await f.revert(reverted!.id);
+  expect(f.read().memory).toBe("Learned");
+  expect(f.changes()).toHaveLength(4);
+});
+
+test("does not record unchanged memory or other profile files", async () => {
+  const f = await setup();
+  await f.run("write_file", { path: "MEMORY.md", content: "" });
+  await f.run("edit_file", {
+    path: "SOUL.md",
+    oldText: "Aster",
+    newText: "Nova",
+  });
+  await f.run("write_file", {
+    path: "avatar.json",
+    content: JSON.stringify({ ...f.agent.avatar, material: "flat" }),
+  });
+  expect(f.changes()).toEqual([]);
+});
 
 test("revokes all file access when the bot is removed", async () => {
   const f = await setup();

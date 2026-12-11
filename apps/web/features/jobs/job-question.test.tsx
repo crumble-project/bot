@@ -13,7 +13,6 @@ const message: Message = {
   role: "event",
   kind: "job-question",
   content: "Which approach?",
-  replyReferences: [],
   jobQuestion: { id: "q1", kind: "coding", job: "builder" },
 };
 

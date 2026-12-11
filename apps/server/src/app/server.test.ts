@@ -277,38 +277,6 @@ test.serial("offers passkey registration on localhost", async () => {
   }
 });
 
-test.serial("loads the workspace skills directory by default", async () => {
-  const dataDir = mkdtempSync(join(tmpdir(), "crumble-server-skills-"));
-
-  try {
-    const running = await startServer({ dataDir, port: 0 });
-    const headers = await signUp(running);
-
-    const response = await fetch(new URL("/v1/skills", running.server.url), {
-      headers,
-    });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          id: "common:tasks/SKILL.md",
-          source: "bundled",
-          name: "tasks",
-        }),
-        expect.objectContaining({
-          id: "common:bot-messaging/SKILL.md",
-          source: "bundled",
-          name: "bot-messaging",
-        }),
-      ]),
-    );
-    await running.close();
-  } finally {
-    rmSync(dataDir, { recursive: true, force: true });
-  }
-});
-
 test.serial(
   "failed listener startup releases the push worker and data lock",
   async () => {
@@ -717,8 +685,6 @@ test.serial(
       CRUMBLE_HOST: "0.0.0.0",
       CRUMBLE_PUBLIC_URL: "https://inherited.example",
       BETTER_AUTH_URL: "https://auth.example",
-      CRUMBLE_APNS_TEAM_ID: "incomplete-push-configuration",
-      CRUMBLE_FCM_SERVICE_ACCOUNT_PATH: join(dataDir, "missing-fcm.json"),
       CRUMBLE_WORKSPACE_IMAGE: "must-not-load",
     };
     const original = Object.keys(inherited).map(

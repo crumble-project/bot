@@ -5,7 +5,7 @@ import { ConfirmAction } from "@/components/page";
 import type { Change } from "./api";
 import { queryClient, send } from "@/lib/api";
 import { activityKey } from "./api";
-import { invalidateSkills } from "@/features/skills/skill-cache";
+import { invalidateBots } from "@/features/bots/api";
 
 const VERBS: Record<Change["action"], string> = {
   create: "added",
@@ -27,21 +27,11 @@ function actorLabel(change: Change, botName: string | null) {
   }
 }
 
-const targetLabel = () => "a skill";
-
 export function changeSummary(change: Change, botName: string | null) {
-  return `${actorLabel(change, botName)} ${VERBS[change.action]} ${targetLabel()}`;
-}
-
-export function changeTitle(change: Change) {
-  const state = change.after ?? change.before;
-
-  return state ? state.name : change.targetId;
+  return `${actorLabel(change, botName)} ${VERBS[change.action]} memory`;
 }
 
 export function RevertChange({ change }: { change: Change }) {
-  const target = "skill";
-
   const revert = useMutation({
     mutationFn: () =>
       send<"revertChange">(
@@ -51,7 +41,7 @@ export function RevertChange({ change }: { change: Change }) {
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: activityKey }),
-        invalidateSkills(),
+        invalidateBots(),
       ]),
   });
 
@@ -60,9 +50,9 @@ export function RevertChange({ change }: { change: Change }) {
       <ConfirmAction
         title="Revert this change?"
         description={
-          change.before
-            ? `The ${target} goes back to how it was before this change. Anything changed since is replaced. The revert is recorded, so you can undo it too.`
-            : `The ${target} is deleted again. The revert is recorded, so you can undo it too.`
+          change.before !== null
+            ? "The memory goes back to how it was before this change. Anything changed since is replaced. The revert is recorded, so you can undo it too."
+            : "The memory is cleared again. The revert is recorded, so you can undo it too."
         }
         action="Revert"
         onConfirm={() => revert.mutate()}

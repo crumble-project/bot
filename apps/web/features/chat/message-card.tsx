@@ -1,10 +1,8 @@
 import type { ComponentType, ReactNode } from "react";
-import type { ReplyReference } from "@crumble/server/contract/push";
 import type { JobRef } from "@/features/jobs/api";
 import type { Message } from "./api";
 
 export type CardChat = {
-  replyReferences?: ReadonlyArray<ReplyReference>;
   botId: string;
   botName: string;
   attachmentPath: (entryId: string, index: number) => string;
@@ -26,17 +24,5 @@ export const messageCard =
 
     return result === null
       ? null
-      : (chat) => (
-          <Card
-            result={result}
-            chat={{
-              ...chat,
-              replyReferences: message.replyReferences.filter(
-                ({ surface }) =>
-                  surface.kind === "tool-card" &&
-                  surface.toolCallId === message.toolCallId,
-              ),
-            }}
-          />
-        );
+      : (chat) => <Card result={result} chat={chat} />;
   };

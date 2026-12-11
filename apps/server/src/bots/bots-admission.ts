@@ -59,7 +59,11 @@ export const botsAdmission = (context: BotsContext, deps: AdmissionDeps) => {
     const origin = yield* deps.origin(execution);
 
     const files = attachmentIds.length
-      ? yield* runtime.resolveFiles(owner.id, attachmentIds)
+      ? yield* runtime.resolveFiles(
+          owner,
+          attachmentIds,
+          execution.conversationId,
+        )
       : [];
 
     const event = yield* eventInput(execution);

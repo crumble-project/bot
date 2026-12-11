@@ -15,8 +15,8 @@ bot desktop, desktop jobs operate a graphical desktop the same way.
 ```mermaid
 flowchart LR
   You(["You"]) <--> Chat["Bot chat"]
-  Chat <--> Bot["Bot<br/>instructions, memory, skills"]
-  Bot -- "works directly" --> Workspace["Workspace<br/>Linux machine with /workspace"]
+  Chat <--> Bot["Bot<br/>instructions, memory"]
+  Bot -- "works directly" --> Workspace["Workspace<br/>Linux machine with /workspace and skills"]
   Workspace -- "answer" --> Chat
   Bot <--> Provider["Model provider"]
 ```

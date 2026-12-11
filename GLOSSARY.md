@@ -66,13 +66,9 @@ _Avoid_: API key, password, session
 The complete visible history of a bot chat, including messages, replies, tool activity, and compaction events.
 _Avoid_: Model context
 
-**Library**:
-The files the owner sent in a bot chat, kept for the owner to browse and for the bot to read. Each bot has its own.
-_Avoid_: Drive, storage, attachments folder
-
-**File description**:
-A sentence a bot writes about a library file, in the owner's words, so bots can find the file again from how the owner refers to it. Bots read and write it; the owner's library view doesn't show it. Distinct from workspace notes.
-_Avoid_: File note, caption, tag
+**Workspace attachment**:
+A file the owner sends with a bot chat message, available to the bot and its jobs in its workspace. Its original upload remains separate from the bot's working copy.
+_Avoid_: Library file, file description
 
 **Working context**:
 The selected recent messages, summaries, instructions, and recalled material available to the bot for its next response.
@@ -87,27 +83,19 @@ A new message linked to an earlier transcript message, recalling that message an
 _Avoid_: Fork, branch, session
 
 **Shared**:
-Available to every bot that opts in, as opposed to belonging to one bot. Skills and MCP servers are either shared or a bot's own.
+Available to every bot that opts in, as opposed to belonging to one bot. MCP servers can be shared.
 _Avoid_: Global, public
 
 **Skill**:
-A package of instructions for a class of task: a main document with a name and description, plus optional reference documents loaded only when needed. A skill is a default, shared, or a bot's own.
+A package of instructions for a class of task, available in a bot's workspace: a main document with a name and description, plus optional references. A bot's own skill takes precedence over a default with the same name.
 _Avoid_: Prompt snippet, plugin
 
-**Installed skill**:
-A shared skill installed from a folder in a public GitHub repository. Nobody can edit it; the owner updates it from upstream or makes an editable copy.
-_Avoid_: Imported skill, remote skill
-
-**Pinned skill**:
-A bot's own skill the owner pinned: bots and reviews can't change it, and cleanup leaves it alone. The owner can still edit it.
-_Avoid_: Locked skill, immutable skill
-
 **Learned change**:
-A change a bot or its review made to its own skills or memory, recorded with its source and reversible by the owner.
+A change a bot or its review made to its memory, recorded with its source and reversible by the owner.
 _Avoid_: Auto-save, self-update
 
 **Coding job**:
-Work a bot hands to a separate agent in its workspace, for work that runs beside the chat: several tasks at once, or one that would block the chat for long. A coding job cannot ask questions: it reports what it needs, and the bot asks the owner. The job starts with the bot's standing instructions, memory, and skills, but not the chat's messages, so the bot gives it the whole task. The job's answer returns to the bot's chat.
+Work a bot hands to a separate agent in its workspace, for work that runs beside the chat: several tasks at once, or one that would block the chat for long. A coding job cannot ask questions: it reports what it needs, and the bot asks the owner. The job starts with the bot's standing instructions and memory, but not the chat's messages, so the bot gives it the whole task. It uses skills as files in the workspace. The job's answer returns to the bot's chat.
 _Avoid_: Subagent, session, sub-chat
 
 **Reporter**:
