@@ -208,6 +208,31 @@ function open(
   };
 }
 
+test("a successful no-change check stays in run history without reaching chat", async () => {
+  const { task, start, finished, notices, stop } = open();
+  const schedule = task("echo CRUMBLE_NO_CHANGE", { notify: true });
+  await start(schedule);
+  expect(await finished(schedule)).toMatchObject({
+    status: "succeeded",
+    output: "CRUMBLE_NO_CHANGE\n",
+  });
+  await stop();
+  expect(notices).toEqual([]);
+});
+
+test.each([
+  "true",
+  "echo CRUMBLE_NO_CHANGE; exit 1",
+  "echo warning >&2; echo CRUMBLE_NO_CHANGE",
+])("the script result reaches chat for %s", async (command) => {
+  const { task, start, finished, notices, stop } = open();
+  const schedule = task(command, { notify: true });
+  await start(schedule);
+  const run = await finished(schedule);
+  await stop();
+  expect(notices[0]?.text).toContain(`Status: ${run.status}`);
+});
+
 function leftover(schedule: Schedule, startedAt: string): ScriptRun {
   return {
     id: crypto.randomUUID(),

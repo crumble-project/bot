@@ -6,6 +6,8 @@
 
 - Breaking: workspaces run NixOS instead of Debian, and every workspace has the bot desktop. The server builds the declared template in `apps/server/workspace-image` itself, in a builder machine, the first time a workspace starts and after each template change; no Docker build or published workspace image is needed. Turn workspaces on with `CRUMBLE_WORKSPACES=1`; `bun run dev` does. A server with `CRUMBLE_WORKSPACE_IMAGE` or `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` set now stops at startup with a message, and the **Coding image** setting and the `codingImage` server setting are removed. Each bot keeps its `/workspace` volume; its Debian machine is kept, stopped, with whatever was installed on it, and the server logs its name. Bots install tools with Nix (`nix profile add nixpkgs#<package>`) instead of apt. `CRUMBLE_WORKSPACE_TEMPLATE` selects a template built elsewhere with `nix build`. The `crumble-workspace` and `crumble-workspace-desktop` images are no longer published.
 
+- Script automations can skip the model when nothing changes. Print only `CRUMBLE_NO_CHANGE` and exit with code `0` to keep the result in **Runs** without starting a chat turn.
+
 - Bots can send workspace files to the owner with `send_file`, with an optional caption. The web transcript previews PNG, JPEG, GIF, and WebP images inline and offers downloads for all sent files. Downloads keep the sent copy even if the workspace file changes.
 
 - Add optional GitHub, Stripe, and Standard Webhooks signature checks for event sources, with encrypted or password-manager signing secrets and rejected counts.

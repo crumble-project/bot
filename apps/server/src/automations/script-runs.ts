@@ -210,7 +210,12 @@ export class ScriptRuns extends Context.Service<
           finishedAt: yield* nowIso,
         });
 
-        if (schedule.notify) {
+        const unchanged =
+          result.status === "succeeded" &&
+          droppedBytes === 0 &&
+          output.trim() === "CRUMBLE_NO_CHANGE";
+
+        if (schedule.notify && !unchanged) {
           yield* notices
             .notice(
               schedule.agentId,

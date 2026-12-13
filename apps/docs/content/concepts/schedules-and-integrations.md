@@ -48,8 +48,16 @@ command runs in `/workspace` with that bot's
 | ---------------------------- | ----------------------------------------------------------------------------------- |
 | Timeout                      | 600 seconds by default, from 1 to 3600. The process tree is killed when it expires. |
 | Output                       | The last 64 KiB and 2000 lines of combined output.                                  |
-| **Send results to the chat** | On by default. Each finished run posts its result to the bot's chat.                |
+| **Send results to the chat** | On by default. Runs post results unless the script signals no change.               |
 | Retention                    | Runs are kept for 90 days.                                                          |
+
+To skip the model when nothing changes, keep **Send results to the chat** on.
+Have the script print only `CRUMBLE_NO_CHANGE` and exit with code `0` when the check finds nothing to report.
+Crumble saves the result in **Runs** without starting a chat turn.
+Empty output, additional messages on either output stream, truncated output, and failures still reach the bot.
+
+For example, ask your bot: “Check for new releases every hour with a script.
+Save the last release tag in your workspace. Only tell me when the tag changes or the check fails.”
 
 Failed runs aren't retried. If a server restart interrupts a run, it's
 recorded as interrupted and isn't resumed. Processes the command starts with
