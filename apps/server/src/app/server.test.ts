@@ -611,6 +611,7 @@ test.serial(
         tenantId: "script-test",
         serverSettings: () => DEFAULT_SERVER_SETTINGS,
         workspaceEnv: process.env,
+        workspaceTemplateDir: dataDir,
         workspaces: Effect.succeed(workspaces),
       });
       const headers = { authorization: `Bearer ${tenant.token}` };

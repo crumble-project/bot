@@ -594,7 +594,7 @@ test.serial(
       expect(await malformed.json()).toEqual({ error: "Invalid JSON" });
 
       const oversized = await patch(
-        JSON.stringify({ codingImage: "a".repeat(1024 * 1024) }),
+        JSON.stringify({ workspaceCpus: "a".repeat(1024 * 1024) }),
       );
 
       expect(oversized.status).toBe(413);

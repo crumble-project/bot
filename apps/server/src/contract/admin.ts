@@ -8,14 +8,6 @@ export const serverSettingsSchema = z
     signUpOpen: z.boolean(),
     workspaceCpus: z.number().int().min(1).max(64),
     workspaceMemoryMib: z.number().int().min(512).max(262_144),
-    codingImage: z
-      .string()
-      .trim()
-      .regex(/^[a-z0-9][\w.\-/:@]{0,254}$/)
-      .nullable()
-      .describe(
-        "Image new workspaces boot from, such as `ghcr.io/owner/image:tag`; null uses the server's `CRUMBLE_WORKSPACE_IMAGE`.",
-      ),
     questionGraceMinutes: z
       .number()
       .int()
@@ -102,7 +94,7 @@ export const adminRoutes = {
     path: "/v1/admin/workspaces/outdated",
     operationId: "listOutdatedWorkspaces",
     description:
-      "Running workspaces whose machine has another image than the server's settings name. Each switches at its next idle stop, keeping its files; stopped workspaces switch when they next start. Admins only.",
+      "Running workspaces whose machine was built from an older workspace template. Each switches at its next idle stop, keeping its files; stopped workspaces switch when they next start. Admins only.",
     responses: {
       200: json(
         z.object({
@@ -125,7 +117,7 @@ export const adminRoutes = {
     path: "/v1/admin/settings",
     operationId: "updateServerSettings",
     description:
-      "Changes the given settings. New workspace size and image apply to workspaces as they boot. Admins only.",
+      "Changes the given settings. A new workspace size applies to workspaces as they boot. Admins only.",
     request: { body: body(serverSettingsInput) },
     responses: { 200: json(serverSettingsSchema) },
   }),

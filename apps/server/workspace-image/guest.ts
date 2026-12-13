@@ -61,68 +61,86 @@ export const GUEST_CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt";
 
 export const DESKTOP_SOURCES = path.join(import.meta.dir, "desktop");
 
-export const BASE_PACKAGES = [
+export const TEMPLATE_SOURCE = import.meta.dir;
+
+export const GUEST_CONTRACT = 2;
+
+export const PACKAGES_EXPRESSION = "/etc/crumble/packages.nix";
+
+export const PACKAGES_PROFILE = "/nix/var/nix/profiles/crumble-packages";
+
+export const PACKAGES_APPLIED = "/var/lib/crumble/packages.json";
+
+const PACKAGES_BUILD_SECONDS = 1200;
+
+const NIX_READY = "systemd-tmpfiles-setup.service";
+
+export const APPLY_PACKAGES = `set -eu
+wanted=$1
+unset NIX_PATH NIXPKGS_CONFIG NIXPKGS_ALLOW_UNFREE NIXPKGS_ALLOW_INSECURE NIXPKGS_ALLOW_BROKEN NIXPKGS_ALLOW_UNSUPPORTED_SYSTEM
+mkdir -p ${path.posix.dirname(PACKAGES_APPLIED)}
+exec 9>${PACKAGES_APPLIED}.lock
+flock 9
+waited=0
+until [ "$(systemctl show --property=ActiveState --value ${NIX_READY} 2>/dev/null)" = active ]; do
+  if [ $waited -ge 600 ]; then echo 'The workspace did not finish starting' >&2; exit 1; fi
+  waited=$((waited + 1))
+  sleep 0.1
+done
+if [ -e ${PACKAGES_PROFILE} ] && [ "$(cat ${PACKAGES_APPLIED} 2>/dev/null)" = "$wanted" ]; then
+  exit 0
+fi
+out=$(timeout ${PACKAGES_BUILD_SECONDS} nix-build ${PACKAGES_EXPRESSION} --argstr packages "$wanted" --no-out-link --quiet)
+nix-env --profile ${PACKAGES_PROFILE} --set "$out"
+printf '%s' "$wanted" > ${PACKAGES_APPLIED}.tmp
+mv ${PACKAGES_APPLIED}.tmp ${PACKAGES_APPLIED}`;
+
+export const GUEST_CONTRACT_MARKER = "/etc/crumble-guest.json";
+
+export const GUEST_PROGRAMS = [
   "bash",
-  "build-essential",
-  "ca-certificates",
+  "bun",
+  "chmod",
   "curl",
-  "file",
+  "gcc",
+  "gh",
   "git",
   "jq",
   "make",
-  "openssh-client",
-  "poppler-utils",
-  "procps",
+  "mount",
+  "node",
+  "pdftotext",
   "python3",
-  "python3-venv",
-  "ripgrep",
+  "rg",
+  "sync",
   "unzip",
-  "xz-utils",
+  "update-ca-certificates",
+  "uv",
+  "nix",
 ];
 
-export const DESKTOP_PACKAGES = [
-  "tigervnc-standalone-server",
+export const DESKTOP_PROGRAMS = [
+  "Xvnc",
   "xfwm4",
   "xfce4-panel",
-  "xfdesktop4",
+  "xfdesktop",
   "thunar",
   "mousepad",
   "ristretto",
   "xfce4-terminal",
-  "librsvg2-common",
+  "chromium",
+  "cua-driver",
   "wmctrl",
   "xclip",
   "xdotool",
-  "imagemagick",
-  "fonts-dejavu-core",
-  "fonts-noto-color-emoji",
+  "xprop",
+  "convert",
   "socat",
-  "dbus-x11",
-  "at-spi2-core",
-  "x11-utils",
+  "dbus-launch",
+  "dbus-send",
   "zenity",
-  "libnss3-tools",
+  "certutil",
 ];
-
-export const UV_VERSION = "0.13.1";
-
-export const BUN_VERSION = "1.4.4";
-
-export const GH = {
-  version: "2.103.3",
-  sha256: {
-    amd64: "4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d",
-    arm64: "ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63",
-  },
-};
-
-export const CUA_DRIVER = {
-  version: "0.38.0",
-  sha256: {
-    x86_64: "31ab9709dd91ce73677e49b9f3e75c6f0d3e4d9625c286c9e58262bfbea698dd",
-    arm64: "80c9ae66bc7322052dd426c6133c96086b33894bf06c972bca8215384400b33d",
-  },
-};
 
 export const BASE_ENV = {
   GH_NO_UPDATE_NOTIFIER: "1",

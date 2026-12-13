@@ -71,7 +71,11 @@ export type GuestFile = {
   mode?: number;
 };
 
-export type GuestCommand = { step: string; command: string };
+export type GuestCommand = {
+  step: string;
+  command: string;
+  optional?: boolean;
+};
 
 export type GuestSetup = {
   files: ReadonlyArray<GuestFile>;
@@ -105,7 +109,6 @@ export type WorkspaceSize = { cpus: number; memoryMib: number };
 
 export type MachineWorkspacesOptions = {
   idleTimeoutMs?: number;
-  baseImage?: () => string | null;
   desktopImage?: string;
   wantsDesktop?: (agentId: string) => boolean;
   guest?: (agentId: string) => Promise<GuestSetup>;
@@ -118,6 +121,7 @@ export type WorkspaceBackendOptions = Omit<
 > & {
   size: () => WorkspaceSize;
   dataDir: string;
+  templateCacheDir: string;
   namePrefix: string;
 };
 
@@ -173,8 +177,14 @@ export const prepareGuest = Effect.fn("prepareGuest")(function* (
     ops.run(PREPARE_SKILLS),
   );
 
-  for (const { step, command } of setup.commands) {
-    yield* bootStep(step, () => ops.run(command));
+  for (const { step, command, optional } of setup.commands) {
+    const run = bootStep(step, () => ops.run(command));
+
+    yield* optional
+      ? run.pipe(
+          Effect.catch((error) => Effect.logWarning(error.message, agentId)),
+        )
+      : run;
   }
 
   yield* bootStep("Protecting default skills", () =>
@@ -563,7 +573,6 @@ export class MachineWorkspaces implements Workspaces {
   private readonly guest:
     | ((agentId: string) => Promise<GuestSetup>)
     | undefined;
-  private readonly baseImage: (() => string | null) | undefined;
   private closed = false;
 
   constructor(
@@ -575,7 +584,6 @@ export class MachineWorkspaces implements Workspaces {
     this.desktopImage = options.desktopImage;
     this.wantsDesktop = options.wantsDesktop ?? (() => false);
     this.guest = options.guest;
-    this.baseImage = options.baseImage;
   }
 
   get kind() {
@@ -593,7 +601,7 @@ export class MachineWorkspaces implements Workspaces {
   imageFor(agentId: string) {
     return this.desktopImage && this.wantsDesktop(agentId)
       ? this.desktopImage
-      : (this.baseImage?.() ?? this.image);
+      : this.image;
   }
 
   openDesktop(agentId: string, options: { passive?: boolean } = {}) {

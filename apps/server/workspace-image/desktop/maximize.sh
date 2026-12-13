@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 . /run/crumble-desktop.env
 declare -A seen
 until xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; do sleep 0.2; done

@@ -1,0 +1,43 @@
+name: Workspace template
+
+on:
+  pull_request:
+    paths:
+      - apps/server/workspace-image/**
+      - .github/workflows/workspace-template.yml
+  push:
+    branches: [main]
+    paths:
+      - apps/server/workspace-image/**
+      - .github/workflows/workspace-template.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - system: x86_64-linux
+            runner: ubuntu-24.04
+          - system: aarch64-linux
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877
+      - name: Build
+        run: |
+          nix build "./apps/server/workspace-image#packages.${{ matrix.system }}.default" \
+            --no-update-lock-file --print-build-logs -o template
+      - name: Check the manifest
+        run: |
+          jq -e --arg system "${{ matrix.system }}" \
+            '.system == $system and (.toplevel | startswith("/nix/store/"))' \
+            template/crumble-template.json
+          test -s template/root.raw

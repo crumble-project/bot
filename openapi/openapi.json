@@ -341,14 +341,6 @@
             "minimum": 512,
             "maximum": 262144
           },
-          "codingImage": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "pattern": "^[a-z0-9][\\w.\\-/:@]{0,254}$",
-            "description": "Image new workspaces boot from, such as `ghcr.io/owner/image:tag`; null uses the server's `CRUMBLE_WORKSPACE_IMAGE`."
-          },
           "questionGraceMinutes": {
             "type": "integer",
             "minimum": 0,
@@ -360,7 +352,6 @@
           "signUpOpen",
           "workspaceCpus",
           "workspaceMemoryMib",
-          "codingImage",
           "questionGraceMinutes"
         ]
       },
@@ -4064,7 +4055,7 @@
     "/v1/admin/workspaces/outdated": {
       "get": {
         "operationId": "listOutdatedWorkspaces",
-        "description": "Running workspaces whose machine has another image than the server's settings name. Each switches at its next idle stop, keeping its files; stopped workspaces switch when they next start. Admins only.",
+        "description": "Running workspaces whose machine was built from an older workspace template. Each switches at its next idle stop, keeping its files; stopped workspaces switch when they next start. Admins only.",
         "security": [
           {
             "BearerAuth": []
@@ -4297,7 +4288,7 @@
       },
       "patch": {
         "operationId": "updateServerSettings",
-        "description": "Changes the given settings. New workspace size and image apply to workspaces as they boot. Admins only.",
+        "description": "Changes the given settings. A new workspace size applies to workspaces as they boot. Admins only.",
         "security": [
           {
             "BearerAuth": []
@@ -4325,14 +4316,6 @@
                     "type": "integer",
                     "minimum": 512,
                     "maximum": 262144
-                  },
-                  "codingImage": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "pattern": "^[a-z0-9][\\w.\\-/:@]{0,254}$",
-                    "description": "Image new workspaces boot from, such as `ghcr.io/owner/image:tag`; null uses the server's `CRUMBLE_WORKSPACE_IMAGE`."
                   },
                   "questionGraceMinutes": {
                     "type": "integer",

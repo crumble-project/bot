@@ -7,7 +7,7 @@ import {
   rmSync,
 } from "node:fs";
 import { Predicate } from "effect";
-import { basename, dirname, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { websocket } from "@hono/bun";
 import type { BunWebSocketData } from "@hono/bun";
 import { createAuth, trustedOriginsFor } from "./auth";
@@ -273,6 +273,7 @@ function tenantPool(pool: {
         dataDir: userDir,
         tenantId: userId,
         oauthClient,
+        workspaceTemplateDir: join(dataDir, "workspace-template"),
         workspaceEnv: options.emulate
           ? {}
           : (options.workspaceEnv ?? process.env),

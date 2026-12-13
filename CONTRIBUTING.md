@@ -94,7 +94,7 @@ Local identity is limited to isolated development profiles and explicit programm
 | ------------------------------ | ----------------------------------------------------------------------------------------------- |
 | `apps/server/src/`             | Server feature modules such as `bots/` and `jobs/`, with colocated `*.test.ts` files |
 | `apps/server/drizzle/`         | SQLite migrations for `store.sqlite`                                          |
-| `apps/server/workspace-image/` | Guest manifest, Dockerfile, and desktop scripts for workspace images                            |
+| `apps/server/workspace-image/` | Workspace template (a NixOS flake), guest manifest, default skills, and desktop scripts           |
 | `apps/web/`                    | Web UI, grouped by feature and bundled by the server                                            |
 | `apps/docs/`                   | User and contributor docs at [docs.crumbli.ng](https://docs.crumbli.ng)                         |
 | `apps/site/`                   | Landing page at [crumbli.ng](https://crumbli.ng)                                                |

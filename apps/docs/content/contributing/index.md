@@ -23,7 +23,7 @@ The server and web app are licensed under the
 | ------------------------------ | -------------------------------------------------------- |
 | `apps/server/src/`             | Server feature modules, with tests next to the code.     |
 | `apps/server/drizzle/`         | SQLite migrations for the product store.                 |
-| `apps/server/workspace-image/` | Guest manifest, Dockerfile, and desktop scripts.         |
+| `apps/server/workspace-image/` | Workspace template (NixOS flake) and desktop scripts.    |
 | `apps/web/`                    | The web app, grouped by feature.                         |
 | `apps/docs/`                   | This documentation site, built with Blume.               |
 | `apps/site/`                   | The landing page at crumbli.ng.                          |
@@ -131,14 +131,13 @@ Mock responses in UI tests must match the schema and status, including required 
 ## Releasing
 
 `apps/server/package.json` holds the version. A release publishes
-`crumble-server`, `crumble-workspace`, and `crumble-workspace-desktop` with the
-same version, so a server and its workspace images always match.
+the `crumble-server` image. The workspace template ships inside the server, so
+a server and its workspaces always match.
 
 1. In one pull request:
    - Set `version` in `apps/server/package.json`.
    - Rename `## Unreleased` in `CHANGELOG.md` to `## X.Y.Z`, and add a new
      empty `## Unreleased` above it.
-   - Update the image tags in `apps/docs`.
 2. Squash-merge it.
 3. Tag the merge commit and push the tag:
 
@@ -147,7 +146,6 @@ same version, so a server and its workspace images always match.
    git push origin vX.Y.Z
    ```
 
-The Server image and Workspace images workflows publish `X.Y.Z` and `latest`
-for each image. If the server workflow fails right away, check that the tag
+The Server image workflow publishes `X.Y.Z` and `latest`. If the server workflow fails right away, check that the tag
 matches the version in `apps/server/package.json`. Every push to `main` also
 publishes `main` and `sha-…` tags.

@@ -2,6 +2,7 @@ import type { Context } from "@earendil-works/chord";
 import type { PromptSection } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
+import { WORKSPACE_PACKAGES_TOOL } from "../contract/tools";
 import {
   readWorkspaceSkills,
   workspaceSkillsLocation,
@@ -76,12 +77,16 @@ export async function readWorkspaceNotes(
 
 const SERVERS = `To leave a server or other long-running program running, start it in its own session with its output in a log file: ${SETSID_COMMAND}`;
 
+export const SYSTEM = `The workspace runs NixOS, without apt, and the bot's declared packages are on PATH. Install a tool for now with \`nix profile add nixpkgs#<package>\`: tools installed that way, or anywhere else outside ${WORKSPACE_PATH}, stay across restarts but go when the server updates the workspace system.`;
+
+const DECLARE = `To keep a tool, declare it with ${WORKSPACE_PACKAGES_TOOL} instead: the workspace installs your declared packages again whenever it gets a fresh system.`;
+
 export const chatWorkspaceSection = (
   running: () => boolean,
 ): PromptSection => ({
   key: WORKSPACE_SECTION,
   render: async (input, context) => {
-    const intro = `You work in your workspace, ${WORKSPACE_PATH}, with read, write, edit, and bash. Its files persist between turns. ${SERVERS}`;
+    const intro = `You work in your workspace, ${WORKSPACE_PATH}, with read, write, edit, and bash. Its files persist between turns. ${SYSTEM} ${DECLARE} ${SERVERS}`;
 
     if (!input.env || !running()) {
       return `${intro}\nIts notes are in ${NOTES_PATH}: read them before you work there.\n${workspaceSkillsLocation} The skill list is not loaded while the workspace is unavailable.`;

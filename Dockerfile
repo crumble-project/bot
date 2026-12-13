@@ -23,8 +23,7 @@ COPY package.json tsconfig.base.json bunfig.toml ./
 COPY apps/server/package.json apps/server/tsconfig.json apps/server/
 COPY apps/server/src apps/server/src
 COPY apps/server/drizzle apps/server/drizzle
-COPY apps/server/workspace-image/guest.ts apps/server/workspace-image/guest.ts
-COPY apps/server/workspace-image/desktop apps/server/workspace-image/desktop
+COPY apps/server/workspace-image apps/server/workspace-image
 COPY apps/web apps/web
 
 RUN mkdir -p /var/lib/crumble && chown bun:bun /var/lib/crumble

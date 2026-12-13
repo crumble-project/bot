@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, describe, expect, mock, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { createEnvConformance } from "@earendil-works/pi-durable/testing";
@@ -12,19 +22,71 @@ import {
   Volume,
   VolumeNotFoundError,
 } from "microsandbox";
+import type { MountBuilder } from "microsandbox";
 import {
   MicrosandboxWorkspaces,
   microsandboxWorkspacesFromEnv,
 } from "./microsandbox-workspaces";
-import { WORKSPACE_PATH } from "../../workspace-image/guest";
-
-const IMAGE = process.env["CRUMBLE_WORKSPACE_IMAGE"] ?? "";
-const vmTests = process.env["CRUMBLE_VM_TESTS"] === "1" && IMAGE !== "";
-
-const OTHER_IMAGE = process.env["CRUMBLE_WORKSPACE_IMAGE_OTHER"] ?? "";
+import type { MicrosandboxWorkspacesOptions } from "./microsandbox-workspaces";
+import {
+  DESKTOP_PROGRAMS,
+  GUEST_CONTRACT,
+  GUEST_PROGRAMS,
+  WORKSPACE_PATH,
+} from "../../workspace-image/guest";
+import { prebuiltTemplate } from "./template-builder";
+import { rootDiskPath } from "./workspace-template";
+import {
+  VM_FIRST_BOOT_MS,
+  VM_TESTS,
+  vmDataDir,
+  vmTemplate,
+} from "../../test/fixtures/workspace-backends";
 
 const namePrefix = `crumble-test-${process.pid}`;
 const size = () => ({ cpus: 2, memoryMib: 4096 });
+
+const TOPLEVEL =
+  "/nix/store/asz0kj70150a3ksnidk306kryhyigiy5-nixos-system-unnamed-26.11";
+
+const scratchDirs: Array<string> = [];
+
+afterAll(() => {
+  for (const dir of scratchDirs) {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const scratch = () => {
+  const dir = mkdtempSync(path.join(tmpdir(), "crumble-microsandbox-test-"));
+
+  scratchDirs.push(dir);
+
+  return dir;
+};
+
+function builtTemplate() {
+  const dir = scratch();
+
+  writeFileSync(path.join(dir, "root.raw"), "ext4");
+  writeFileSync(
+    path.join(dir, "crumble-template.json"),
+    JSON.stringify({
+      contract: GUEST_CONTRACT,
+      system: process.arch === "arm64" ? "aarch64-linux" : "x86_64-linux",
+      toplevel: TOPLEVEL,
+    }),
+  );
+
+  return dir;
+}
+
+const backendOptions = () => ({
+  namePrefix,
+  size,
+  dataDir: scratch(),
+  templateCacheDir: scratch(),
+});
 
 async function sh(env: ExecutionEnv, command: string) {
   let output = "";
@@ -49,43 +111,50 @@ async function readText(env: ExecutionEnv, file: string) {
 }
 
 describe("workspace configuration", () => {
-  test("workspaces are unavailable without an image", () => {
-    expect(
-      microsandboxWorkspacesFromEnv({}, { namePrefix, size }),
-    ).toBeUndefined();
+  test("workspaces are off unless CRUMBLE_WORKSPACES is 1", () => {
+    for (const env of [{}, { CRUMBLE_WORKSPACES: "0" }])
+      expect(
+        microsandboxWorkspacesFromEnv(env, backendOptions()),
+      ).toBeUndefined();
   });
 
-  test("desktop bots boot the desktop image when one is configured", () => {
-    const desktopBots = new Set(["desk"]);
-
+  test("every bot boots the template, with the bot desktop", () => {
     const workspaces = microsandboxWorkspacesFromEnv(
       {
-        CRUMBLE_WORKSPACE_IMAGE: "crumble-workspace:dev",
-        CRUMBLE_WORKSPACE_DESKTOP_IMAGE: "crumble-workspace-desktop:dev",
+        CRUMBLE_WORKSPACES: "1",
+        CRUMBLE_WORKSPACE_TEMPLATE: builtTemplate(),
       },
-      { namePrefix, size, wantsDesktop: (agentId) => desktopBots.has(agentId) },
+      backendOptions(),
     )!;
 
     expect(workspaces.desktop).toBe(true);
-    expect(workspaces.imageFor("desk")).toBe("crumble-workspace-desktop:dev");
-    expect(workspaces.imageFor("plain")).toBe("crumble-workspace:dev");
+    expect(workspaces.imageFor("desk")).toBe(TOPLEVEL);
+    expect(workspaces.imageFor("plain")).toBe(TOPLEVEL);
   });
 
-  test("without a desktop image no bot gets a bot desktop", () => {
+  test("the bundled template is named by its source, before it is built", () => {
     const workspaces = microsandboxWorkspacesFromEnv(
-      { CRUMBLE_WORKSPACE_IMAGE: "crumble-workspace:dev" },
-      { namePrefix, size, wantsDesktop: () => true },
+      { CRUMBLE_WORKSPACES: "1" },
+      backendOptions(),
     )!;
 
-    expect(workspaces.desktop).toBe(false);
-    expect(workspaces.imageFor("desk")).toBe("crumble-workspace:dev");
+    expect(workspaces.imageFor("bot")).toMatch(/^template:[0-9a-f]{32}$/);
+  });
+
+  test("an unusable prebuilt template stops startup", () => {
+    expect(() =>
+      microsandboxWorkspacesFromEnv(
+        { CRUMBLE_WORKSPACES: "1", CRUMBLE_WORKSPACE_TEMPLATE: scratch() },
+        backendOptions(),
+      ),
+    ).toThrow("is not a usable workspace template");
   });
 
   test("agent ids cannot name another machine", () => {
-    const workspaces = new MicrosandboxWorkspaces("crumble-workspace:dev", {
-      namePrefix,
-      size,
-    });
+    const workspaces = new MicrosandboxWorkspaces(
+      prebuiltTemplate(builtTemplate()),
+      { namePrefix, size, dataDir: scratch() },
+    );
 
     for (const agentId of ["", "../other", "a/b", "x".repeat(65)])
       expect(() => workspaces.env(agentId)).toThrow("Invalid agent id");
@@ -93,14 +162,17 @@ describe("workspace configuration", () => {
 });
 
 describe("removing a workspace", () => {
-  const workspaces = microsandboxWorkspacesFromEnv(
-    { CRUMBLE_WORKSPACE_IMAGE: "crumble-workspace:dev" },
-    { namePrefix, size },
-  )!;
+  const dataDir = scratch();
+  const workspaces = new MicrosandboxWorkspaces(
+    prebuiltTemplate(builtTemplate()),
+    { namePrefix, size, dataDir },
+  );
 
-  const name = `${namePrefix}-bot`;
+  const volume = `${namePrefix}-bot`;
+  const machine = `${volume}.nixos`;
+  const disk = rootDiskPath(path.join(dataDir, "workspace-disks"), machine);
 
-  test("stops a machine a dead server left running, then deletes it and its volume", async () => {
+  test("stops machines a dead server left running, then deletes them, the root disk, and the volume", async () => {
     const calls: string[] = [];
 
     const handle: SandboxHandle = Object.create(SandboxHandle.prototype, {
@@ -109,17 +181,27 @@ describe("removing a workspace", () => {
       kill: { value: async () => void calls.push("kill") },
     });
 
+    mkdirSync(path.dirname(disk), { recursive: true });
+    writeFileSync(disk, "root");
     spyOn(Sandbox, "get").mockResolvedValue(handle);
     spyOn(Sandbox, "remove").mockImplementation(
       async (each) => void calls.push(`remove ${each}`),
     );
-    spyOn(Volume, "remove").mockImplementation(
-      async (each) => void calls.push(`volume ${each}`),
-    );
+    spyOn(Volume, "remove").mockImplementation(async (each) => {
+      calls.push(`disk ${await Bun.file(disk).exists()}`);
+      calls.push(`volume ${each}`);
+    });
 
     await Effect.runPromise(workspaces.remove("bot"));
 
-    expect(calls).toEqual(["stop", `remove ${name}`, `volume ${name}`]);
+    expect(calls).toEqual([
+      "stop",
+      `remove ${machine}`,
+      "stop",
+      `remove ${volume}`,
+      "disk false",
+      `volume ${volume}`,
+    ]);
     mock.restore();
   });
 
@@ -137,18 +219,30 @@ describe("removing a workspace", () => {
 
   test("any other failure is reported, with the volume untouched", async () => {
     spyOn(Sandbox, "get").mockRejectedValue(new Error("database locked"));
-    const volume = spyOn(Volume, "remove");
+    const removeVolume = spyOn(Volume, "remove");
 
     await expect(Effect.runPromise(workspaces.remove("bot"))).rejects.toThrow(
       "database locked",
     );
-    expect(volume).not.toHaveBeenCalled();
+    expect(removeVolume).not.toHaveBeenCalled();
     mock.restore();
   });
 });
 
-describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
-  const workspaces = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+const make = (options: Partial<MicrosandboxWorkspacesOptions> = {}) =>
+  new MicrosandboxWorkspaces(vmTemplate(), {
+    namePrefix,
+    size,
+    dataDir: vmDataDir(),
+    ...options,
+  });
+
+describe.skipIf(!VM_TESTS)("Microsandbox VM workspaces", () => {
+  const workspaces = make();
+
+  beforeAll(async () => {
+    await sh(workspaces.env("conformance"), "true");
+  }, VM_FIRST_BOOT_MS);
 
   afterAll(() => Effect.runPromise(workspaces.close()));
 
@@ -194,12 +288,12 @@ describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
   }, 120_000);
 
   test("files survive a restart on the same volume", async () => {
-    const first = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+    const first = make();
 
     await sh(first.env("persist"), "echo kept > /workspace/note");
     await Effect.runPromise(first.close());
 
-    const second = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+    const second = make();
 
     try {
       expect(await readText(second.env("persist"), "/workspace/note")).toBe(
@@ -212,18 +306,27 @@ describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
 
   test("a machine left behind by a killed server is taken over on the next boot", async () => {
     const module = path.join(import.meta.dir, "microsandbox-workspaces.ts");
+    const fixtures = path.join(
+      import.meta.dir,
+      "../../test/fixtures/workspace-backends.ts",
+    );
 
     const owner = Bun.spawn(
       [
         process.execPath,
         "-e",
         `const { MicrosandboxWorkspaces } = await import(${JSON.stringify(module)});
-         const workspaces = new MicrosandboxWorkspaces(${JSON.stringify(IMAGE)}, { namePrefix: ${JSON.stringify(namePrefix)}, size: () => ({ cpus: 2, memoryMib: 4096 }) });
+         const { vmDataDir, vmTemplate } = await import(${JSON.stringify(fixtures)});
+         const workspaces = new MicrosandboxWorkspaces(vmTemplate(), { namePrefix: ${JSON.stringify(namePrefix)}, size: () => ({ cpus: 2, memoryMib: 4096 }), dataDir: vmDataDir() });
          const result = await workspaces.env("orphaned").exec("echo kept > /workspace/note && echo installed > /usr/local/bin/marker && sync", {}, (await import("@earendil-works/chord/context")).BACKGROUND_CONTEXT);
          console.log(result.ok ? "ready" : "failed");
          setInterval(() => {}, 1000);`,
       ],
-      { stdout: "pipe", stderr: "inherit" },
+      {
+        cwd: path.join(import.meta.dir, "../.."),
+        stdout: "pipe",
+        stderr: "inherit",
+      },
     );
 
     const reader = owner.stdout.getReader();
@@ -233,7 +336,7 @@ describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
     owner.kill("SIGKILL");
     await owner.exited;
 
-    const next = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+    const next = make();
 
     try {
       expect(await readText(next.env("orphaned"), "/workspace/note")).toBe(
@@ -248,11 +351,7 @@ describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
   }, 180_000);
 
   test("programs outside the workspace survive an idle stop and a server restart", async () => {
-    const first = new MicrosandboxWorkspaces(IMAGE, {
-      namePrefix,
-      size,
-      idleTimeoutMs: 500,
-    });
+    const first = make({ idleTimeoutMs: 500 });
 
     try {
       await sh(
@@ -268,7 +367,7 @@ describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
       await Effect.runPromise(first.close());
     }
 
-    const second = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+    const second = make();
 
     try {
       expect(await readText(second.env("keeps"), "/usr/local/bin/marker")).toBe(
@@ -286,45 +385,38 @@ describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
     }
   }, 180_000);
 
-  test.skipIf(!OTHER_IMAGE)(
-    "another image replaces the machine but keeps the workspace",
-    async () => {
-      const first = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+  test("a new template replaces the machine but keeps the workspace", async () => {
+    const first = make();
 
-      try {
-        await sh(
-          first.env("swap"),
-          "echo kept > /workspace/note && echo installed > /usr/local/bin/marker && sync",
-        );
-      } finally {
-        await Effect.runPromise(first.close());
-      }
+    try {
+      await sh(
+        first.env("swap"),
+        "echo kept > /workspace/note && echo installed > /usr/local/bin/marker && sync",
+      );
+    } finally {
+      await Effect.runPromise(first.close());
+    }
 
-      const second = new MicrosandboxWorkspaces(OTHER_IMAGE, {
-        namePrefix,
-        size,
-      });
+    const template = vmTemplate();
+    const second = new MicrosandboxWorkspaces(
+      { id: `${template.id}-next`, built: () => template.built() },
+      { namePrefix, size, dataDir: vmDataDir() },
+    );
 
-      try {
-        const result = await sh(
-          second.env("swap"),
-          "cat /workspace/note; cat /usr/local/bin/marker 2>/dev/null || echo none",
-        );
+    try {
+      const result = await sh(
+        second.env("swap"),
+        "cat /workspace/note; cat /usr/local/bin/marker 2>/dev/null || echo none",
+      );
 
-        expect(result.output).toBe("kept\nnone");
-      } finally {
-        await Effect.runPromise(second.close());
-      }
-    },
-    180_000,
-  );
+      expect(result.output).toBe("kept\nnone");
+    } finally {
+      await Effect.runPromise(second.close());
+    }
+  }, 180_000);
 
   test("an idle workspace stops and starts again with its files", async () => {
-    const idle = new MicrosandboxWorkspaces(IMAGE, {
-      namePrefix,
-      size,
-      idleTimeoutMs: 500,
-    });
+    const idle = make({ idleTimeoutMs: 500 });
 
     try {
       await sh(idle.env("idle"), "echo kept > /workspace/note");
@@ -340,7 +432,7 @@ describe.skipIf(!vmTests)("Microsandbox VM workspaces", () => {
   }, 120_000);
 
   test("a machine that died restarts on the next operation", async () => {
-    const dying = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+    const dying = make();
 
     try {
       await sh(dying.env("died"), "echo kept > /workspace/note && sync");
@@ -379,7 +471,7 @@ except OSError: print('none')"`,
   }, 60_000);
 
   test("a machine created before the UDP rule is created anew, keeping the workspace", async () => {
-    const first = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+    const first = make();
 
     try {
       await sh(
@@ -391,7 +483,7 @@ except OSError: print('none')"`,
       await Effect.runPromise(first.close());
     }
 
-    const second = new MicrosandboxWorkspaces(IMAGE, { namePrefix, size });
+    const second = make();
 
     try {
       const result = await sh(
@@ -404,4 +496,65 @@ except OSError: print('none')"`,
       await Effect.runPromise(second.close());
     }
   }, 180_000);
+  test("the guest has the programs Crumble, desktop jobs, and skills call", async () => {
+    const missing = await sh(
+      env(),
+      `. /run/crumble-desktop.env 2>/dev/null; for c in ${[...GUEST_PROGRAMS, ...DESKTOP_PROGRAMS].join(" ")}; do command -v "$c" >/dev/null || echo "$c"; done`,
+    );
+
+    expect(missing.output).toBe("");
+  }, 120_000);
+
+  test("default skills, the git template, and bash are where Crumble expects them", async () => {
+    const result = await sh(
+      env(),
+      "test -f /usr/local/share/crumble/skills/tasks/SKILL.md && test -x /opt/crumble/git-template/hooks/prepare-commit-msg && /bin/bash -c 'echo ok'",
+    );
+
+    expect(result.output).toBe("ok");
+  }, 120_000);
+
+  test(
+    "a bot's Debian machine from before stays stopped, can't run beside the new one, and keeps its files",
+    async () => {
+      const volume = `${namePrefix}-legacy`;
+
+      await Volume.builder(volume).disk().size(1024).create();
+
+      const legacy = await Sandbox.builder(volume)
+        .image("debian:trixie-slim")
+        .volume(WORKSPACE_PATH, (mount: InstanceType<typeof MountBuilder>) =>
+          mount.named(volume),
+        )
+        .create();
+
+      await legacy.shell(
+        "echo kept > /workspace/note && echo installed > /usr/local/bin/marker && sync",
+      );
+      await legacy.stop();
+
+      const next = make();
+
+      try {
+        expect(await readText(next.env("legacy"), "/workspace/note")).toBe(
+          "kept\n",
+        );
+        expect((await Sandbox.get(volume)).status).toBe("stopped");
+        await expect((await Sandbox.get(volume)).start()).rejects.toThrow(
+          "already attached",
+        );
+        await Effect.runPromise(next.close());
+
+        const kept = await (await Sandbox.get(volume)).start();
+        const before = await kept.shell("cat /usr/local/bin/marker");
+
+        await kept.stop();
+        expect(before.stdout().trim()).toBe("installed");
+      } finally {
+        await Effect.runPromise(next.close());
+        await Effect.runPromise(next.remove("legacy"));
+      }
+    },
+    VM_FIRST_BOOT_MS,
+  );
 });

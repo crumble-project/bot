@@ -123,6 +123,12 @@ A bot's persistent files, on a disk only that bot and its jobs can reach. When w
 
 Avoid: Sandbox, container, VM (in product language).
 
+### Declared packages
+
+The nixpkgs packages a bot keeps in its workspace, by name. The server stores the list, and the workspace installs it again whenever it gets a fresh system. A change that fails to build changes nothing.
+
+Avoid: Installed tools, package manifest, environment.
+
 ### Credential
 
 A secret value the owner gives one bot for a list of hosts. The bot's commands and its jobs use it through a placeholder, so the value never enters the workspace.
@@ -173,6 +179,6 @@ Avoid: Takeover, remote control, screen sharing.
 
 ### Admin
 
-A user authorized through the identity provider's admin group to manage server-wide settings, such as workspace size and coding image.
+A user authorized through the identity provider's admin group to manage server-wide settings, such as workspace size.
 
 Avoid: Owner (each user owns their own bots), superuser, root.

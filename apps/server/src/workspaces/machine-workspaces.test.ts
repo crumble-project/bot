@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Deferred, Effect } from "effect";
 import {
   MachineWorkspaces,
+  prepareGuest,
+  type GuestOps,
   type WorkspaceMachine,
   type WorkspaceMachines,
 } from "./machine-workspaces";
@@ -191,4 +193,41 @@ test("closed workspaces boot nothing more", async () => {
     "WorkspacesClosed",
   );
   expect(booted).toEqual([]);
+});
+
+describe("preparing the guest", () => {
+  const ops = (ran: Array<string>): GuestOps => ({
+    writeStep: "Writing files",
+    files: async () => [],
+    write: async () => undefined,
+    run: async (command) => {
+      ran.push(command);
+
+      if (command.startsWith("fail")) throw new Error("exit 1");
+    },
+    startDesktop: () => Effect.void,
+    concurrency: 1,
+  });
+
+  const setup = (optional: boolean) => ({
+    files: [],
+    commands: [
+      { step: "Installing packages", command: "fail-packages", optional },
+      { step: "After", command: "after" },
+    ],
+  });
+
+  test("a failed optional step lets the boot go on", async () => {
+    const ran: Array<string> = [];
+
+    await Effect.runPromise(prepareGuest("bot", ops(ran), setup(true), false));
+
+    expect(ran).toContain("after");
+  });
+
+  test("a failed required step fails the boot", async () => {
+    expect(
+      await failureOf(prepareGuest("bot", ops([]), setup(false), false)),
+    ).toBe("WorkspaceBootFailed");
+  });
 });

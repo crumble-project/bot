@@ -26,12 +26,7 @@ const page = readFileSync(
 
 for (const backend of WORKSPACE_BACKENDS) {
   describe.skipIf(!backend.enabled)(`bot desktop on ${backend.name}`, () => {
-    const desktopBots = new Set(["desk"]);
-
-    const { workspaces } = backend.create({
-      namePrefix,
-      wantsDesktop: (agentId) => desktopBots.has(agentId),
-    });
+    const { workspaces } = backend.create({ namePrefix });
 
     beforeAll(async () => {
       await workspaces.env("desk").exec("true", undefined, BACKGROUND_CONTEXT);
@@ -279,23 +274,22 @@ for (const backend of WORKSPACE_BACKENDS) {
       expect(tree).not.toContain("Restore pages");
     }, 120_000);
 
-    test("a bot without the desktop tool boots the base image", async () => {
+    test("every bot's workspace has the bot desktop", async () => {
       let out = "";
       await workspaces
         .env("plain")
         .exec(
-          "command -v cua-driver || echo none",
+          "command -v cua-driver",
           { onOutput: (t) => (out += t) },
           BACKGROUND_CONTEXT,
         );
-      expect(out.trim()).toBe("none");
+      expect(out.trim()).not.toBe("");
     }, 120_000);
 
     test("a desktop stream speaks RFB and keeps the machine awake until closed", async () => {
       const { workspaces: idle, isRunning } = backend.create({
         namePrefix,
         idleTimeoutMs: 500,
-        wantsDesktop: () => true,
       });
 
       try {
@@ -315,12 +309,6 @@ for (const backend of WORKSPACE_BACKENDS) {
         await Effect.runPromise(idle.close());
       }
     }, 120_000);
-
-    test("a bot without its bot desktop gets no desktop stream", async () => {
-      await expect(
-        Effect.runPromise(workspaces.openDesktop("plain-stream")),
-      ).rejects.toThrow("has no desktop");
-    }, 120_000);
   });
 
   describe.skipIf(!backend.enabled)(
@@ -334,7 +322,6 @@ for (const backend of WORKSPACE_BACKENDS) {
       const newWorkspaces = (idleTimeoutMs?: number) =>
         backend.create({
           namePrefix,
-          wantsDesktop: () => true,
           ...(idleTimeoutMs && { idleTimeoutMs }),
         });
 

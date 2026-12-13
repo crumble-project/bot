@@ -1,11 +1,18 @@
+import { mkdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Sandbox as MicrosandboxSandbox } from "microsandbox";
+import { TEMPLATE_SOURCE } from "../../workspace-image/guest";
 import type { MachineWorkspaces } from "../../src/workspaces/machine-workspaces";
 import { MicrosandboxWorkspaces } from "../../src/workspaces/microsandbox-workspaces";
+import {
+  bundledTemplate,
+  prebuiltTemplate,
+} from "../../src/workspaces/template-builder";
 
 export type BackendWorkspacesOptions = {
   namePrefix: string;
   idleTimeoutMs?: number;
-  wantsDesktop: (agentId: string) => boolean;
 };
 
 export type WorkspaceBackend = {
@@ -21,23 +28,41 @@ export type BackendWorkspaces = {
   isRunning: (agentId: string) => Promise<boolean>;
 };
 
-const size = () => ({ cpus: 2, memoryMib: 4096 });
+export const VM_TESTS = process.env["CRUMBLE_VM_TESTS"] === "1";
 
-const IMAGE = process.env["CRUMBLE_WORKSPACE_IMAGE"] ?? "";
-const DESKTOP_IMAGE = process.env["CRUMBLE_WORKSPACE_DESKTOP_IMAGE"] ?? "";
+export const VM_FIRST_BOOT_MS = 30 * 60_000;
+
+export const vmDataDir = () => {
+  const dir = path.join(tmpdir(), "crumble-vm-tests");
+
+  mkdirSync(dir, { recursive: true });
+
+  return dir;
+};
+
+export const vmTemplate = () => {
+  const prebuilt = process.env["CRUMBLE_WORKSPACE_TEMPLATE"];
+
+  return prebuilt
+    ? prebuiltTemplate(prebuilt)
+    : bundledTemplate({
+        source: TEMPLATE_SOURCE,
+        cacheDir: path.join(tmpdir(), "crumble-vm-template"),
+        builderName: "crumble.test-template-builder",
+      });
+};
+
+const size = () => ({ cpus: 2, memoryMib: 4096 });
 
 const microsandbox: WorkspaceBackend = {
   name: "Microsandbox",
-  enabled:
-    process.env["CRUMBLE_VM_TESTS"] === "1" &&
-    IMAGE !== "" &&
-    DESKTOP_IMAGE !== "",
-  firstBootTimeoutMs: 120_000,
+  enabled: VM_TESTS,
+  firstBootTimeoutMs: VM_FIRST_BOOT_MS,
   create: (options) => {
-    const workspaces = new MicrosandboxWorkspaces(IMAGE, {
+    const workspaces = new MicrosandboxWorkspaces(vmTemplate(), {
       ...options,
       size,
-      desktopImage: DESKTOP_IMAGE,
+      dataDir: vmDataDir(),
     });
 
     return {
