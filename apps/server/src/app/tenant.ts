@@ -41,6 +41,7 @@ import type { CoreServices } from "./core-layer";
 import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
 import { workspaceTools } from "../workspaces/workspace-tools";
+import { WorkspacePackages } from "../workspaces/workspace-packages";
 import { jobTools } from "../jobs/job-tools";
 import {
   pluginProviders,
@@ -72,6 +73,7 @@ export type TenantOptions = {
   dataDir: string;
   oauthClient?: ClientDocument | undefined;
   workspaceEnv: Record<string, string | undefined>;
+  workspaceTemplateDir: string;
   workspaces?:
     | Effect.Effect<Workspaces | undefined, never, Scope.Scope>
     | undefined;
@@ -92,27 +94,34 @@ export type TenantRuntime = {
 
 function accountLayer(options: TenantOptions, dataDir: string) {
   const base = BotExtensions.layer.pipe(Layer.provideMerge(coreLayer(dataDir)));
+  const packages = new WorkspacePackages(dataDir);
 
   const workspaces = Layer.unwrap(
     Effect.gen(function* () {
-      const agents = yield* AgentRepository;
       const { serverSettings } = options;
       const run = runnerOf(yield* Effect.context<CoreServices>());
+      const credentials = credentialInterception(run);
 
       const machineOptions = {
         dataDir,
         namePrefix: `crumble-${options.tenantId.replaceAll(/[^A-Za-z0-9_-]/g, "-")}`,
-        wantsDesktop: (agentId: string) => {
-          const agent = Effect.runSync(agents.get(agentId));
-
-          return agent !== null;
-        },
         size: () => ({
           cpus: serverSettings().workspaceCpus,
           memoryMib: serverSettings().workspaceMemoryMib,
         }),
-        baseImage: () => serverSettings().codingImage,
-        ...credentialInterception(run),
+        templateCacheDir: options.workspaceTemplateDir,
+        intercept: credentials.intercept,
+        guest: async (agentId: string) => {
+          const setup = await credentials.guest(agentId);
+
+          return {
+            ...setup,
+            commands: [
+              ...setup.commands,
+              ...(await packages.bootCommands(agentId)),
+            ],
+          };
+        },
       };
 
       if (options.emulate) {
@@ -208,7 +217,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   const botRequests = BotRequests.layer;
 
   const leaves = Layer.mergeAll(
-    workspaceTools,
+    workspaceTools(packages),
     sendFileTools,
     jobTools,
     coordinationTools,

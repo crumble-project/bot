@@ -1,25 +1,12 @@
 import { expect, test } from "bun:test";
 import { devWorkspaceEnv } from "./dev-workspaces";
-import { microsandboxWorkspacesFromEnv } from "../workspaces/microsandbox-workspaces";
 
-test("development enables coding and desktop workspaces by default", () => {
-  const workspaces = microsandboxWorkspacesFromEnv(devWorkspaceEnv({}), {
-    namePrefix: "crumble",
-    size: () => ({ cpus: 2, memoryMib: 4096 }),
-    wantsDesktop: () => true,
-  });
-
-  expect(workspaces?.imageFor("bot")).toBe(
-    "ghcr.io/crumble-project/crumble-workspace-desktop:main",
-  );
-  expect(workspaces?.desktop).toBe(true);
+test("development enables workspaces by default", () => {
+  expect(devWorkspaceEnv({})["CRUMBLE_WORKSPACES"]).toBe("1");
 });
 
-test("development preserves workspace overrides", () => {
-  const env = {
-    CRUMBLE_WORKSPACE_IMAGE: "custom",
-    CRUMBLE_WORKSPACE_DESKTOP_IMAGE: "",
-  };
-
-  expect(devWorkspaceEnv(env)).toEqual(env);
+test("development preserves a workspace override", () => {
+  expect(devWorkspaceEnv({ CRUMBLE_WORKSPACES: "0" })).toEqual({
+    CRUMBLE_WORKSPACES: "0",
+  });
 });

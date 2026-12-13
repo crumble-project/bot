@@ -1,24 +1,20 @@
 import { errorText } from "../shared/errors";
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { Effect } from "effect";
 import {
-  Rule,
   Sandbox,
   SandboxNotFoundError,
   Volume,
   VolumeNotFoundError,
 } from "microsandbox";
-import type {
-  MountBuilder,
-  NetworkBuilder,
-  NetworkPolicy,
-  SandboxHandle,
-} from "microsandbox";
+import type { MountBuilder, NetworkBuilder, SandboxHandle } from "microsandbox";
 import { z } from "zod";
 import {
   DESKTOP_START,
   GUEST_AXON,
   GUEST_DAEMON,
+  TEMPLATE_SOURCE,
   WORKSPACE_PATH,
 } from "../../workspace-image/guest";
 import {
@@ -43,6 +39,12 @@ import type {
   WorkspaceMachines,
 } from "./machine-workspaces";
 import {
+  TCP_THROUGH_PROXY,
+  TCP_THROUGH_PROXY_VERSION,
+} from "./microsandbox-network";
+import { bundledTemplate, prebuiltTemplate } from "./template-builder";
+import type { TemplateSource } from "./template-builder";
+import {
   DesktopStartFailed,
   WorkspaceRemoveFailed,
   WorkspaceStopFailed,
@@ -51,45 +53,63 @@ import {
 } from "./workspace-errors";
 import { startWorkspaceProxy } from "./workspace-proxy";
 import type { WorkspaceInterceptor, WorkspaceProxy } from "./workspace-proxy";
+import {
+  GUEST_ENV,
+  awaitGuest,
+  createRootDisk,
+  removeRootDisk,
+  rootDiskPath,
+} from "./workspace-template";
 
 const DISK_MIB = 8192;
 
-const TCP_THROUGH_PROXY_VERSION = 1;
+const MACHINE_SUFFIX = ".nixos";
 
-const TCP_THROUGH_PROXY: NetworkPolicy = {
-  defaultEgress: "allow",
-  defaultIngress: "allow",
-  rules: [
-    Rule.allowDns(),
-    { ...Rule.denyEgress({ kind: "any" }), protocols: ["udp"] },
-  ],
-};
+export const TEMPLATE_BUILDER = "crumble.template-builder";
 
-export type MicrosandboxWorkspacesOptions = MachineWorkspacesOptions &
-  Pick<WorkspaceBackendOptions, "size" | "namePrefix">;
+export type MicrosandboxWorkspacesOptions = Omit<
+  MachineWorkspacesOptions,
+  "desktopImage"
+> &
+  Pick<WorkspaceBackendOptions, "size" | "namePrefix" | "dataDir">;
+
+export type MicrosandboxBackendOptions = MicrosandboxWorkspacesOptions &
+  Pick<WorkspaceBackendOptions, "templateCacheDir">;
 
 export function microsandboxWorkspacesFromEnv(
   env: Record<string, string | undefined>,
-  options: MicrosandboxWorkspacesOptions,
+  options: MicrosandboxBackendOptions,
 ) {
-  const image = env["CRUMBLE_WORKSPACE_IMAGE"];
-  const desktopImage = env["CRUMBLE_WORKSPACE_DESKTOP_IMAGE"];
+  if (env["CRUMBLE_WORKSPACES"] !== "1") {
+    return undefined;
+  }
 
-  return image
-    ? new MicrosandboxWorkspaces(image, {
-        ...options,
-        ...(desktopImage && { desktopImage }),
-      })
-    : undefined;
+  const prebuilt = env["CRUMBLE_WORKSPACE_TEMPLATE"]?.trim();
+
+  const template = prebuilt
+    ? prebuiltTemplate(prebuilt)
+    : bundledTemplate({
+        source: TEMPLATE_SOURCE,
+        cacheDir: options.templateCacheDir,
+        builderName: TEMPLATE_BUILDER,
+        log: (message) => Effect.runFork(Effect.logInfo(message)),
+      });
+
+  const { templateCacheDir: _templateCacheDir, ...rest } = options;
+
+  return new MicrosandboxWorkspaces(template, rest);
 }
 
 export class MicrosandboxWorkspaces extends MachineWorkspaces {
   private readonly microsandbox: MicrosandboxMachines;
 
-  constructor(image: string, options: MicrosandboxWorkspacesOptions) {
-    const machines = new MicrosandboxMachines(options);
+  constructor(
+    template: TemplateSource,
+    options: MicrosandboxWorkspacesOptions,
+  ) {
+    const machines = new MicrosandboxMachines(template, options);
 
-    super(machines, image, options);
+    super(machines, template.id, { ...options, desktopImage: template.id });
     this.microsandbox = machines;
   }
 
@@ -106,15 +126,24 @@ class MicrosandboxMachines implements WorkspaceMachines {
     | undefined;
   private readonly daemon = daemonPath();
   private readonly size: () => WorkspaceSize;
+  private readonly disks: string;
 
-  constructor(options: MicrosandboxWorkspacesOptions) {
+  constructor(
+    private readonly template: TemplateSource,
+    options: MicrosandboxWorkspacesOptions,
+  ) {
     this.size = options.size;
     this.intercept = options.intercept;
     this.namePrefix = options.namePrefix;
+    this.disks = path.join(options.dataDir, "workspace-disks");
+  }
+
+  private volumeName(agentId: string) {
+    return machineName(this.namePrefix, agentId);
   }
 
   name(agentId: string) {
-    return machineName(this.namePrefix, agentId);
+    return `${this.volumeName(agentId)}${MACHINE_SUFFIX}`;
   }
 
   readonly boot = Effect.fn("MicrosandboxMachines.boot")(function* (
@@ -124,12 +153,12 @@ class MicrosandboxMachines implements WorkspaceMachines {
     desktop: boolean,
     guest: GuestSetup = NO_GUEST,
   ) {
-    const name = this.name(agentId);
+    const volume = this.volumeName(agentId);
 
-    yield* bootStep("Opening the workspace volume", () => ensureVolume(name));
+    yield* bootStep("Opening the workspace volume", () => ensureVolume(volume));
 
     const intercept = this.intercept?.(agentId);
-    const { sandbox, proxy } = yield* this.machine(name, image, intercept);
+    const { sandbox, proxy } = yield* this.machine(agentId, image, intercept);
 
     yield* prepareGuest(agentId, this.ops(sandbox), guest, desktop);
 
@@ -137,12 +166,15 @@ class MicrosandboxMachines implements WorkspaceMachines {
   }, Effect.scoped);
 
   remove(agentId: string) {
+    const volume = this.volumeName(agentId);
     const name = this.name(agentId);
 
     return Effect.tryPromise({
       try: async () => {
         await removeSandbox(name);
-        await removeVolume(name);
+        await removeSandbox(volume);
+        await removeRootDisk(rootDiskPath(this.disks, name));
+        await removeVolume(volume);
       },
       catch: (cause) =>
         new WorkspaceRemoveFailed({
@@ -185,10 +217,11 @@ class MicrosandboxMachines implements WorkspaceMachines {
   private readonly machine = Effect.fn("MicrosandboxMachines.machine")(
     function* (
       this: MicrosandboxMachines,
-      name: string,
+      agentId: string,
       image: string,
       intercept: WorkspaceInterceptor | undefined,
     ) {
+      const name = this.name(agentId);
       const resumed = yield* untilBooted(
         Effect.promise(() => resume(name)),
         stopSandbox,
@@ -199,10 +232,12 @@ class MicrosandboxMachines implements WorkspaceMachines {
         : undefined;
 
       if (resumed && resumedProxy) {
+        yield* bootStep("Waiting for the guest", () => ready(resumed));
+
         return { sandbox: resumed, proxy: resumedProxy };
       }
 
-      return yield* this.create(name, image, resumed, intercept);
+      return yield* this.create(agentId, image, resumed, intercept);
     },
   );
 
@@ -239,14 +274,30 @@ class MicrosandboxMachines implements WorkspaceMachines {
 
   private readonly create = Effect.fn("MicrosandboxMachines.create")(function* (
     this: MicrosandboxMachines,
-    name: string,
+    agentId: string,
     image: string,
     resumed: Sandbox | undefined,
     intercept: WorkspaceInterceptor | undefined,
   ) {
+    const name = this.name(agentId);
+    const volume = this.volumeName(agentId);
+
     if (resumed) {
       yield* Effect.promise(() => stopSandbox(resumed));
     }
+
+    const template = yield* bootStep("Building the workspace template", () =>
+      this.template.built(),
+    );
+
+    if (
+      yield* bootStep("Stopping the previous machine", () => stopLegacy(volume))
+    ) {
+      yield* Effect.logWarning(
+        `Kept ${agentId}'s previous Debian machine ${volume} stopped; programs installed outside ${WORKSPACE_PATH} remain on it`,
+      );
+    }
+
     const size = this.size();
 
     const proxy = yield* untilBooted(
@@ -256,14 +307,23 @@ class MicrosandboxMachines implements WorkspaceMachines {
       closeProxy,
     );
 
+    const disk = rootDiskPath(this.disks, name);
+
+    yield* bootStep("Preparing the root disk", () =>
+      createRootDisk(template, disk),
+    );
+
     const sandbox = yield* untilBooted(
       bootStep("Creating the sandbox", () =>
         Sandbox.builder(name)
-          .image(image)
+          .image(disk)
+          .init("auto")
+          .envs(GUEST_ENV)
+          .workdir(WORKSPACE_PATH)
           .cpus(size.cpus)
           .memory(size.memoryMib)
           .volume(WORKSPACE_PATH, (mount: InstanceType<typeof MountBuilder>) =>
-            mount.named(name),
+            mount.named(volume),
           )
           .proxy((outbound) => outbound.httpConnect(proxy.address))
           .network((network: InstanceType<typeof NetworkBuilder>) =>
@@ -274,6 +334,8 @@ class MicrosandboxMachines implements WorkspaceMachines {
       ),
       stopSandbox,
     );
+
+    yield* bootStep("Waiting for the guest", () => ready(sandbox));
 
     const machineRecord: MachineRecord = {
       image,
@@ -386,6 +448,13 @@ class MicrosandboxMachine implements WorkspaceMachine {
   }
 }
 
+const ready = (sandbox: Sandbox) =>
+  awaitGuest(async (command, args) => {
+    const result = await sandbox.exec(command, args);
+
+    return { ok: result.success, stdout: result.stdout() };
+  });
+
 const stopSandbox = async (sandbox: Sandbox | undefined) => {
   await sandbox?.stop().catch(() => undefined);
 };
@@ -435,6 +504,20 @@ const stopHandle = async (handle: SandboxHandle) => {
   }
 };
 
+async function stopLegacy(name: string) {
+  try {
+    await stopHandle(await Sandbox.get(name));
+
+    return true;
+  } catch (error) {
+    if (error instanceof SandboxNotFoundError) {
+      return false;
+    }
+
+    throw error;
+  }
+}
+
 async function removeSandbox(name: string) {
   try {
     await stopHandle(await Sandbox.get(name));
@@ -481,11 +564,11 @@ async function readMachineRecord(
 }
 
 async function writeFiles(sandbox: Sandbox, files: ReadonlyArray<GuestFile>) {
-  for (const { path, content, mode } of files) {
-    await sandbox.fs().write(path, content);
+  for (const { path: file, content, mode } of files) {
+    await sandbox.fs().write(file, content);
 
     if (mode !== undefined) {
-      await run(sandbox, `chmod ${mode.toString(8)} ${path}`);
+      await run(sandbox, `chmod ${mode.toString(8)} ${file}`);
     }
   }
 }

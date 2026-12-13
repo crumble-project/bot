@@ -1,5 +1,7 @@
-#!/bin/bash
+#!/usr/bin/env bash
 set -u
+if [ -r /etc/set-environment ]; then set +u; . /etc/set-environment; set -u; fi
+export PATH="/usr/local/bin:$PATH" XDG_DATA_DIRS="/usr/local/share:${XDG_DATA_DIRS:-/run/current-system/sw/share}"
 export DISPLAY=:1 HOME="${HOME:-/root}"
 here=/opt/crumble
 if ! pgrep -x Xvnc >/dev/null; then
@@ -18,11 +20,13 @@ if ! pgrep -x Xvnc >/dev/null; then
   {
     echo "export DISPLAY=:1 CUA_DRIVER_RS_TELEMETRY_ENABLED=0 DO_NOT_TRACK=1"
     echo "export DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS'"
+    echo "export PATH='$PATH' XDG_DATA_DIRS='$XDG_DATA_DIRS'"
   } > /run/crumble-desktop.env
-  nohup /usr/libexec/at-spi-bus-launcher --launch-immediately >/tmp/atspi.log 2>&1 &
+  nohup /run/current-system/sw/libexec/at-spi-bus-launcher --launch-immediately >/tmp/atspi.log 2>&1 &
+  a11y="--session --print-reply --dest=org.a11y.Bus /org/a11y/bus org.freedesktop.DBus.Properties"
   for _ in $(seq 50); do
-    dbus-send --session --dest=org.a11y.Bus /org/a11y/bus org.freedesktop.DBus.Properties.Set \
-      string:org.a11y.Status string:IsEnabled variant:boolean:true 2>/dev/null && break
+    dbus-send $a11y.Set string:org.a11y.Status string:IsEnabled variant:boolean:true >/dev/null 2>&1 &&
+      dbus-send $a11y.Get string:org.a11y.Status string:IsEnabled 2>/dev/null | grep -q true && break
     sleep 0.1
   done
   nohup cua-driver serve --grant existing-profile >/tmp/cua-driver.log 2>&1 &

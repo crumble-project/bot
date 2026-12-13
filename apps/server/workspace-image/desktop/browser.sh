@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 . /run/crumble-desktop.env
 mkdir -p /workspace/.desktop/chromium
 ca=/usr/local/share/ca-certificates/crumble-credentials.crt

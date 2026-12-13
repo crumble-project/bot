@@ -8,12 +8,11 @@ sidebar:
 You configure the server with environment variables. Most have sensible
 defaults, and the ones that don't are the ones this page spends time on.
 
-When you run `bun run dev`, the coding and desktop images default to their
-published `:main` versions. Every other startup command leaves both images
-unset. Bot chat runs only on Pi, in-process, with no separate binary or runtime selector.
-Coding jobs also run in-process and need only a workspace. Desktop jobs run the same way and also need the desktop image.
+When you run `bun run dev`, workspaces are on. Other startup commands need
+`CRUMBLE_WORKSPACES=1`. Bot chat runs only on Pi, in-process, with no separate binary or runtime selector.
+Coding jobs and desktop jobs also run in-process and need only a workspace.
 
-Development uses the same workspace image as production, including its bundled default skills.
+Development uses the same workspace template as production, including its bundled default skills.
 To change defaults, rebuild the workspace image and select the rebuilt image.
 Development startup doesn't configure or load default skills into workspaces.
 
@@ -131,21 +130,21 @@ Then unset `CRUMBLE_MASTER_KEY` and start the server.
 
 ## Environment Variables
 
-| Variable                          | Default          | Purpose                                                                                                   |
-| --------------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------- |
-| `CRUMBLE_DATA_DIR`                | `./data`         | Where the server stores accounts and all account data.                                                    |
-| `CRUMBLE_HOST`                    | `127.0.0.1`      | Listen address. Keep it on loopback unless the server is behind HTTPS.                                    |
-| `CRUMBLE_PORT`                    | `7337`           | Listen port.                                                                                              |
-| `CRUMBLE_PUBLIC_URL`              | Unset            | Public `https://` address, used for sign-in and for MCP OAuth client metadata.                            |
-| `CRUMBLE_AUTHENTIK_ISSUER`        | Required         | Full Authentik provider issuer URL, including its application path.                                       |
-| `CRUMBLE_AUTHENTIK_CLIENT_ID`     | Required         | Authentik OIDC client ID.                                                                                 |
-| `CRUMBLE_AUTHENTIK_CLIENT_SECRET` | Required         | Authentik OIDC client secret.                                                                             |
-| `CRUMBLE_AUTHENTIK_ADMIN_GROUP`   | `crumble-admins` | Authentik group granting admin access.                                                                    |
-| `CRUMBLE_AUTH_MIGRATION`          | Unset            | Set to `1` temporarily to link existing local accounts.                                                   |
-| `CRUMBLE_MASTER_KEY`              | Unset            | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key). |
-| `CRUMBLE_WORKSPACE_IMAGE`         | Unset            | Microsandbox image for direct workspace tools and coding jobs.                                            |
-| `CRUMBLE_WORKSPACE_DESKTOP_IMAGE` | Unset            | Microsandbox image with a desktop. Enables desktop jobs.                                                  |
-| `NODE_ENV`                        | Unset            | Set to `production` to minify the web app.                                                                |
+| Variable                          | Default          | Purpose                                                                                                                                                                  |
+| --------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CRUMBLE_DATA_DIR`                | `./data`         | Where the server stores accounts and all account data.                                                                                                                   |
+| `CRUMBLE_HOST`                    | `127.0.0.1`      | Listen address. Keep it on loopback unless the server is behind HTTPS.                                                                                                   |
+| `CRUMBLE_PORT`                    | `7337`           | Listen port.                                                                                                                                                             |
+| `CRUMBLE_PUBLIC_URL`              | Unset            | Public `https://` address, used for sign-in and for MCP OAuth client metadata.                                                                                           |
+| `CRUMBLE_AUTHENTIK_ISSUER`        | Required         | Full Authentik provider issuer URL, including its application path.                                                                                                      |
+| `CRUMBLE_AUTHENTIK_CLIENT_ID`     | Required         | Authentik OIDC client ID.                                                                                                                                                |
+| `CRUMBLE_AUTHENTIK_CLIENT_SECRET` | Required         | Authentik OIDC client secret.                                                                                                                                            |
+| `CRUMBLE_AUTHENTIK_ADMIN_GROUP`   | `crumble-admins` | Authentik group granting admin access.                                                                                                                                   |
+| `CRUMBLE_AUTH_MIGRATION`          | Unset            | Set to `1` temporarily to link existing local accounts.                                                                                                                  |
+| `CRUMBLE_MASTER_KEY`              | Unset            | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key).                                                                |
+| `CRUMBLE_WORKSPACES`              | Unset            | Set to `1` to run workspaces, with the bot desktop. See [Set Up Workspaces](/self-hosting/workspaces).                                                                   |
+| `CRUMBLE_WORKSPACE_TEMPLATE`      | Unset            | A workspace template you built yourself, used instead of the bundled one. See [Building the Template Yourself](/self-hosting/workspaces#building-the-template-yourself). |
+| `NODE_ENV`                        | Unset            | Set to `production` to minify the web app.                                                                                                                               |
 
 ## Restore Pi chat
 

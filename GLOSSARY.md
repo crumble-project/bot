@@ -126,6 +126,14 @@ _Avoid_: Sandbox, container, VM (in product language)
 A short file in a bot's workspace with facts the bot and its jobs learned about the machine, such as installed tools, where clones live, and servers left running. Every job of the bot sees them in its prompt, and the bot sees them while the machine runs; the bot and its coding jobs keep them current.
 _Avoid_: Workspace memory, scratchpad, job memory
 
+**Workspace template**:
+The declaration a workspace's machine is built from: a NixOS system, its packages, and pinned inputs. Rebuilding it yields the same system. For now, one template serves the whole server; each bot's declared packages come on top of it.
+_Avoid_: Image (for templates), VM template, flake
+
+**Declared packages**:
+The nixpkgs packages a bot keeps in its workspace, by name, resolved in the template's pinned nixpkgs. The server stores the list, and the workspace installs it again whenever it gets a fresh system. A change that fails to build changes nothing.
+_Avoid_: Installed tools, package manifest, environment
+
 **Credential**:
 A secret value the owner gives one bot for a list of hosts. The bot's commands and its jobs use it through a placeholder, so the value never enters the workspace.
 _Avoid_: Secret, API key, environment variable (in product language)
@@ -167,5 +175,5 @@ The owner operating the bot desktop directly, which pauses desktop work until th
 _Avoid_: Takeover, remote control, screen sharing
 
 **Admin**:
-A user authorized through the identity provider's admin group to manage server-wide settings, such as workspace size and coding image.
+A user authorized through the identity provider's admin group to manage server-wide settings, such as workspace size.
 _Avoid_: Owner (each user owns their own bots), superuser, root

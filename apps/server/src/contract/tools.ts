@@ -13,6 +13,7 @@ export const MARK_QUESTION_TOOL_NAME = "mark_question";
 export const PASS_TOOL_NAME = "pass";
 export const DISPLAY_TOOL_NAME = "show";
 export const SEND_FILE_TOOL = "send_file";
+export const WORKSPACE_PACKAGES_TOOL = "workspace_packages";
 export const WEB_SEARCH_TOOL_NAME = "web_search";
 export const WEB_EXTRACT_TOOL_NAME = "web_extract";
 export const HISTORY_SEARCH_TOOL_NAME = "history_search";

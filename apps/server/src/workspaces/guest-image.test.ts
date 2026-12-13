@@ -3,31 +3,28 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "bun:test";
 import {
-  BASE_ENV,
-  BASE_PACKAGES,
-  BUN_VERSION,
-  CUA_DRIVER,
   DESKTOP_CHROME_APPS,
   DESKTOP_ENV,
   DESKTOP_ENV_FILE,
   DEFAULT_SKILLS_PATH,
-  DESKTOP_PACKAGES,
+  DESKTOP_PROGRAMS,
   DESKTOP_SOURCES,
   FILES_PROGRAM,
-  GH,
   GIT_TEMPLATE_DIR,
   GUEST_AXON,
   GUEST_FILES,
+  PACKAGES_EXPRESSION,
+  PACKAGES_PROFILE,
+  TEMPLATE_SOURCE,
   TERMINAL_PROGRAM,
-  UV_VERSION,
   VNC_PORT,
   WORKSPACE_PATH,
   envWords,
 } from "../../workspace-image/guest";
 import { axonGuestPath } from "./machine-workspaces";
 
-const dockerfile = readFileSync(
-  path.join(import.meta.dir, "../../workspace-image/Dockerfile"),
+const workspaceNix = readFileSync(
+  path.join(TEMPLATE_SOURCE, "workspace.nix"),
   "utf8",
 );
 
@@ -46,58 +43,22 @@ const chromiumDesktop = readFileSync(
   "utf8",
 );
 
-const [, baseStage = "", desktopStage = ""] = dockerfile.split(/^FROM .*$/m);
+test("the template puts Crumble's guest files where the server looks for them", () => {
+  expect(workspaceNix).toContain(
+    `ln -sfn \${./skills} ${DEFAULT_SKILLS_PATH}\n`,
+  );
+  expect(workspaceNix).toContain(`ln -sfn \${guestFiles} ${GUEST_FILES}\n`);
+  expect(workspaceNix).toContain("cp -r ${./git-template} $out/git-template");
+  expect(GIT_TEMPLATE_DIR).toBe(`${GUEST_FILES}/git-template`);
+});
 
-const aptPackages = (stage: string) =>
-  /apt-get install -y --no-install-recommends \\\n([\s\S]*?)\\\n\s*&& rm/
-    .exec(stage)?.[1]
-    ?.replace(/\\\n/g, " ")
-    .trim()
-    .split(/\s+/)
-    .toSorted();
-
-const DOCKERFILE_ONLY_PACKAGES = ["chromium"];
-
-describe("the Dockerfile matches the guest manifest", () => {
-  test("packages", () => {
-    expect(aptPackages(baseStage)).toEqual(BASE_PACKAGES.toSorted());
-    expect(aptPackages(desktopStage)).toEqual(
-      [...DESKTOP_PACKAGES, ...DOCKERFILE_ONLY_PACKAGES].toSorted(),
-    );
-  });
-
-  test("versions and checksums", () => {
-    for (const line of [
-      `COPY --from=ghcr.io/astral-sh/uv:${UV_VERSION} `,
-      `COPY --from=oven/bun:${BUN_VERSION}-debian `,
-      `ARG GH_VERSION=${GH.version}\n`,
-      `ARG GH_SHA256_AMD64=${GH.sha256.amd64}\n`,
-      `ARG GH_SHA256_ARM64=${GH.sha256.arm64}\n`,
-      `ARG CUA_DRIVER_VERSION=${CUA_DRIVER.version}\n`,
-      `ARG CUA_DRIVER_SHA256_ARM64=${CUA_DRIVER.sha256.arm64}\n`,
-      `ARG CUA_DRIVER_SHA256_X86_64=${CUA_DRIVER.sha256.x86_64}\n`,
-    ])
-      expect(dockerfile).toContain(line);
-  });
-
-  test("environment", () => {
-    const set = dockerfile
-      .match(/^ENV .*$/gm)
-      ?.flatMap((line) => line.slice("ENV ".length).split(" "));
-
-    expect(set?.toSorted()).toEqual(
-      envWords({ ...BASE_ENV, ...DESKTOP_ENV })
-        .split(" ")
-        .toSorted(),
-    );
-  });
-
-  test("paths", () => {
-    expect(baseStage).toContain(`COPY skills/ ${DEFAULT_SKILLS_PATH}/\n`);
-    expect(dockerfile).toContain(`COPY git-template ${GIT_TEMPLATE_DIR}\n`);
-    expect(dockerfile).toContain(`COPY desktop/ ${GUEST_FILES}/\n`);
-    expect(dockerfile).toContain(`WORKDIR ${WORKSPACE_PATH}\n`);
-  });
+test("the template builds declared packages where the server's script looks for them", () => {
+  expect(workspaceNix).toContain(
+    `environment.etc."${PACKAGES_EXPRESSION.replace("/etc/", "")}".text`,
+  );
+  expect(workspaceNix).toContain(
+    `environment.profiles = [ "${PACKAGES_PROFILE}" ];`,
+  );
 });
 
 describe("the desktop start script matches the guest manifest", () => {
@@ -124,8 +85,8 @@ describe("the desktop start script matches the guest manifest", () => {
     for (const app of DESKTOP_CHROME_APPS)
       expect(startScript).toContain(`nohup ${app} `);
 
-    expect(DESKTOP_PACKAGES).toContain(FILES_PROGRAM);
-    expect(DESKTOP_PACKAGES).toContain(TERMINAL_PROGRAM);
+    expect(DESKTOP_PROGRAMS).toContain(FILES_PROGRAM);
+    expect(DESKTOP_PROGRAMS).toContain(TERMINAL_PROGRAM);
   });
 
   test("Chromium exposes a loopback DevTools endpoint on launch", () => {

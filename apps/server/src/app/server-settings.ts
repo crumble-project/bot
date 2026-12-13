@@ -16,7 +16,6 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
   signUpOpen: true,
   workspaceCpus: 2,
   workspaceMemoryMib: 4096,
-  codingImage: null,
   questionGraceMinutes: 15,
 };
 
@@ -79,7 +78,6 @@ function decodeSettings(rows: typeof storedSettings.Type): ServerSettings {
     signUpOpen: setting("signUpOpen"),
     workspaceCpus: setting("workspaceCpus"),
     workspaceMemoryMib: setting("workspaceMemoryMib"),
-    codingImage: setting("codingImage"),
     questionGraceMinutes: setting("questionGraceMinutes"),
   };
 }

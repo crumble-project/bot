@@ -33,6 +33,33 @@ Chatting alone never starts the machine; the first workspace operation does.
 To let workspace commands use an API key without exposing its value, give the
 bot a [credential](/concepts/credentials).
 
+## Declared packages
+
+A bot can declare the packages its workspace keeps, such as `ffmpeg` or
+`python3Packages.requests`, with its `workspace_packages` tool. Ask the bot to
+declare a tool it needs again and again.
+
+- **Names only.** A package is a nixpkgs attribute name, resolved in the
+  nixpkgs version the workspace template pins. The bot can't pass Nix code,
+  flakes, paths, or options.
+- **Installed at once.** The tool builds the whole set in the workspace and
+  switches to it in one step. The workspace doesn't restart, and running
+  commands and jobs go on. A removed package disappears from `PATH` for new
+  commands.
+- **Failed changes change nothing.** If any package doesn't build, such as a
+  misspelled or unfree one, the bot keeps its previous set and sees the
+  error.
+- **Kept by the server.** The server stores each bot's set and installs it
+  again when the workspace starts with a fresh system, such as after a server
+  update or a lost root disk. If that install fails, the workspace starts
+  without the packages and the bot can see the problem and retry.
+
+Declared packages are on `PATH` in every command in the bot's workspace,
+including its coding jobs' commands and the desktop terminal. Each set belongs
+to one bot: only that bot sees and changes it. A coding job can still install a tool for now
+with `nix profile add`, but such tools go when the workspace gets a fresh
+system.
+
 ## Workspace notes
 
 Workspace notes record facts about the machine, such as installed tools,

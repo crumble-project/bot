@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { IconClock, IconCpu, IconPackage } from "@tabler/icons-react";
+import { IconClock, IconCpu } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -23,7 +23,7 @@ const MIB_PER_GB = 1024;
 
 const gigabytes = (mib: number) => mib / MIB_PER_GB;
 
-type Editing = "size" | "image" | "grace" | undefined;
+type Editing = "size" | "grace" | undefined;
 
 function NumberField({
   id,
@@ -57,10 +57,9 @@ function useSettingsDraft(settings: ServerSettings) {
     String(gigabytes(settings.workspaceMemoryMib)),
   );
 
-  const [image, setImage] = useState(settings.codingImage ?? "");
   const [grace, setGrace] = useState(String(settings.questionGraceMinutes));
 
-  return { cpus, setCpus, memory, setMemory, image, setImage, grace, setGrace };
+  return { cpus, setCpus, memory, setMemory, grace, setGrace };
 }
 
 type SettingsDraft = ReturnType<typeof useSettingsDraft>;
@@ -69,7 +68,7 @@ type EditedSetting = Exclude<Editing, undefined>;
 
 function settingsPatch(
   editing: EditedSetting,
-  { cpus, memory, image, grace }: SettingsDraft,
+  { cpus, memory, grace }: SettingsDraft,
 ): Partial<ServerSettings> {
   switch (editing) {
     case "size":
@@ -77,8 +76,6 @@ function settingsPatch(
         workspaceCpus: Number(cpus),
         workspaceMemoryMib: Math.round(Number(memory) * MIB_PER_GB),
       };
-    case "image":
-      return { codingImage: image.trim() || null };
     case "grace":
       return { questionGraceMinutes: Number(grace) };
   }
@@ -86,7 +83,7 @@ function settingsPatch(
 
 function SettingsSheetFields({
   editing,
-  draft: { cpus, setCpus, memory, setMemory, image, setImage, grace, setGrace },
+  draft: { cpus, setCpus, memory, setMemory, grace, setGrace },
 }: {
   editing: EditedSetting;
   draft: SettingsDraft;
@@ -104,18 +101,6 @@ function SettingsSheetFields({
           />
         </>
       )}
-      {editing === "image" && (
-        <Field>
-          <FieldLabel htmlFor="image">Image</FieldLabel>
-          <Input
-            id="image"
-            className="font-mono"
-            placeholder="ghcr.io/owner/image:tag"
-            value={image}
-            onChange={(event) => setImage(event.target.value)}
-          />
-        </Field>
-      )}
       {editing === "grace" && (
         <NumberField
           id="grace"
@@ -130,7 +115,6 @@ function SettingsSheetFields({
 
 const SHEET_TITLES = {
   size: "Workspace size",
-  image: "Coding image",
   grace: "Question grace period",
 };
 
@@ -168,12 +152,8 @@ function SettingsSheet({
   );
 }
 
-const HELP = {
-  coding:
-    "Workspace tools and coding jobs need CRUMBLE_WORKSPACE_IMAGE on the server.",
-  desktop:
-    "The bot desktop and desktop jobs need CRUMBLE_WORKSPACE_DESKTOP_IMAGE on the server.",
-};
+const HELP =
+  "Workspace tools, coding jobs, the bot desktop, and desktop jobs need CRUMBLE_WORKSPACES=1 on the server.";
 
 function settingRows(data: ServerSettings) {
   return [
@@ -181,11 +161,6 @@ function settingRows(data: ServerSettings) {
       key: "size" as const,
       icon: IconCpu,
       title: `Workspace size (${data.workspaceCpus} CPUs, ${gigabytes(data.workspaceMemoryMib)} GB)`,
-    },
-    {
-      key: "image" as const,
-      icon: IconPackage,
-      title: `Coding image (${data.codingImage ?? "server default"})`,
     },
     {
       key: "grace" as const,
@@ -216,11 +191,11 @@ export function WorkspaceSettings() {
 
   return (
     <Section title="Workspaces">
-      {missing.map((kind) => (
-        <SectionEmpty key={kind}>
-          <span className="font-mono text-xs">{HELP[kind]}</span>
+      {missing.length > 0 && (
+        <SectionEmpty>
+          <span className="font-mono text-xs">{HELP}</span>
         </SectionEmpty>
-      ))}
+      )}
       {admin && settings.isPending && <Skeleton className="m-3 h-5 w-40" />}
       {rows.map((row) => (
         <SettingRow

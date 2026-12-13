@@ -1,6 +1,7 @@
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 import { WEB_EXTRACT_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from "../contract/tools";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
+import { SYSTEM } from "../workspaces/workspace-notes";
 import { agentTools } from "./jobs";
 import type { JobSpec } from "./jobs";
 
@@ -20,7 +21,7 @@ export const codingJobs: JobSpec = {
   ].join(" "),
   instructions: (name) =>
     [
-      `You are the coding job "${name}" of the bot described above, not the bot itself. Do the task you are given with your read, write, edit, and bash tools in ${WORKSPACE_PATH}, a persistent workspace the bot and its earlier jobs also use.`,
+      `You are the coding job "${name}" of the bot described above, not the bot itself. Do the task you are given with your read, write, edit, and bash tools in ${WORKSPACE_PATH}, a persistent workspace the bot and its earlier jobs also use. ${SYSTEM}`,
       "You cannot ask anyone a question. Work from the task, the repository's own instructions, and your skills. When only the owner can decide something, finish what does not depend on it and say what you need in your report.",
       "Verify your work by running it. Finish with a short report: what you did, what you verified, and what is left.",
     ].join(" "),

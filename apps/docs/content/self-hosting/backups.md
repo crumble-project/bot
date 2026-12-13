@@ -17,6 +17,15 @@ can be read.
 | Workspace disks    | `MSB_HOME`, `~/.microsandbox` by default | The files in each bot's `/workspace`. Only with Microsandbox.                                    |
 | The master key     | Wherever you keep `CRUMBLE_MASTER_KEY`   | Only if you set one. See below.                                                                  |
 
+The data directory also holds two kinds of workspace files you can leave out
+of backups. `workspace-template/` holds the built [workspace template](/self-hosting/workspaces),
+which the server rebuilds when it's missing. Each account's
+`workspace-disks/` holds its bots' root disks: without them, bots get fresh
+root disks from the template and keep `/workspace` and their declared
+packages, which the server installs again from `workspace-packages/`, but lose
+programs they installed elsewhere. Back up `workspace-packages/` with the data
+directory.
+
 Include each account's `files/` directory inside the data directory. It holds
 original uploads used for transcript downloads, including uploads from before
 workspace attachments. Back up the entire data directory, not just the database.
