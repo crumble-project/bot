@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { materialIds } from "open-bot-avatar";
+import { materialIds } from "@crumble/server/shared/mascot";
 import { act, useState } from "react";
 import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
 import type { BotAvatarDefinition } from "@crumble/server/contract/avatar";

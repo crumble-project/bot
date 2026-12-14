@@ -4,7 +4,7 @@ import {
   DEFAULT_EYE_COLOR,
   examples,
   materialIds,
-} from "open-bot-avatar";
+} from "../shared/mascot";
 import { avatarDefinitionSchema as persistedAvatar } from "../shared/avatar-definition";
 import { required } from "../shared/required";
 

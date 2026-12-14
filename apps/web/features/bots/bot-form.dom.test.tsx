@@ -11,7 +11,7 @@ import { agentFixture } from "@/test/agent-fixture";
 import { settle, waitFor, waitForIdle } from "@/test/wait-for";
 import type { Bot } from "./api";
 import { z } from "zod";
-import { examples } from "open-bot-avatar";
+import { examples } from "@crumble/server/shared/mascot";
 import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
 
 const requestBody = z.record(z.string(), z.json());

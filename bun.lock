@@ -34,6 +34,7 @@
         "@hono/bun": "1.0.1",
         "@hono/zod-openapi": "1.6.4",
         "@novnc/novnc": "1.7.0",
+        "@orbiq-one/bot-mascot": "github:orbiq-one/bot-mascot",
         "asn1js": "4.1.0",
         "better-auth": "^1.7.30",
         "cron-parser": "5.10.7",
@@ -43,7 +44,6 @@
         "effect": "4.2.1",
         "hono": "5.0.0",
         "microsandbox": "0.7.16",
-        "open-bot-avatar": "file:../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz",
         "otpauth": "^9.6.0",
         "pele": "1.13.0",
         "pkijs": "4.0.1",
@@ -63,6 +63,7 @@
         "@better-auth/passkey": "1.7.30",
         "@crumble/server": "workspace:*",
         "@microsoft/fetch-event-source": "^2.0.1",
+        "@orbiq-one/bot-mascot": "github:orbiq-one/bot-mascot",
         "@shadcn/react": "0.3.1",
         "@simplewebauthn/browser": "13.3.0",
         "@tabler/icons-react": "3.55.0",
@@ -77,7 +78,6 @@
         "cn": "0.5.2",
         "cuelume": "0.2.10",
         "diff": "^9.0.0",
-        "open-bot-avatar": "file:../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz",
         "pele": "1.13.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",
@@ -250,6 +250,8 @@
     "@noble/hashes": ["@noble/hashes@2.4.0", "", {}, "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="],
 
     "@novnc/novnc": ["@novnc/novnc@1.7.0", "", {}, "sha512-ucEJOx4T2avIRCleodk7YobZj5O2Ga2AeLfQ69A/yjG9HHba2+PDgwSkN3FttrmG+70ZGx21sElNFouK13RzyA=="],
+
+    "@orbiq-one/bot-mascot": ["@orbiq-one/bot-mascot@github:orbiq-one/bot-mascot#fc560d5", {}, "orbiq-one-bot-mascot-fc560d5", "sha512-xPScKRh/IJ6IvwxKKcUbgXlj6oUTfPZOwS+YuIdfl1YwXpkll0QVFJ3TiLa28PmqdjkIN+gfu+RF2kYUV8ElbA=="],
 
     "@oxlint/binding-android-arm-eabi": ["@oxlint/binding-android-arm-eabi@1.97.0", "", { "os": "android", "cpu": "arm" }, "sha512-5uklqjkask/3kyCF7I3rVFm2BcjaytqwDIjGRU1uuW3FrpC5/xrXcY5hsrT8fIfr4IihBU2JBUkVn3fGFDtSTg=="],
 
@@ -796,8 +798,6 @@
     "on-finished": ["on-finished@2.4.2", "", { "dependencies": { "ee-first": "1.1.1" } }, "sha512-ATWUv387i+nLD49EiDoOft5scf32Vsdz3ktrQJG9bi7jRFmaXTssvyvj1EmeKVVgvesbqUtvQQvaS2TpTukAZQ=="],
 
     "once": ["once@1.4.0", "", { "dependencies": { "wrappy": "1" } }, "sha512-lNaJgI+2Q5URQBkccEKHTQOPaXdUxnZZElQTZY0MFUAuaEqe1E+Nyvgdz/aIyNi6Z9MzO5dv1H8n58/GELp3+w=="],
-
-    "open-bot-avatar": ["open-bot-avatar@../../vendor/open-bot-avatar-143b9a8eec87af4da08bb17afa920281abfa8f6a.tgz", {}, "sha512-GQuQDvy80QOQbuqkbwmI08ZOaZdtYedy31CBC7VXtn7TF79LC0sYbwfNvReIWYjSglTk1Zcn10qmsRgoVnydpw=="],
 
     "openai": ["openai@7.19.0", "", { "peerDependencies": { "@aws-sdk/credential-provider-node": ">=3.972.0 <4", "@smithy/hash-node": ">=4.3.0 <5", "@smithy/signature-v4": ">=5.4.0 <6", "undici": ">=5 <9", "ws": "^8.21.0", "zod": "^3.25 || ^4.0" }, "optionalPeers": ["@aws-sdk/credential-provider-node", "@smithy/hash-node", "@smithy/signature-v4", "undici", "ws", "zod"] }, "sha512-MX2s3u2L5racTO0CC/SWpCOasJQBCJrqLKXK+l82cAhdeF8mPMBEe/gxMm0ZFa2xpKpOFLRjxv5afYEZbBXmbQ=="],
 

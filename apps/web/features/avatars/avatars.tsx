@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { agentPath, botsQuery, invalidateBots } from "@/features/bots/api";
 import type { Bot } from "@/features/bots/api";
 import { call, HttpError } from "@/lib/api";
-import { STATES } from "open-bot-avatar";
+import { STATES } from "@crumble/server/shared/mascot";
 import { BotAvatar } from "@/components/bot-avatar";
 import { AvatarEditor } from "./avatar-editor";
 

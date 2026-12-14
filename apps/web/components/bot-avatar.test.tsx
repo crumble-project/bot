@@ -1,14 +1,16 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { materialIds } from "open-bot-avatar";
-import { materials } from "open-bot-avatar/materials";
+import { materialIds } from "@crumble/server/shared/mascot";
+import { fluffy, glass } from "@orbiq-one/bot-mascot/mount";
 import { botMaterial } from "./bot-avatar";
 import { act } from "react";
 import { defaultAvatarDefinition } from "@crumble/server/contract/avatar";
 
 test.each(materialIds)("resolves %s to its renderer", (material) => {
   const look = { ...defaultAvatarDefinition("material"), material };
-  expect(botMaterial(look)).toBe(materials[material]);
+  expect(botMaterial(look)).toBe(
+    { flat: "flat" as const, fluffy, glass }[material],
+  );
 });
 
 test("draws avatars without a material flat", () => {
@@ -23,12 +25,28 @@ test("live animation stops for reduced motion and resumes when the preference cl
 
   const media = {
     matches: false,
+    removeEventListener: (_: string, fn: () => void) => changes.delete(fn),
     addEventListener: (_: string, fn: () => void) => changes.add(fn),
   };
 
   let nextFrame = 0;
 
+  class Context {
+    setTransform() {}
+    clearRect() {}
+    fill() {}
+    beginPath() {}
+    moveTo() {}
+    arcTo() {}
+    closePath() {}
+  }
+  Object.defineProperty(window.HTMLCanvasElement.prototype, "getContext", {
+    value: () => new Context(),
+    configurable: true,
+  });
   const values = {
+    CanvasRenderingContext2D: Context,
+    Path2D: class {},
     window,
     document: window.document,
     getComputedStyle: window.getComputedStyle.bind(window),

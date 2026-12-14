@@ -1,5 +1,9 @@
 import { useId, useState } from "react";
-import { examples, materialIds, validateAvatar } from "open-bot-avatar";
+import {
+  examples,
+  materialIds,
+  validateAvatar,
+} from "@crumble/server/shared/mascot";
 import { avatarDefinitionSchema } from "@crumble/server/contract/avatar";
 import type { BotAvatarDefinition } from "@crumble/server/contract/avatar";
 import { Button } from "@/components/ui/button";
