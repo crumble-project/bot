@@ -74,10 +74,8 @@ Keep the original hostname during migration if users need existing passkeys, whi
 
 ### Local development
 
-Use `bun run dev:emulate` for an isolated, credential-free profile with local identity and scripted model replies.
-Ordinary `bun run dev` still requires Authentik configuration.
-Local identity is allowed only in isolated development profiles or explicit programmatic tests with `identity: 'local'`.
-Missing Authentik configuration never enables a production fallback.
+`bun run dev` requires Authentik configuration. Programmatic tests can opt into local identity with `identity: 'local'`.
+Missing Authentik configuration never enables a fallback.
 
 ## Encryption Key
 

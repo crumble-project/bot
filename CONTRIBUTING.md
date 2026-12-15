@@ -73,18 +73,17 @@ You need:
 To start the server:
 
 1. [Fork the repository](https://github.com/crumble-project/bot/fork) and clone your fork.
-2. Install dependencies and start the server with file watching:
+2. [Configure Authentik](https://docs.crumbli.ng/self-hosting/configuration#authentik).
+3. Install dependencies and start the server with file watching:
 
    ```bash
    bun install
-   bun run dev:emulate
+   bun run dev
    ```
 
-3. Open `http://127.0.0.1:7338` and create an isolated local development account.
+4. Open your configured public URL and select **Sign in with Authentik**.
 
-This profile needs no identity or model credentials. Ordinary `bun run dev` requires
-[Authentik configuration](https://docs.crumbli.ng/self-hosting/configuration#authentik).
-Local identity is limited to isolated development profiles and explicit programmatic tests with `identity: 'local'`.
+To run bot chat, [connect a model provider](https://docs.crumbli.ng/getting-started/providers). Tests can opt into local identity with `identity: 'local'`.
 
 ## Repository layout
 
@@ -144,7 +143,7 @@ cd apps/site && bun install && bun run build
 - **Terminology:** follow [`GLOSSARY.md`](GLOSSARY.md). When a word in the docs or UI and a word in the code disagree, the glossary wins.
 - **Effect:** server code uses [Effect](https://effect.website). Read [`AGENTS.md`](AGENTS.md) and `apps/server/node_modules/effect/AGENTS.md` before you write Effect services or layers.
 - **Web UI components:** add shadcn components with `bun run ui:add`, as described in [`AGENTS.md`](AGENTS.md).
-- **Formatting and lint:** `bun run fix` formats with `bun fmt` and applies `oxlint` fixes. Lint uses [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config) in `oxlint.config.ts`, plus the repository's comment ban. `bun run lint:comments` checks tracked and nonignored source files, including tests and UI components. Record non-obvious decisions in `docs/adr/` instead of source comments. Keep tooling exceptions in configuration, not inline suppressions. See [the comment cleanup report](docs/comment-cleanup.md) and invoke `/delete-comment` for future cleanup.
+- **Formatting and lint:** `bun run fix` formats with `bun fmt` and applies `oxlint` fixes. Lint uses [`@cloudflare/oxlint-config`](https://github.com/cloudflare/oxlint-config) in `oxlint.config.ts`. Record non-obvious decisions in `docs/adr/` instead of source comments. Keep tooling exceptions in configuration, not inline suppressions. See [the comment cleanup report](docs/comment-cleanup.md) and invoke `/delete-comment` for future cleanup.
 - **Test speed:** the unit test suite in CI must finish in two minutes or less.
 - **Documentation:** when a change alters behavior, settings, endpoints, or UI labels described in the docs, update the matching page in [`apps/docs/content/`](apps/docs/content) in the same pull request and run `bun run check` in `apps/docs`.
 
@@ -169,7 +168,7 @@ The `commit-msg` hook checks each commit, and the PR title workflow checks pull 
 
 `bun install` configures Git to use [`.githooks/`](.githooks). Skip a hook once with `--no-verify`.
 
-- **`pre-commit`:** checks the Bun version, runs `agents:check`, `lint`, `format:check`, and `typecheck` on the whole tree.
+- **`pre-commit`:** checks the Bun version, and runs `lint`, `format:check`, and `typecheck` on the whole tree.
 - **`commit-msg`:** rejects a commit whose subject isn't a Conventional Commit. Merge, revert, `fixup!`, `squash!`, and `amend!` commits that Git writes are allowed.
 - **`pre-push`:** refuses the push if the working tree has uncommitted or untracked files, or if the pushed branch isn't checked out. It then runs the full PR suite against `origin/main`: `bun install --frozen-lockfile`, `bun run check`, and `apps/docs` / `apps/site` builds when those directories changed.
 
@@ -181,7 +180,7 @@ Store tables live in each feature's `schema.ts` or `schema.<part>.ts` under `app
 bun run --cwd apps/server db:generate --name short_description  # store.sqlite
 ```
 
-These wrappers forward options to Drizzle, then move statement separators into adjacent `statements.json` metadata. Keep each SQL file and its metadata together. Historical migration hashes and statement order remain unchanged. See [ADR 0023](docs/adr/0023-comment-free-migration-metadata.md).
+The generator forwards options to Drizzle, then moves statement separators into adjacent `statements.json` metadata. Keep each SQL file and its metadata together. Historical migration hashes and statement order remain unchanged. See [ADR 0023](docs/adr/0023-comment-free-migration-metadata.md).
 
 ## API contract
 

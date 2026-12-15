@@ -15,12 +15,11 @@ or each time a webhook arrives. Every bot can have automations, with no
 capability to turn on. For webhooks, see
 [Event automations](/concepts/event-automations).
 
-The easiest way to make one is to ask, such as "Every Monday at 9, summarize
-my open pull requests." You can also select **New automation** on the
-**Automations** page.
+Ask a bot to create or edit an automation. For example, “Every Monday at 9,
+summarize my open pull requests.”
 
-The page lists every automation with its schedule, next run, and status.
-Select an automation to edit it, or use its **More** menu to run, pause,
+The **Automations** page lists every automation with its schedule, next run, and status.
+Select an automation to see its details, or use its **More** menu to run, pause,
 resume, or delete it. The **Runs** tab lists recent runs: select a prompt run
 to open the bot's chat, or a script run to see its output.
 
@@ -31,7 +30,7 @@ When a run finds nothing you need to know, the bot reacts to the automation's
 message with 👍 instead of replying, and you get no notification. To hear from
 the bot after every run, say so in the prompt, such as "Send me the summary
 every morning, even when nothing changed." The same holds for the result of a
-script automation that succeeded, when **Send results to the chat** is on. A
+script automation that succeeded, when the bot receives the result. A
 script run that failed or timed out doesn't give the bot that option.
 
 A one-time automation that already ran doesn't run again when you edit, pause,
@@ -40,21 +39,23 @@ or resume it. To run it again, give it a new time or use **Run now**.
 ### Script Automations
 
 A script automation runs a shell command in its bot's
-[workspace](/concepts/workspaces) instead of sending a prompt. The installation must support direct workspace commands; coding jobs aren't required. A bot can create script automations only for itself. The
-command runs in `/workspace` with that bot's
-[credentials](/concepts/credentials).
+[workspace](/concepts/workspaces) instead of sending a prompt. Each run wakes the
+workspace if it's asleep and runs in `/workspace` with the bot's
+[credentials](/concepts/credentials). The server must support workspace commands.
+The script doesn't start a coding or desktop job. A bot can create script
+automations only for itself.
 
-| Setting                      | Behavior                                                                            |
-| ---------------------------- | ----------------------------------------------------------------------------------- |
-| Timeout                      | 600 seconds by default, from 1 to 3600. The process tree is killed when it expires. |
-| Output                       | The last 64 KiB and 2000 lines of combined output.                                  |
-| **Send results to the chat** | On by default. Runs post results unless the script signals no change.               |
-| Retention                    | Runs are kept for 90 days.                                                          |
+| Setting                         | Behavior                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------- |
+| Timeout                         | 600 seconds by default, from 1 to 3600. The process tree is killed when it expires. |
+| Output                          | The last 64 KiB and 2000 lines of combined output.                                  |
+| Send results to chat (`notify`) | On by default. Runs post results unless the script signals no change.               |
+| Retention                       | Runs are kept for 90 days.                                                          |
 
-To skip the model when nothing changes, keep **Send results to the chat** on.
+To skip the model when nothing changes, ask the bot to keep `notify` on.
 Have the script print only `CRUMBLE_NO_CHANGE` and exit with code `0` when the check finds nothing to report.
 Crumble saves the result in **Runs** without starting a chat turn.
-Empty output, additional messages on either output stream, truncated output, and failures still reach the bot.
+With `notify` on, empty output, additional messages on either output stream, truncated output, and failures still reach the bot.
 
 For example, ask your bot: “Check for new releases every hour with a script.
 Save the last release tag in your workspace. Only tell me when the tag changes or the check fails.”
@@ -64,9 +65,7 @@ recorded as interrupted and isn't resumed. Processes the command starts with
 `setsid` survive the timeout, so a script can leave something running on
 purpose.
 
-To turn a script automation back into a prompt, edit it on the
-**Automations** page, select **Prompt**, and enter a prompt. This works even
-when the server has no coding workspaces.
+To switch back to a prompt, ask the bot to change the automation and give it the new prompt.
 
 ## Messaging Other Bots
 
@@ -88,8 +87,8 @@ aliases, and explicit sender and channel restrictions. See
 ## MCP Integrations
 
 MCP servers give bots extra tools, like access to your calendar or issue
-tracker. Add servers in **Settings** > **Integrations**, then turn them on per
-bot under **Integrations**.
+tracker. Add servers in **Settings** > **MCP**. Choose which servers each bot uses
+under **Setup** > **Integrations** in the bot's profile.
 
 Crumble connects to MCP servers over HTTP or HTTPS and supports these sign-in
 methods:

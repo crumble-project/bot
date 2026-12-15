@@ -66,10 +66,8 @@ import { EventSources } from "../event-sources/event-sources";
 import { EventDispatcher } from "../automations/event-dispatcher";
 import { eventPayloadTools } from "../automations/event-tools";
 import type { ServerSettings } from "./server-settings";
-import type { EmulateProfile } from "../providers/emulate-profile";
 
 export type TenantOptions = {
-  emulate?: EmulateProfile | undefined;
   dataDir: string;
   oauthClient?: ClientDocument | undefined;
   workspaceEnv: Record<string, string | undefined>;
@@ -124,10 +122,6 @@ function accountLayer(options: TenantOptions, dataDir: string) {
         },
       };
 
-      if (options.emulate) {
-        return BotWorkspaces.layer(Effect.succeed(undefined));
-      }
-
       return BotWorkspaces.layer(
         options.workspaces ??
           acquireWorkspaces(() =>
@@ -146,7 +140,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
     Effect.gen(function* () {
       const installed = builtinPlugins({
         secret: secretText(yield* Secrets),
-        env: options.emulate ? {} : process.env,
+        env: process.env,
       });
 
       assertVendorIds(
@@ -162,11 +156,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   const models = Layer.unwrap(
     Effect.flatMap(Plugins, (installed) =>
       Effect.succeed(
-        ProviderModels.layer(
-          (credentials, contributions) =>
-            accountModels(credentials, contributions, options.emulate),
-          pluginProviders(installed),
-        ),
+        ProviderModels.layer(accountModels, pluginProviders(installed)),
       ),
     ),
   );

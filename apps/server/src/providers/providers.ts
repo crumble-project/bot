@@ -3,8 +3,6 @@ import type { CredentialStore, Models } from "@earendil-works/pi-ai";
 import { Context, Effect, Layer } from "effect";
 import { ProviderCredentials } from "./provider-credentials";
 import type { ProviderContribution } from "../plugins/plugins";
-import type { EmulateProfile } from "./emulate-profile";
-import { emulateModels } from "./emulate";
 
 type CatalogOptions = NonNullable<Parameters<typeof createModels>[0]>;
 
@@ -29,16 +27,13 @@ const catalog = (
 export const accountModels = (
   credentials: CredentialStore | undefined,
   contributions: ReadonlyArray<ProviderContribution>,
-  emulate?: EmulateProfile,
 ) =>
-  emulate
-    ? emulateModels(emulate.baseUrl)
-    : catalog(credentials, contributions, {
-        authContext: {
-          env: async () => {},
-          fileExists: async () => false,
-        },
-      });
+  catalog(credentials, contributions, {
+    authContext: {
+      env: async () => {},
+      fileExists: async () => false,
+    },
+  });
 
 export const hostModels = (
   credentials: CredentialStore | undefined,

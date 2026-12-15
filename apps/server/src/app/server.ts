@@ -1,13 +1,6 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { Predicate } from "effect";
-import { basename, dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { websocket } from "@hono/bun";
 import type { BunWebSocketData } from "@hono/bun";
 import { createAuth, trustedOriginsFor } from "./auth";
@@ -22,9 +15,6 @@ import {
   viewerPathOwner,
 } from "../bot-desktop/desktop-viewer";
 import { createTenant } from "./tenant";
-import { emulateDirectoriesOverlap } from "../providers/emulate-profile";
-import type { EmulateProfile } from "../providers/emulate-profile";
-import { validateEmulateBaseUrl } from "../providers/emulate";
 import { webUIRoutes } from "./web-ui";
 import {
   CLIENT_DOCUMENT_PATH,
@@ -143,7 +133,6 @@ async function closeTenants(tenants: Iterable<Promise<Tenant>>) {
 
 type ServerOptions = {
   identity?: AuthentikConfig | "local";
-  emulate?: EmulateProfile;
   dataDir?: string;
   hostname?: string;
   port?: number;
@@ -154,38 +143,7 @@ type ServerOptions = {
   ) => Effect.Effect<Workspaces | undefined, never, Scope.Scope>;
 };
 
-function canonicalPath(path: string): string {
-  return existsSync(path)
-    ? realpathSync(path)
-    : resolve(canonicalPath(dirname(path)), basename(path));
-}
-
 function listenSettings(options: ServerOptions) {
-  if (options.emulate) {
-    validateEmulateBaseUrl(options.emulate.baseUrl);
-    const root = resolve(import.meta.dir, "../../../..");
-
-    const dataDir = resolve(
-      options.dataDir ?? resolve(root, ".cache/emulate/data"),
-    );
-
-    const ordinary = canonicalPath(resolve(root, "data"));
-    const actual = canonicalPath(dataDir);
-
-    if (emulateDirectoriesOverlap(actual, ordinary)) {
-      throw new Error(
-        "Emulate cannot use or overlap the ordinary data directory",
-      );
-    }
-
-    return {
-      dataDir,
-      publicUrl: undefined,
-      hostname: "127.0.0.1",
-      port: options.port ?? 7338,
-    };
-  }
-
   return {
     dataDir: resolve(
       options.dataDir ?? process.env["CRUMBLE_DATA_DIR"] ?? "./data",
@@ -273,12 +231,9 @@ function tenantPool(pool: {
         dataDir: userDir,
         tenantId: userId,
         oauthClient,
+        workspaceEnv: options.workspaceEnv ?? process.env,
         workspaceTemplateDir: join(dataDir, "workspace-template"),
-        workspaceEnv: options.emulate
-          ? {}
-          : (options.workspaceEnv ?? process.env),
-        workspaces: options.emulate ? undefined : options.workspaces?.(userId),
-        emulate: options.emulate,
+        workspaces: options.workspaces?.(userId),
         serverSettings,
       });
       tenants.set(userId, pending);
@@ -574,12 +529,10 @@ async function connectAccounts(
 export async function startServer(options: ServerOptions = {}) {
   const { dataDir, publicUrl, hostname, port } = listenSettings(options);
 
-  if (!options.emulate) {
-    assertWorkspaceBackend(options.workspaceEnv ?? process.env);
-  }
+  assertWorkspaceBackend(options.workspaceEnv ?? process.env);
 
   const identity =
-    options.emulate || options.identity === "local"
+    options.identity === "local"
       ? undefined
       : (options.identity ?? authentikConfig(process.env));
 
@@ -622,11 +575,9 @@ export async function startServer(options: ServerOptions = {}) {
   try {
     server = serve(requestHandler(state, pool, oauthClient), hostname, port);
 
-    const origin = options.emulate
-      ? server.url.origin
-      : new URL(
-          publicUrl ?? process.env["BETTER_AUTH_URL"] ?? server.url.origin,
-        ).origin;
+    const origin = new URL(
+      publicUrl ?? process.env["BETTER_AUTH_URL"] ?? server.url.origin,
+    ).origin;
 
     state.trustedOrigins = trustedOriginsFor(origin);
     state.ready = connectAccounts(state, pool, dataDir, origin, identity);

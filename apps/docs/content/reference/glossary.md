@@ -5,13 +5,11 @@ sidebar:
   order: 2
 ---
 
-> Desktop jobs don't fill logins at present. Login filling describes a retained domain contract.
-
 These definitions are copied from the canonical [glossary](https://github.com/crumble-project/bot/blob/main/GLOSSARY.md) in `crumble-project/bot`. If they differ, that file wins.
 
 ### Bot
 
-An independently configured assistant with its own identity, memory, capabilities, and responsibilities.
+An assistant with its own identity, memory, and responsibilities. Enabling workspaces on the server enables coding and desktop jobs for every bot.
 
 Avoid: Persona, session.
 
@@ -83,7 +81,7 @@ Avoid: Auto-save, self-update.
 
 ### Coding job
 
-Work a bot hands to a separate agent in its workspace, for work that runs beside the chat: several tasks at once, or one that would block the chat for long. The job's answer returns to the bot's chat.
+Background work a bot gives to a separate agent in its workspace. The agent gets the task, standing instructions, and memory, but not the chat history, and reports back through the bot.
 
 Avoid: Subagent, session, sub-chat.
 
@@ -95,7 +93,7 @@ Avoid: Task, scheduled task, routine, cron job.
 
 ### Script automation
 
-An automation that runs a shell command in its bot's workspace instead of sending a prompt to the bot chat. Script automations require a configured coding workspace. A bot can create them only for itself.
+An automation that runs a shell command in the bot's workspace without first sending a prompt to the bot chat. A bot can create one only for itself, and the command runs without a coding job.
 
 Avoid: Script task, cron job, routine, script job.
 
@@ -119,7 +117,7 @@ Avoid: Library file, file description.
 
 ### Workspace
 
-A bot's persistent files, on a disk only that bot and its jobs can reach. When workspaces are configured, a bot reads, edits, and runs commands there itself, in its bot chat, and its jobs work there too. The machine running them starts and stops as needed.
+A bot's private working environment, where the bot and its jobs share files and run commands. The files persist when the workspace stops.
 
 Avoid: Sandbox, container, VM (in product language).
 
@@ -149,7 +147,7 @@ Avoid: Machine user, service account, bot user.
 
 ### Login
 
-A username and password, with an optional one-time code, that a bot's desktop jobs can fill into web pages on given hosts. Unlike a credential's, the value enters the workspace, in the page it is filled into; the password never reaches the bot's model or transcript.
+A username and password, optionally with a one-time code, saved for one bot and a list of hosts. Desktop jobs currently can't fill saved logins.
 
 Avoid: Account, saved password (in product language).
 
@@ -161,7 +159,7 @@ Avoid: Vault provider, secret store.
 
 ### Bot desktop
 
-A bot's own graphical desktop, with a browser and apps, inside its workspace. Not the Crumble desktop client.
+A graphical desktop with a browser and apps inside a bot's workspace. Every workspace includes a desktop.
 
 Avoid: Den, bot screen, virtual desktop, computer.
 

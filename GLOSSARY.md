@@ -7,7 +7,7 @@ This is the canonical glossary for every Crumble repository. Other repositories 
 ## Language
 
 **Bot**:
-An independently configured assistant with its own identity, memory, capabilities, and responsibilities.
+An assistant with its own identity, memory, and responsibilities. Enabling workspaces on the server enables coding and desktop jobs for every bot.
 _Avoid_: Persona, session
 
 **Bot request**:
@@ -95,7 +95,7 @@ A change a bot or its review made to its memory, recorded with its source and re
 _Avoid_: Auto-save, self-update
 
 **Coding job**:
-Work a bot hands to a separate agent in its workspace, for work that runs beside the chat: several tasks at once, or one that would block the chat for long. A coding job cannot ask questions: it reports what it needs, and the bot asks the owner. The job starts with the bot's standing instructions and memory, but not the chat's messages, so the bot gives it the whole task. It uses skills as files in the workspace. The job's answer returns to the bot's chat.
+Background work a bot gives to a separate agent in its workspace. The agent gets the task, standing instructions, and memory, but not the chat history, and reports back through the bot.
 _Avoid_: Subagent, session, sub-chat
 
 **Reporter**:
@@ -107,7 +107,7 @@ A prompt a bot receives once at a set time, repeatedly on a schedule, or wheneve
 _Avoid_: Task, scheduled task, routine, cron job
 
 **Script automation**:
-An automation that runs a shell command in its bot's workspace instead of sending a prompt to the bot chat. Only a bot with coding jobs has script automations, and only for itself.
+An automation that runs a shell command in the bot's workspace without first sending a prompt to the bot chat. A bot can create one only for itself, and the command runs without a coding job.
 _Avoid_: Script task, cron job, routine, script job
 
 **Event relay**:
@@ -119,7 +119,7 @@ One webhook address on the event relay, named by the owner and usable by every b
 _Avoid_: Webhook, hook, trigger
 
 **Workspace**:
-A bot's persistent files, on a disk only that bot and its jobs can reach. A bot with coding reads, edits, and runs commands there itself, in its bot chat, and its jobs work there too. The machine running them starts and stops as needed.
+A bot's private working environment, where the bot and its jobs share files and run commands. The files persist when the workspace stops.
 _Avoid_: Sandbox, container, VM (in product language)
 
 **Workspace notes**:
@@ -147,7 +147,7 @@ A GitHub user the owner creates for bots and adds to Crumble with a personal acc
 _Avoid_: Machine user, service account, bot user
 
 **Login**:
-A username and password, with an optional one-time code, that a bot's desktop jobs can fill into web pages on given hosts. Unlike a credential's, the value enters the workspace, in the page it is filled into; the password never reaches the bot's model or transcript.
+A username and password, optionally with a one-time code, saved for one bot and a list of hosts. Desktop jobs currently can't fill saved logins.
 _Avoid_: Account, saved password (in product language)
 
 **Password manager**:
@@ -163,7 +163,7 @@ The default web search provider, which spreads each account's searches across se
 _Avoid_: Free tier, keyless provider
 
 **Bot desktop**:
-A bot's own graphical desktop, with a browser and apps, inside its workspace. Not the Crumble desktop client.
+A graphical desktop with a browser and apps inside a bot's workspace. Every workspace includes a desktop.
 _Avoid_: Den, bot screen, virtual desktop, computer
 
 **Desktop job**:

@@ -15,7 +15,9 @@ The original inventory contained 1,398 JS/TS comments across 398 files and 303 c
 - **831 fewer source/configuration lines net**, after adding enforcement and migration metadata.
 - The repository as a whole grows by roughly 1,500 lines because the audit and ADRs preserve knowledge outside source. Gross comment deletion is not net repository shrinkage.
 
-## Enforcement
+## Enforcement at the time of cleanup
+
+The repository no longer runs this check. The following describes the original tooling.
 
 `bun run lint:comments` runs the comment ban; `bun run lint` and `bun run check` include it.
 

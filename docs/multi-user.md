@@ -14,7 +14,7 @@ Claude Code uses `CRUMBLE_DATA_DIR/users/USER_ID/claude` for its account-specifi
 
 Browser sessions use HTTP-only cookies; writes require the configured `Origin`.
 
-Local identity is limited to isolated development profiles, such as `bun run dev:emulate`, and explicit programmatic tests with `identity: 'local'`. Ordinary `bun run dev` requires Authentik configuration; missing configuration fails startup.
+Programmatic tests can opt into local identity with `identity: 'local'`. `bun run dev` fails to start without Authentik configuration.
 
 ## Claude Code sign-in
 

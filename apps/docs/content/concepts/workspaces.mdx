@@ -6,12 +6,12 @@ sidebar:
 ---
 
 A bot can use workspace tools directly in its chat, and start coding jobs
-for work that runs beside the chat. On a server with a bot desktop, it can
+for work that runs beside the chat. It can
 also start desktop jobs for work that needs a screen.
 
-Each bot has a **workspace**: a Linux machine with a persistent `/workspace`
-disk private to that bot. The machine starts when a workspace tool needs it
-and stops when it's idle. Files on the disk stay.
+When the server supports workspaces, each bot gets a private Linux **workspace**.
+Using a workspace tool, sending an attachment, running a script, or opening the
+bot desktop can wake it. The machine stops when idle. Files in `/workspace` persist.
 
 | Comes with                                                     | Doesn't come with                            |
 | -------------------------------------------------------------- | -------------------------------------------- |
@@ -72,18 +72,17 @@ file's location, so chatting never starts the machine just to read notes.
 
 ## Jobs
 
-| Job             | Purpose                                                          | Available                         |
-| --------------- | ---------------------------------------------------------------- | --------------------------------- |
-| **Coding job**  | Edit files and run shell commands beside the chat.               | When the bot has a workspace      |
-| **Desktop job** | Operate a graphical desktop with a browser, mouse, and keyboard. | When the server has a bot desktop |
+| Job             | Purpose                                                          | Available                           |
+| --------------- | ---------------------------------------------------------------- | ----------------------------------- |
+| **Coding job**  | Edit files and run shell commands beside the chat.               | When the server supports workspaces |
+| **Desktop job** | Operate a graphical desktop with a browser, mouse, and keyboard. | When the server supports workspaces |
 
 ## Coding jobs
 
 A coding job is a separate background agent with its own conversation. It
 works in the bot's `/workspace` with file reading, writing, editing, and shell
 commands, plus workspace skills and web search. Coding jobs need only a
-configured workspace: there is nothing else to set up. A bot without a
-workspace has no coding jobs.
+configured workspace: there is nothing else to set up.
 
 The bot starts a job and gives it a name of lowercase letters, digits, and
 hyphens. The job starts with the bot's standing instructions and memory.
@@ -123,8 +122,7 @@ also download the job's transcript from the pane.
 ## Desktop jobs
 
 A desktop job is a separate background agent with its own conversation. It
-operates the bot desktop with mouse and keyboard and web search. It has no file or shell tools of its own. Desktop jobs need only
-a server with a bot desktop: there is nothing else to set up. See
+operates the bot desktop with mouse and keyboard and web search. It has no file or shell tools of its own. Every workspace includes a desktop. You don’t need to configure it separately. See
 [Set up workspaces](/self-hosting/workspaces).
 
 Desktop jobs work like coding jobs. The bot starts a job, names it with
@@ -138,8 +136,8 @@ whether it's working or idle. A job survives a server restart.
 Only one desktop job works at a time for each bot. If the bot starts or
 messages a second job while another works, it's refused.
 
-The bot desktop starts when a desktop job starts working, and the workspace
-stays awake while the job works.
+Each bot's display starts with its workspace,
+even if a script wakes it. A desktop job keeps the workspace awake while it works.
 
 A desktop job runs with the bot's desktop job model, which you set in the
 bot's profile. Without one, the job uses the bot's chat model.

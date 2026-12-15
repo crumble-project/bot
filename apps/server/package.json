@@ -8,7 +8,7 @@
     "./*": "./src/*.ts"
   },
   "scripts": {
-    "db:generate": "bun ../../tools/generate-migrations.ts"
+    "db:generate": "bun drizzle/generate.ts"
   },
   "dependencies": {
     "@1password/sdk": "0.6.0",

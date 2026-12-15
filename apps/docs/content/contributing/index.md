@@ -33,52 +33,20 @@ Server code uses [Effect](https://effect.website). Read `AGENTS.md`
 before changing it. [Architecture](/contributing/architecture) shows how the
 pieces fit.
 
-## Run credential-free local development
+## Run the server locally
 
-Use Bun 1.4.4 and Node.js 24 or later. Bot chat runs in-process on Pi, without a separate agent binary or runtime selector. From the `bot` root:
-
-1. Start Crumble and Emulate:
+1. Install the Bun version in `.bun-version`.
+2. [Configure Authentik](/self-hosting/configuration#authentik).
+3. Install dependencies and start the server with file watching from the `bot` root:
 
    ```bash
-   bun run dev:emulate
+   bun install
+   bun run dev
    ```
 
-2. Open `http://127.0.0.1:7338`.
-3. Create a local development account, or sign in to an existing account in this isolated profile.
-4. Create a bot with the preconfigured **Emulate (local)** provider and one of the scenario models.
-5. Send the bot a message.
+4. Open your configured public URL and select **Sign in with Authentik**.
 
-Emulate returns scripted responses through Pi's real HTTP transport, without provider keys or model inference.
-The model picker offers only these local scenarios:
-
-| Model          | Behavior                                                                                |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `local-reply`  | Returns a fixed reply.                                                                  |
-| `local-stream` | Streams a fixed reply incrementally.                                                    |
-| `local-tool`   | Calls the actual `history_search` tool, receives its result, and returns a final reply. |
-| `local-error`  | Returns a provider error with HTTP status `400`.                                        |
-| `local-stall`  | Stalls the stream for 30 seconds. As the owner, select **Stop** to cancel it.           |
-
-Account and chat data persist in `.cache/emulate/data` between runs. This directory is not automatically reset.
-The profile never opens the ordinary `data` directory or imports its saved provider credentials.
-Emulator state resets on restart. Press `Ctrl+C` to close Crumble and the emulator services owned by the command.
-
-If Emulate is unavailable or a request does not match a scenario, the operation fails visibly.
-Fallback to a live model provider is forbidden.
-
-This profile does not provide workspaces or emulate GitHub, Google Workspace, payments, or other services.
-It is not a full network sandbox: integrations you enable manually can make external requests.
-
-Run emulator-backed verification separately:
-
-```bash
-bun run check:emulate
-```
-
-This command is local-only. It does not run in CI, default tests, or `bun run check`.
-Existing `fauxProvider` tests are retained. Ordinary `bun run dev` and `bun run start` require
-[Authentik configuration](/self-hosting/configuration#authentik) and fail startup without it.
-Local identity is limited to isolated development profiles and explicit programmatic tests with `identity: 'local'`.
+To run bot chat, [connect a model provider](/getting-started/providers). Tests can opt into local identity with `identity: 'local'`.
 
 ## Running the Checks
 
@@ -96,7 +64,7 @@ hooks require the Bun version in `.bun-version`, which CI also uses. Skip them o
 
 | Hook           | Runs                                                                                                                                                                                                                                                                    |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Commit         | Generates and stages OpenAPI artifacts from staged sources, then runs the steering-file path check, lint, format check, and typecheck on the whole tree.                                                                                                                |
+| Commit         | Checks the Bun version, then runs lint, format check, and typecheck on the whole tree.                                                                                                                                                                                  |
 | Commit message | Rejects a commit subject that isn't a Conventional Commit, such as `feat(web): add bot avatars`. Pull request titles get the same check in CI.                                                                                                                          |
 | Push           | Runs the PR checks against the pushed commit and a freshly fetched `origin/main` (`bun install --frozen-lockfile`, `bun run check`, contract validation and compatibility, and `apps/docs` / `apps/site` when changed). Refuses dirty trees or un-checked-out branches. |
 

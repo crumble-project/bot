@@ -15,7 +15,7 @@ all from one process.
 | Runtime     | Docker, or Bun 1.4 or later                                  |
 | Workspaces  | Optional. See [Set Up Workspaces](/self-hosting/workspaces). |
 
-Without workspaces, bots still chat, remember, and run automations. They just
+Without workspaces, bots still chat, remember, and run prompt automations. They just
 can't edit files, run commands, or use a desktop.
 
 ## Install
@@ -23,8 +23,7 @@ can't edit files, run commands, or use a desktop.
 Configure [Authentik](/self-hosting/configuration#authentik) first. Normal server startup requires its full issuer URL, client ID, and client secret.
 Set `CRUMBLE_PUBLIC_URL` to your HTTPS origin and register its `/api/auth/callback/authentik` callback in Authentik.
 
-Choose Docker or Bun. The server listens on `127.0.0.1:7337`. For credential-free local development, use
-[`bun run dev:emulate`](/contributing#run-credential-free-local-development) instead.
+Choose Docker or Bun. The server listens on `127.0.0.1:7337`.
 
 ### The Published Image
 

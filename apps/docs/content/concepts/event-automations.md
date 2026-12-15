@@ -81,8 +81,7 @@ Sources with **None** accept requests as before: their address is the only check
 
 ## Create an event automation
 
-On the **Automations** page, select **New automation**. Under **When**, select
-**Event** and pick a source. You can also ask a bot, such as
+Ask a bot to create an automation and name the event source. For example:
 "When an issue arrives from GitHub issues, label and summarize it."
 
 Every event from the source starts every enabled automation that uses it.

@@ -11,7 +11,7 @@ its instructions pay off for months.
 1. In the web app, click **+** next to **Bots** in the sidebar, then choose
    **Start from scratch**. To import a profile folder instead, see
    [Move a bot profile](#move-a-bot-profile).
-2. Enter a name at the top of the page. The name, **Bot actions** menu, and
+2. Enter a name at the top of the page. The name and
    **Create bot** button stay in view on both tabs.
 3. On the **Profile** tab, write a description and the bot's instructions: who
    it is, what it's responsible for, and how it should talk to you. The text
@@ -34,10 +34,9 @@ The folder also includes `MEMORY.md` and `avatar.json`. You can read these files
 Workspace skills stay on the workspace disk and aren't included.
 
 - To create a separate bot, click **+** next to **Bots**, choose **Import from folder**, and select the extracted directory.
-  Use a folder of up to 512 files and 8 MiB. The bot is active as soon as it's imported. Review its model and integrations.
+  Use a folder of up to 512 files and 8 MiB. The bot is active as soon as it's imported. It uses default model settings and starts without MCP integrations.
 - To replace the original bot’s profile, keep `revision.txt` unchanged and
-  select **Update from folder** in that bot’s **Bot actions** menu. Choose the extracted directory and confirm with **Replace profile**. This replaces its profile. Its workspace files, chat, and host
-  settings stay in place.
+  select **Update from folder** in that bot’s **Bot actions** menu. Choose the extracted directory and confirm with **Replace profile**. This replaces its profile. Its workspace files, chat, model settings, and integrations stay in place.
 - If Crumble reports a conflict, keep your edited folder. Download the latest
   version, compare the two, and apply your edits to the new download.
 

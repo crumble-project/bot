@@ -2,7 +2,7 @@
 
 Self-hosted AI bots with persistent memory, continuous chats, and isolated workspaces, built on Bun, SQLite, and Pi Durable.
 
-Bot chat uses workspace tools directly, and a bot with a workspace can start coding jobs that work in the background. On a server with a bot desktop, a bot can also start desktop jobs that operate a graphical desktop with mouse and keyboard.
+When the server supports workspaces, every bot can use workspace tools in chat and start coding jobs in the background. Each workspace includes a desktop, so every bot can also start desktop jobs.
 
 On **Send**, the server copies chat attachments into the bot's workspace at `/workspace/attachments/<id>/<safe name>`. Bots and jobs use ordinary workspace tools; original uploads remain available for transcript downloads. Existing uploads aren't migrated or copied into workspaces.
 
@@ -10,14 +10,16 @@ Documentation lives at [docs.crumbli.ng](https://docs.crumbli.ng) ([`apps/docs`]
 
 ## Quick start
 
-Requires Bun (see [`.bun-version`](.bun-version)):
+Install the Bun version in [`.bun-version`](.bun-version) and [configure Authentik](https://docs.crumbli.ng/self-hosting/configuration#authentik).
+Then install dependencies and start Crumble:
 
 ```bash
 bun install
-bun run dev:emulate
+bun run dev
 ```
 
-Open `http://127.0.0.1:7338` to create an isolated local development account. This profile needs no identity or model credentials. Normal `bun run dev` and production startup require [Authentik configuration](https://docs.crumbli.ng/self-hosting/configuration#authentik). For Docker, workspaces, environment variables, and backups, see [Install the Server](https://docs.crumbli.ng/getting-started/server) and [Configuration](https://docs.crumbli.ng/self-hosting/configuration).
+Open your configured public URL and select **Sign in with Authentik**. To run bot chat, [connect a model provider](https://docs.crumbli.ng/getting-started/providers).
+For Docker and workspace setup, see [Install the server](https://docs.crumbli.ng/getting-started/server).
 
 ## Develop
 

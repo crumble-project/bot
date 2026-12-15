@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { z } from "zod";
 
 const marker = "--> statement-breakpoint";
@@ -106,4 +106,25 @@ function visit(directory: string) {
   }
 }
 
-visit(join(import.meta.dir, "../apps/server/drizzle"));
+const exitCode = await Bun.spawn(
+  [
+    "bunx",
+    "--no-install",
+    "drizzle-kit",
+    "generate",
+    "--config",
+    "drizzle.store.config.ts",
+    ...process.argv.slice(2),
+  ],
+  {
+    cwd: resolve(import.meta.dir, ".."),
+    stdin: "inherit",
+    stdout: "inherit",
+    stderr: "inherit",
+  },
+).exited;
+if (exitCode !== 0) {
+  process.exit(exitCode);
+}
+
+visit(import.meta.dir);
