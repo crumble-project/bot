@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAuth } from "./auth";
 import { authentikConfig } from "./authentik";
+import { startServer } from "./server";
+import { returnPath } from "../../../web/lib/session";
 
 const origin = "http://localhost:7337";
 const password = "correct horse battery";
@@ -320,5 +322,116 @@ test("rejects nonce mismatch and missing ID tokens", async () => {
   } finally {
     accounts.close();
     fixture.server.stop(true);
+  }
+});
+
+test("desktop sign-in returns through /connect and Authentik to the consent page", async () => {
+  const fixture = provider();
+  const dataDir = mkdtempSync(join(tmpdir(), "authentik-desktop-"));
+  const running = await startServer({
+    dataDir,
+    port: 0,
+    identity: fixture.identity,
+  });
+  const base = running.server.url;
+  const serverOrigin = new URL(base).origin;
+  try {
+    const started = await fetch(new URL("/api/desktop/start", base), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    const { deviceCode, userCode } = (await started.json()) as {
+      deviceCode: string;
+      userCode: string;
+    };
+    const verify = `/api/desktop/verify?code=${userCode}`;
+
+    const anonymous = await fetch(new URL(verify, base), {
+      redirect: "manual",
+    });
+    expect(anonymous.status).toBe(302);
+    const connect = new URL(anonymous.headers.get("location")!, base);
+    expect(connect.pathname).toBe("/connect");
+    const next = connect.searchParams.get("next");
+    expect(returnPath(next)).toBe(verify);
+
+    const social = await fetch(new URL("/api/auth/sign-in/social", base), {
+      method: "POST",
+      headers: { origin: serverOrigin, "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: "authentik",
+        callbackURL: returnPath(next),
+        errorCallbackURL: "/connect?error=authentik",
+        disableRedirect: true,
+      }),
+    });
+    expect(social.status).toBe(200);
+    const authorization = new URL(
+      ((await social.json()) as { url: string }).url,
+    );
+    fixture.state.nonce = authorization.searchParams.get("nonce")!;
+    const callback = await fetch(
+      new URL(
+        `/api/auth/callback/authentik?state=${authorization.searchParams.get("state")}&code=code`,
+        base,
+      ),
+      {
+        headers: { cookie: cookies(social), "sec-fetch-site": "cross-site" },
+        redirect: "manual",
+      },
+    );
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("location")).toBe(verify);
+    const cookie = cookies(callback);
+
+    const consent = await fetch(new URL(verify, base), {
+      headers: { cookie, "sec-fetch-site": "cross-site" },
+    });
+    expect(consent.status).toBe(200);
+    const csrf = (await consent.text()).match(
+      /name="csrf" value="([^"]+)"/,
+    )?.[1];
+    const approve = await fetch(new URL("/api/desktop/verify", base), {
+      method: "POST",
+      headers: {
+        cookie,
+        origin: serverOrigin,
+        "sec-fetch-site": "same-origin",
+      },
+      body: new URLSearchParams({
+        code: userCode,
+        csrf: csrf ?? "",
+        decision: "approve",
+      }),
+    });
+    expect(approve.status).toBe(200);
+
+    const granted = await fetch(new URL("/api/desktop/token", base), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deviceCode }),
+    });
+    expect(granted.status).toBe(200);
+    const { token } = (await granted.json()) as { token: string };
+    const desktop = { authorization: `Bearer ${token}` };
+    expect(
+      (await fetch(new URL("/v1/agents", base), { headers: desktop })).status,
+    ).toBe(200);
+    expect(
+      (
+        await fetch(new URL("/api/auth/sign-out", base), {
+          method: "POST",
+          headers: desktop,
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await fetch(new URL("/v1/agents", base), { headers: desktop })).status,
+    ).toBe(401);
+  } finally {
+    await running.close();
+    fixture.server.stop(true);
+    rmSync(dataDir, { recursive: true, force: true });
   }
 });

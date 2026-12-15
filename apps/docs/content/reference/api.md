@@ -26,6 +26,17 @@ There is no production user CRUD, invite API, or sign-up setting. Admin access f
 Browsers use the `better-auth.session_token` cookie. Cookie-authenticated writes require an `Origin` matching the server's configured address.
 Signing out ends the Crumble session, not the global Authentik session.
 
+### Desktop sign-in
+
+Cortex uses the same Crumble origin for browser approval and API calls. Route `/api/desktop/` to the Crumble server alongside `/api/auth/`.
+
+1. Send `POST /api/desktop/start` with `{}`. Keep `deviceCode` private and display `userCode` in the desktop app.
+2. Open `/api/desktop/verify?code=USER_CODE` in the browser. Approve only if the displayed code matches the desktop app.
+3. Send `POST /api/desktop/token` with `{"deviceCode":"DEVICE_CODE"}` every three seconds. Stop after five minutes. HTTP 202 means pending, 403 means denied, and 410 means expired or already used.
+4. On HTTP 200, use the returned `token` as a bearer token for `/v1` requests. Send `POST /api/auth/sign-out` with that token to end only the desktop session.
+
+Pending approvals live in memory. A restart cancels them. If you run multiple server instances, route all steps to the same instance.
+
 ### Access checks
 
 Crumble introspects OAuth tokens approximately every 60 seconds; disablement and revocation are not instantaneous.

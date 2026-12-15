@@ -10,6 +10,11 @@ import { accountDir, accountsDir } from "./data-dir";
 import { DataDirLocked, lockDataDir } from "./data-lock";
 import { adminAPI } from "./admin-api";
 import {
+  DESKTOP_PREFIX,
+  DESKTOP_VERIFY_PATH,
+  desktopLogin,
+} from "./desktop-login";
+import {
   novncResponse,
   VIEWER_PREFIX,
   viewerPathOwner,
@@ -33,8 +38,10 @@ import { logError, logInfo } from "../shared/process-log";
 
 const TENANT_PREFIXES = ["/v1/", `${VIEWER_PREFIX}/`, "/api/auth/"];
 
+const ROUTED_PREFIXES = [...TENANT_PREFIXES, DESKTOP_PREFIX];
+
 const SERVER_PATHS = [
-  ...TENANT_PREFIXES.map((prefix) => `${prefix}*`),
+  ...ROUTED_PREFIXES.map((prefix) => `${prefix}*`),
   "/health",
   "/openapi.json",
   CLIENT_DOCUMENT_PATH,
@@ -69,7 +76,10 @@ function hostedResponse(
   return undefined;
 }
 
-const SIGN_IN_NAVIGATION_PATHS = new Set(["/api/auth/callback/authentik"]);
+const SIGN_IN_NAVIGATION_PATHS = new Set([
+  "/api/auth/callback/authentik",
+  DESKTOP_VERIFY_PATH,
+]);
 
 function untrustedOrigin(
   request: Request,
@@ -159,6 +169,7 @@ type Accounts = Awaited<ReturnType<typeof createAuth>>;
 type ServerState = {
   identity?: Accounts;
   admin?: ReturnType<typeof adminAPI>;
+  desktop?: ReturnType<typeof desktopLogin>;
   accessTimer?: ReturnType<typeof setInterval>;
   accessSweep?: Promise<void>;
   closed: boolean;
@@ -412,7 +423,7 @@ const requestHandler =
       return hosted;
     }
 
-    if (!TENANT_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+    if (!ROUTED_PREFIXES.some((prefix) => path.startsWith(prefix))) {
       return new Response("Not found", { status: 404 });
     }
     const requestOrigin = request.headers.get("origin");
@@ -427,6 +438,13 @@ const requestHandler =
       untrustedOrigin(request, requestOrigin, state.trustedOrigins)
     ) {
       return Response.json({ error: "Untrusted origin" }, { status: 403 });
+    }
+
+    if (path.startsWith(DESKTOP_PREFIX)) {
+      if (!state.desktop || state.closed) {
+        return closing();
+      }
+      return state.desktop(request, path);
     }
 
     if (path.startsWith("/api/auth/admin/")) {
@@ -507,6 +525,17 @@ async function connectAccounts(
     origin: () => origin,
     removeAccount: pool.removeAccount,
     outdatedWorkspaces: pool.outdatedWorkspaces,
+  });
+  const accounts = state.identity;
+  const { internalAdapter } = await accounts.auth.$context;
+  state.desktop = desktopLogin({
+    trustedOrigins: () => state.trustedOrigins,
+    getSession: (headers) => accounts.auth.api.getSession({ headers }),
+    checkAccess: (userId) => accounts.checkAccess(userId),
+    createSession: (userId) =>
+      internalAdapter.createSession(userId, false, {
+        userAgent: "Cortex desktop",
+      }),
   });
   if (identity) {
     await sweepAccess(state, pool);
