@@ -65,6 +65,7 @@ async function consentPage(running: Running, cookie: string, userCode: string) {
   );
   expect(response.status).toBe(200);
   expect(response.headers.get("x-frame-options")).toBe("DENY");
+  expect(response.headers.get("referrer-policy")).toBe("same-origin");
   const html = await response.text();
   expect(html).toContain(`<code>${userCode}</code>`);
   expect(html).toContain("owner@example.test");
@@ -112,6 +113,10 @@ test.serial(
       expect(
         (await decide(running, cookie, approve, {})).status,
         "missing Origin",
+      ).toBe(403);
+      expect(
+        (await decide(running, cookie, approve, { origin: "null" })).status,
+        "opaque Origin",
       ).toBe(403);
       expect(
         (

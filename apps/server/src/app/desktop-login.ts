@@ -50,7 +50,8 @@ function page(title: string, body: string, status = 200) {
         "Content-Security-Policy":
           "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         "X-Frame-Options": "DENY",
-        "Referrer-Policy": "no-referrer",
+        // no-referrer makes browsers send Origin: null on the approval form POST.
+        "Referrer-Policy": "same-origin",
       },
     },
   );
