@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { Deferred, Effect } from "effect";
+import { GUEST_AXON, WORKSPACE_PATH } from "../../workspace-image/guest";
 import {
   MachineWorkspaces,
+  axonGuestCommand,
   prepareGuest,
   type GuestOps,
   type WorkspaceMachine,
@@ -16,14 +21,17 @@ function fakeMachines(fail?: "desktop" | "stream") {
   const booted: string[] = [];
   const removed: string[] = [];
   const stopped: string[] = [];
+  const streams: string[][] = [];
   const stopping = Deferred.makeUnsafe<void>();
 
   const machine = (image: string): WorkspaceMachine => ({
     image,
     isAlive: Effect.succeed(true),
     desktopReady: Effect.void,
-    stream: (command) =>
-      fail === "stream"
+    stream: (command, args) => {
+      streams.push([command, ...args]);
+
+      return fail === "stream"
         ? Effect.fail(
             new WorkspaceStreamFailed({
               message: `${command} did not start`,
@@ -34,7 +42,8 @@ function fakeMachines(fail?: "desktop" | "stream") {
             write: async () => undefined,
             end: async () => undefined,
             output: (async function* () {})(),
-          }),
+          });
+    },
     sync: Effect.void,
     stop: Effect.sync(() => void stopped.push(image)).pipe(
       Effect.andThen(Deferred.succeed(stopping, undefined)),
@@ -61,7 +70,7 @@ function fakeMachines(fail?: "desktop" | "stream") {
       }),
   };
 
-  return { machines, booted, stopped, stopping, removed };
+  return { machines, booted, stopped, stopping, removed, streams };
 }
 
 const failureOf = <A, E extends { _tag: string }>(
@@ -193,6 +202,83 @@ test("closed workspaces boot nothing more", async () => {
     "WorkspacesClosed",
   );
   expect(booted).toEqual([]);
+});
+
+describe("the Axon guest", () => {
+  const withGuestBin = async <A>(run: () => Promise<A>) => {
+    const dir = await mkdtemp(path.join(tmpdir(), "axon-guest-bin-"));
+    const bin = path.join(dir, "axon");
+    await writeFile(bin, "");
+    process.env["CRUMBLE_AXON_GUEST_BIN"] = bin;
+
+    try {
+      return await run();
+    } finally {
+      delete process.env["CRUMBLE_AXON_GUEST_BIN"];
+      await rm(dir, { recursive: true, force: true });
+    }
+  };
+
+  test("the command runs the guest in the workspace with only the given environment", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "axon-guest-command-"));
+    await writeFile(path.join(dir, "guest"), "pwd\nenv\n");
+    process.env["CRUMBLE_TEST_CANARY"] = "leaked";
+
+    try {
+      const { command, args } = axonGuestCommand({
+        PATH: "/usr/bin:/bin",
+        TOKEN: "two words; $(not run)",
+      });
+      const local = args.map((arg) =>
+        arg === WORKSPACE_PATH ? dir : arg === GUEST_AXON ? "/bin/sh" : arg,
+      );
+      const output = Bun.spawnSync([command, ...local]).stdout.toString();
+
+      expect(output.split("\n")[0]).toBe(await realpath(dir));
+      expect(output).toContain("TOKEN=two words; $(not run)");
+      expect(output).not.toContain("CRUMBLE_TEST_CANARY");
+    } finally {
+      delete process.env["CRUMBLE_TEST_CANARY"];
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an unprovisioned guest binary fails without booting", async () => {
+    const { machines, booted } = fakeMachines();
+    const workspaces = new MachineWorkspaces(machines, BASE);
+
+    expect(await failureOf(workspaces.axonGuest("bot"))).toBe(
+      "WorkspaceStreamFailed",
+    );
+    expect(booted).toEqual([]);
+  });
+
+  test("a guest stream boots the workspace and holds it awake until its output ends", async () => {
+    const { machines, booted, streams, stopped, stopping } = fakeMachines();
+    const workspaces = new MachineWorkspaces(machines, BASE, {
+      idleTimeoutMs: 0,
+    });
+
+    const stream = await withGuestBin(() =>
+      Effect.runPromise(workspaces.axonGuest("bot", { TOKEN: "placeholder" })),
+    );
+
+    expect(booted).toEqual([BASE]);
+    expect(streams[0]?.[0]).toBe("sh");
+    expect(streams[0]).toContain("TOKEN=placeholder");
+    expect(streams[0]?.slice(-2)).toEqual([GUEST_AXON, "guest"]);
+
+    await Bun.sleep(10);
+    expect(stopped).toEqual([]);
+
+    for await (const _ of stream.output) {
+      continue;
+    }
+
+    await Effect.runPromise(Deferred.await(stopping));
+    expect(stopped).toEqual([BASE]);
+    await Effect.runPromise(workspaces.close());
+  });
 });
 
 describe("preparing the guest", () => {

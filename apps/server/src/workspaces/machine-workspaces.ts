@@ -15,6 +15,7 @@ import {
   DESKTOP_DISPLAY_ONLY,
   VNC_PORT,
   WORKSPACE_PATH,
+  GUEST_AXON,
   GUEST_DAEMON,
   PREPARE_SKILLS,
   PROTECT_DEFAULT_SKILLS,
@@ -29,6 +30,7 @@ import {
   DesktopNotEnabled,
   DesktopNotRunning,
   WorkspaceBootFailed,
+  WorkspaceStreamFailed,
   WorkspacesClosed,
 } from "./workspace-errors";
 import type {
@@ -37,11 +39,11 @@ import type {
   WorkspaceRemoveFailed,
   WorkspaceStartError,
   WorkspaceStopFailed,
-  WorkspaceStreamFailed,
   WorkspaceSyncFailed,
   WorkspaceUnreachable,
 } from "./workspace-errors";
 import type { WorkspaceInterceptor } from "./workspace-proxy";
+import { GUEST_ENV } from "./workspace-template";
 
 const BRIDGE_PATH = path.join(import.meta.dir, "workspace-bridge.ts");
 
@@ -253,6 +255,31 @@ export function axonGuestPath(
   }
 }
 
+export function axonGuestCommand(env: Record<string, string>) {
+  return {
+    command: "sh",
+    args: [
+      "-c",
+      'cd "$0" && exec env -i "$@"',
+      WORKSPACE_PATH,
+      ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+      GUEST_AXON,
+      "guest",
+    ],
+  };
+}
+
+async function* releasing(
+  output: AsyncIterable<Uint8Array>,
+  release: () => void,
+) {
+  try {
+    yield* output;
+  } finally {
+    release();
+  }
+}
+
 type Running = {
   machine: WorkspaceMachine;
   desktopReady: Fiber.Fiber<void, DesktopStartFailed>;
@@ -384,6 +411,29 @@ class Workspace {
   ): Effect.Effect<ReadonlyArray<string>, WorkspaceStartError> {
     return this.start(displayOnly).pipe(Effect.map(({ command }) => command));
   }
+
+  readonly openStream = Effect.fn("Workspace.openStream")(function* (
+    this: Workspace,
+    command: string,
+    args: ReadonlyArray<string>,
+  ): Effect.fn.Return<MachineStream, WorkspaceStreamFailed> {
+    const release = this.hold();
+
+    const stream = yield* this.start(false).pipe(
+      Effect.mapError(
+        (error) =>
+          new WorkspaceStreamFailed({ message: error.message, cause: error }),
+      ),
+      Effect.flatMap((running) => running.machine.stream(command, args)),
+      Effect.onError(() => Effect.sync(release)),
+    );
+
+    return {
+      write: (data) => stream.write(data),
+      end: () => stream.end(),
+      output: releasing(stream.output, release),
+    } satisfies MachineStream;
+  });
 
   sync() {
     return this.exclusive(
@@ -646,6 +696,28 @@ export class MachineWorkspaces implements Workspaces {
           shellEnv: { ...this.machines.proxyEnv, ...shellEnv },
         })
       : workspace.env;
+  }
+
+  axonGuest(agentId: string, shellEnv: Record<string, string> = {}) {
+    return Effect.suspend(() => {
+      if (!axonGuestPath()) {
+        return Effect.fail(
+          new WorkspaceStreamFailed({
+            message:
+              "The Axon guest is not provisioned; set CRUMBLE_AXON_GUEST_BIN",
+            cause: undefined,
+          }),
+        );
+      }
+
+      const { command, args } = axonGuestCommand({
+        ...GUEST_ENV,
+        ...this.machines.proxyEnv,
+        ...shellEnv,
+      });
+
+      return this.workspace(agentId).openStream(command, args);
+    });
   }
 
   restart(agentId: string) {

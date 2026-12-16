@@ -22,6 +22,8 @@ import { InvalidInput, NotFound } from "../shared/errors";
 import { JOB_KINDS, jobKindTitle } from "../shared/job-kinds";
 import {
   ASSISTANT_ENTRY,
+  AXON_REPLY_ENTRY,
+  axonReplyData,
   attachmentInfo,
   BOT_MESSAGE_ENTRY,
   botMessage,
@@ -210,7 +212,8 @@ export const isOwnerInput = (message: TranscriptMessage) =>
   !isBotOrigin(message.origin);
 
 export const isConversational = (message: TranscriptMessage) =>
-  (message.kind === ASSISTANT_ENTRY && message.role === "assistant") ||
+  ((message.kind === ASSISTANT_ENTRY || message.kind === AXON_REPLY_ENTRY) &&
+    message.role === "assistant") ||
   (message.kind === USER_ENTRY &&
     message.role === "user" &&
     !isBotOrigin(message.origin));
@@ -430,6 +433,40 @@ export function jobQuestionMessages(
   ];
 }
 
+export function axonReplyText(entry: EntryRecord) {
+  const parsed = axonReplyData.safeParse(entry.data);
+
+  return parsed.success &&
+    parsed.data.outcome === "completed" &&
+    parsed.data.text.trim()
+    ? parsed.data
+    : undefined;
+}
+
+function normalizeAxonReply(
+  entryId: string,
+  entry: EntryRecord,
+): Array<TranscriptMessage> {
+  const reply = axonReplyText(entry);
+
+  if (!reply) {
+    return [];
+  }
+
+  return [
+    {
+      id: formatMessageId(entryId, 0),
+      entryId,
+      role: "assistant",
+      content: reply.text,
+      blocks: [{ type: "text", text: reply.text }],
+      stopReason: "stop",
+      timestamp: reply.timestamp ?? entry.model?.[0]?.timestamp,
+      kind: AXON_REPLY_ENTRY,
+    },
+  ];
+}
+
 export type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 
 type ToolMetadata = ReturnType<typeof toolMetadata.parse>;
@@ -600,6 +637,10 @@ function normalize(
 
   if (entry.kind === JOB_QUESTION_ENTRY) {
     return jobQuestionMessages(entryId, entry.data);
+  }
+
+  if (entry.kind === AXON_REPLY_ENTRY) {
+    return normalizeAxonReply(entryId, entry);
   }
 
   return normalizeModelEntry(entryId, entry);

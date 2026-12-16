@@ -15,6 +15,7 @@ import {
   watchEvents,
 } from "@earendil-works/pi-durable";
 import type {
+  Conversation,
   ConversationId,
   SubmissionId,
   EnvTarget,
@@ -43,7 +44,21 @@ import {
   learnedProfileWriter,
 } from "../bot-store/learned-changes";
 import { BotExtensions } from "../bot-ports/bot-extensions";
-import { clockInstructions, conversationInstructions } from "./prompts";
+import {
+  clockInstructions,
+  conversationInstructions,
+  conversationPromptParts,
+} from "./prompts";
+import {
+  AxonEngine,
+  axonReply,
+  isAxonSubmission,
+  markAxonUnknown,
+} from "../axon/engine";
+import type { AxonHost, AxonOptions } from "../axon/engine";
+import type { JsonObject } from "../axon/rpc";
+import { SOMA_PROVIDER } from "../providers/soma/adapter";
+import { SOMA_URL_ENV } from "../providers/soma/client";
 import type { defineTool } from "@earendil-works/pi-durable";
 import { FileStore } from "../files/file-store";
 import { Library } from "../files/library";
@@ -97,6 +112,7 @@ export type RuntimeCallbacks = ProfileFiles & {
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<Set<string>>;
   extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
+  axon?: AxonOptions | undefined;
   env?: (
     agent: Agent,
     target: EnvTarget,
@@ -323,13 +339,18 @@ function modelToolsOf(tools: Array<BotTool>) {
   );
 }
 
+export const AXON_DISABLED =
+  "This message was sent to Axon, but Axon is not enabled on this server. It was not run on Pi. Set CRUMBLE_AXON_BIN and CRUMBLE_AXON_AGENTS again, or send the message again.";
+
 export class AgentRuntime {
   private readonly records: HarnessFiles<HarnessRecord>;
+  private readonly axon: AxonEngine | undefined;
   constructor(
     dataDir: string,
     private readonly callbacks: RuntimeCallbacks,
   ) {
     this.records = new HarnessFiles(dataDir, "Runtime is closed");
+    this.axon = callbacks.axon && new AxonEngine(dataDir, callbacks.axon);
   }
 
   validateFiles(agentId: string, ids: ReadonlyArray<string>) {
@@ -653,6 +674,26 @@ export class AgentRuntime {
 
     assertImageSupport(agent, model, blocks);
 
+    if (this.axon?.enabledFor(agent.id)) {
+      return this.submitAxon(this.axon, agent, conversation, requestId, {
+        content: inputContent(prepared.modelContent, blocks),
+        data: {
+          ...prepared.data,
+          ...entryMetadata(
+            requestId,
+            options.origin,
+            files.map((item) => item.file),
+          ),
+        },
+      });
+    }
+
+    if (this.axon?.busy(agent.id)) {
+      throw new Unavailable({
+        message: `${agent.name} is still answering on Axon. Send the message again when it finishes.`,
+      });
+    }
+
     const draft = {
       type: "input" as const,
       content: inputContent(prepared.modelContent, blocks),
@@ -675,6 +716,89 @@ export class AgentRuntime {
     );
 
     return String(submission.id);
+  }
+
+  private async submitAxon(
+    engine: AxonEngine,
+    agent: Agent,
+    conversation: Conversation,
+    requestId: string | undefined,
+    input: {
+      content: ReturnType<typeof inputContent>;
+      data: Record<string, JsonValue>;
+    },
+  ) {
+    if (requestId === undefined) {
+      throw new Error("An Axon turn needs a request ID");
+    }
+
+    const view = await conversation.viewState(BACKGROUND_CONTEXT);
+
+    try {
+      const live = view.value.docs["pi.live"] as LiveState | undefined;
+
+      if (live?.run) {
+        throw new Unavailable({
+          message: `${agent.name} is still answering on Pi. Send the message again when it finishes.`,
+        });
+      }
+    } finally {
+      view.dispose();
+    }
+
+    const host = this.axonHost(agent, conversation);
+    await host.config();
+
+    return engine.submit(host, requestId, input.content, input.data);
+  }
+
+  private axonHost(agent: Agent, conversation: Conversation): AxonHost {
+    return {
+      agentId: agent.id,
+      conversation,
+      model: { provider: agent.provider, model: agent.model },
+      config: () => this.axonConfig(agent),
+    };
+  }
+
+  private async axonConfig(agent: Agent): Promise<JsonObject> {
+    const clock = clockInstructions(this.callbacks.ownerTimezone);
+    const host = conversationPromptParts(agent, agent.memory, clock);
+    const scripted = this.axon?.scriptedModel?.(agent.id);
+
+    if (scripted !== undefined) {
+      return { host, scripted_model: scripted };
+    }
+
+    if (agent.provider !== SOMA_PROVIDER) {
+      throw new Unavailable({
+        message: `${agent.name} uses the ${agent.provider} provider, and Axon runs only Soma models. Switch ${agent.name} to a Soma model or remove it from CRUMBLE_AXON_AGENTS.`,
+      });
+    }
+
+    const auth = await this.callbacks.models.getAuth(SOMA_PROVIDER);
+    const endpoint = auth?.auth.baseUrl ?? auth?.env?.[SOMA_URL_ENV];
+    const token = auth?.auth.apiKey;
+
+    if (!endpoint || !token) {
+      throw new Unavailable({
+        message: `Soma is not connected, so ${agent.name} can't run on Axon. Connect Soma in provider settings.`,
+      });
+    }
+
+    return {
+      host,
+      soma: { endpoint, token },
+      models: [agent.model],
+      default_model: agent.model,
+      default_thinking: agent.inference?.thinkingLevel ?? "off",
+    };
+  }
+
+  private async axonRoot(agent: Agent) {
+    const { harness } = await this.open(agent);
+
+    return harness.root(BACKGROUND_CONTEXT);
   }
 
   async recordBotMessage(
@@ -722,6 +846,21 @@ export class AgentRuntime {
     agent: Agent,
     context: PiContext = BACKGROUND_CONTEXT,
   ) {
+    if (isAxonSubmission(submissionId)) {
+      if (!this.axon) {
+        await markAxonUnknown(await this.axonRoot(agent), submissionId, {
+          provider: agent.provider,
+          model: agent.model,
+        });
+        throw new Unavailable({ message: AXON_DISABLED });
+      }
+
+      return this.axon.wait(
+        submissionId,
+        this.axonHost(agent, await this.axonRoot(agent)),
+      );
+    }
+
     const submission = await (
       await this.open(agent)
     ).harness.submission(numericId(submissionId), context);
@@ -852,6 +991,10 @@ export class AgentRuntime {
     conversationId: string,
     submissionId: string,
   ): Promise<Array<string>> {
+    if (isAxonSubmission(submissionId)) {
+      return axonReply(await this.axonRoot(agent), submissionId);
+    }
+
     const turn = await this.settledTurn(agent, conversationId, submissionId);
 
     if (!turn) {
@@ -949,21 +1092,29 @@ export class AgentRuntime {
   }
 
   async abort(agent: Agent, conversationId: string): Promise<void> {
-    const conversation = await (
-      await this.open(agent)
-    ).harness.conversation(
+    const { harness } = await this.open(agent);
+    const conversation = await harness.conversation(
       localConversationId(agent.id, conversationId),
       BACKGROUND_CONTEXT,
     );
 
     await conversation?.abort(BACKGROUND_CONTEXT);
+
+    if (
+      this.axon &&
+      conversation?.id === (await harness.root(BACKGROUND_CONTEXT)).id
+    ) {
+      await this.axon.abort(agent.id);
+    }
   }
 
   deleteAgent(agentId: string) {
     return this.records.delete(agentId);
   }
 
-  close() {
+  async close() {
+    await this.axon?.close();
+
     return this.records.close();
   }
 }
@@ -976,7 +1127,9 @@ export class BotRuntime extends Context.Service<
 >()("crumble/bots/BotRuntime") {
   static layer(
     dataDir: string,
-    options: Pick<RuntimeCallbacks, "env" | "workspaceAvailable"> = {},
+    options: Pick<RuntimeCallbacks, "env" | "workspaceAvailable"> & {
+      axon?: Omit<AxonOptions, "settings"> | undefined;
+    } = {},
   ) {
     return Layer.effect(
       BotRuntime,
@@ -991,8 +1144,16 @@ export class BotRuntime extends Context.Service<
         const models = yield* ProviderModels;
         const library = yield* Library;
         const fileStore = yield* FileStore;
+        const { axon, ...rest } = options;
         const callbacks: RuntimeCallbacks = {
-          ...options,
+          ...rest,
+          axon: axon && {
+            ...axon,
+            settings: {
+              get: (key) => Effect.runPromise(settings.get(key)),
+              set: (key, value) => Effect.runPromise(settings.set(key, value)),
+            },
+          },
           models,
           validateFiles: (agentId, ids) =>
             library.validate({ kind: "bot", agentId }, ids),

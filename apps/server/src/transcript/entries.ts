@@ -10,6 +10,8 @@ export const BOT_MESSAGE_ENTRY = "crumble.bot-message";
 
 export const JOB_QUESTION_ENTRY = "crumble.job-question";
 
+export const AXON_REPLY_ENTRY = "crumble.axon-reply";
+
 export const ASSISTANT_ENTRY = "pi.assistant";
 export const USER_ENTRY = "pi.user";
 
@@ -85,6 +87,17 @@ export const messageFile = z.union([
   }),
   z.object({ id: z.string(), deleted: z.literal(true) }),
 ]);
+
+export const axonReplyData = z.object({
+  text: z.string(),
+  requestId: z.string(),
+  outcome: z.enum(["completed", "aborted", "failed"]),
+  tools: fallingBackTo(
+    z.array(z.object({ name: z.string(), isError: z.boolean() })),
+    [],
+  ),
+  timestamp: fallingBackTo(z.number().optional(), undefined),
+});
 
 export const inputMetadata = z.object({
   text: fallingBackTo(z.string().optional(), undefined),

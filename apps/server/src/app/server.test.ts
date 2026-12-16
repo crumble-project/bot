@@ -103,6 +103,7 @@ function desktopWorkspaces(openDesktop: Workspaces["openDesktop"]): Workspaces {
     desktopRunning: () => false,
     startDesktop: () => Effect.void,
     sync: () => Effect.void,
+    axonGuest: () => Effect.die("No Axon guest in this test"),
   };
 }
 

@@ -2,10 +2,12 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Effect } from "effect";
 import { Context, Layer } from "effect";
 import type { Scope } from "effect";
+import type { GuestStream } from "../axon/guest-relay";
 import type {
   DesktopOpenError,
   WorkspaceRemoveFailed,
   WorkspaceStopFailed,
+  WorkspaceStreamFailed,
   WorkspaceSyncFailed,
 } from "./workspace-errors";
 
@@ -17,6 +19,10 @@ export type DesktopStream = {
 
 export interface Workspaces {
   env(agentId: string, shellEnv?: Record<string, string>): ExecutionEnv;
+  axonGuest(
+    agentId: string,
+    shellEnv?: Record<string, string>,
+  ): Effect.Effect<GuestStream, WorkspaceStreamFailed>;
   readonly desktop: boolean;
   restart(agentId: string): Effect.Effect<void, WorkspaceStopFailed>;
   remove(agentId: string): Effect.Effect<void, WorkspaceRemoveFailed>;

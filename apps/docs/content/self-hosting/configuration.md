@@ -142,6 +142,8 @@ Then unset `CRUMBLE_MASTER_KEY` and start the server.
 | `CRUMBLE_MASTER_KEY`              | Unset            | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key).                                                                |
 | `CRUMBLE_WORKSPACES`              | Unset            | Set to `1` to run workspaces, with the bot desktop. See [Set Up Workspaces](/self-hosting/workspaces).                                                                   |
 | `CRUMBLE_WORKSPACE_TEMPLATE`      | Unset            | A workspace template you built yourself, used instead of the bundled one. See [Building the Template Yourself](/self-hosting/workspaces#building-the-template-yourself). |
+| `CRUMBLE_AXON_BIN`                | Unset            | Path to an `axon` binary. With `CRUMBLE_AXON_AGENTS`, runs the listed bots' chat turns on Axon. See [Run Bots on Axon](#run-bots-on-axon).                               |
+| `CRUMBLE_AXON_AGENTS`             | Unset            | Comma-separated bot IDs whose chat turns run on Axon. See [Run Bots on Axon](#run-bots-on-axon).                                                                         |
 | `NODE_ENV`                        | Unset            | Set to `production` to minify the web app.                                                                                                                               |
 
 ## Restore Pi chat
@@ -151,7 +153,34 @@ Back up the complete data directory before upgrading. Bot chat reads the existin
 Earlier Pi chats resume from these stores. Chats created during the Axon-only period are lost; they are not imported into Pi.
 Profiles, memory, skills, files, and schedules remain unchanged.
 
-There is no runtime switch or Axon binary to configure.
+Pi stays the default engine. To run selected bots on Axon, see [Run Bots on Axon](#run-bots-on-axon).
+
+## Run Bots on Axon
+
+Axon is an experimental engine for bot chat turns. It's off unless you set both variables:
+
+- `CRUMBLE_AXON_BIN`: the path to an `axon` binary on the server.
+- `CRUMBLE_AXON_AGENTS`: the IDs of the bots that use it, separated by commas.
+
+A listed bot answers each chat message in a short-lived `axon rpc` process and then stops it.
+Its chat stays in its Pi store: the owner's message and Axon's reply are written there, so the transcript,
+history search, and message gateways work as before. The first Axon turn of a bot gives Axon the bot's earlier
+Pi chat; later turns give it what happened on Pi in between. Axon keeps its own session under
+`users/USER_ID/agents/axon/BOT_ID/` in `CRUMBLE_DATA_DIR`.
+
+On Axon, a bot can use only its own workspace (reading, writing, and editing files, and running commands).
+Memory edits, web search, MCP servers, jobs, messaging, and schedules aren't available there, and replies appear
+when the turn finishes instead of streaming.
+
+Unsupported cases stop the message with an error instead of answering on Pi:
+
+- The bot uses a provider other than Soma.
+- Axon can't resume the bot's saved session.
+- A message was sent to Axon, but Axon is no longer enabled when the server picks it up again.
+- The bot is still answering an earlier message on Pi.
+
+To go back to Pi, remove the bot from `CRUMBLE_AXON_AGENTS` and restart the server. Pi continues the chat with the
+Axon replies in its context, including a list of the commands each Axon turn already ran.
 
 ## Upgrade to workspace attachments
 

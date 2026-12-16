@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import type { Scope } from "effect";
 import { BotRuntime } from "../bots/runtime";
+import { axonFromEnv } from "../axon/engine";
+import { startGuestRelay } from "../axon/guest-relay";
 import { Bots, botsAccess } from "../bots/bots";
 import { BotMessaging } from "../bot-messaging/bot-messaging";
 import { BotActivity } from "../bots/bot-activity";
@@ -174,9 +176,30 @@ function accountLayer(options: TenantOptions, dataDir: string) {
         runnerOf(yield* Effect.context<CoreServices>()),
       );
 
+      const axon = axonFromEnv(process.env);
+      const relay =
+        axon && workspaces
+          ? yield* Effect.acquireRelease(
+              Effect.promise(() =>
+                startGuestRelay((agentId) =>
+                  Effect.runPromise(
+                    workspaces.axonGuest(agentId, credentials.env(agentId)),
+                  ),
+                ),
+              ),
+              (opened) => Effect.promise(() => opened.close()),
+            )
+          : undefined;
+
       return BotRuntime.layer(join(dataDir, "agents"), {
         workspaceAvailable: workspaces !== undefined,
         env: (agent) => workspaces?.env(agent.id, credentials.env(agent.id)),
+        axon: axon && {
+          ...axon,
+          ...(relay && {
+            guest: async (agentId: string) => relay.grant(agentId),
+          }),
+        },
       });
     }),
   );

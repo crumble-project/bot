@@ -64,6 +64,10 @@ class DirectoryWorkspaces implements Workspaces {
     return env;
   }
 
+  axonGuest(_agentId: string) {
+    return Effect.die("No Axon guest in script run tests");
+  }
+
   sync(_agentId: string) {
     return Effect.void;
   }
