@@ -4,7 +4,7 @@ import type { Cursor, EntryRecord } from "./records";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatLogFiles, type ChatLog } from "./chat-log";
+import { ChatLogFiles, chatLogStore, type ChatLog } from "./chat-log";
 
 const directories: Array<string> = [];
 
@@ -120,6 +120,115 @@ test("entries page in both orders within inclusive bounds", async () => {
   await expect(
     log.entries({ order: "descending" }, 2, page.next, BACKGROUND_CONTEXT),
   ).rejects.toThrow();
+  await logs.close();
+});
+
+const said = (text: string) => ({
+  kind: "crumble.message",
+  model: [{ role: "user" as const, content: text, timestamp: 1 }],
+});
+
+const failed = {
+  kind: "pi.assistant",
+  model: [
+    {
+      role: "assistant" as const,
+      content: [{ type: "text" as const, text: "broke" }],
+      api: "faux",
+      provider: "faux",
+      model: "test",
+      usage: {
+        input: 0,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      },
+      stopReason: "error" as const,
+      timestamp: 1,
+    },
+  ],
+};
+
+const target = (id: number) => id as EntryRecord["id"];
+
+test("the context after an entry equals the tail of the whole context, unless a later compaction changes it", async () => {
+  const { logs } = files();
+  const log = await logs.open("bot");
+  const store = chatLogStore(log);
+  const records = [
+    said("one"),
+    said("two"),
+    failed,
+    { kind: "pi.edit", edits: [{ target: target(2), action: "omit" }] },
+    said("five"),
+    { ...said("summary"), kind: "pi.compaction", head: target(5) },
+    said("seven"),
+    said("eight"),
+    {
+      kind: "pi.edit",
+      edits: [
+        {
+          target: target(7),
+          action: "replace",
+          messages: said("seven, edited").model,
+        },
+      ],
+    },
+    { ...said("summary 2"), kind: "pi.compaction", head: target(8) },
+    said("eleven"),
+    { kind: "pi.edit", edits: [{ target: target(11), action: "omit" }] },
+    said("thirteen"),
+  ] as Array<Parameters<typeof store.append>[0]["record"]>;
+
+  for (const record of records) {
+    store.append({ record });
+  }
+  const latestHead = 10;
+  const full = await log.context(BACKGROUND_CONTEXT);
+  let incremental = 0;
+
+  for (let after = 0; after <= records.length; after++) {
+    const tail = await log.contextAfter(target(after), BACKGROUND_CONTEXT);
+
+    if (after < latestHead) {
+      expect(tail).toBeUndefined();
+      continue;
+    }
+    const kept = full.entries.flatMap((entry, index) =>
+      entry.id > after ? [index] : [],
+    );
+    expect(tail).toEqual({
+      entries: kept.map((index) => full.entries[index]!),
+      contributions: kept.map((index) => full.contributions[index]!),
+    });
+    incremental++;
+  }
+
+  expect(incremental).toBe(records.length - latestHead + 1);
+  expect(
+    (await log.contextAfter(target(10), BACKGROUND_CONTEXT))?.contributions,
+  ).toEqual([[], [], said("thirteen").model]);
+  await logs.close();
+});
+
+test("an entry can't edit or start a context at itself or a later entry", async () => {
+  const { logs } = files();
+  const store = chatLogStore(await logs.open("bot"));
+  store.append({ record: said("one") });
+
+  expect(() =>
+    store.append({ record: { kind: "pi.compaction", head: target(2) } }),
+  ).toThrow("refers to itself or a later entry");
+  expect(() =>
+    store.append({
+      record: {
+        kind: "pi.edit",
+        edits: [{ target: target(5), action: "omit" }],
+      },
+    }),
+  ).toThrow("refers to itself or a later entry");
   await logs.close();
 });
 

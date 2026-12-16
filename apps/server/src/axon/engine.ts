@@ -14,6 +14,7 @@ import type {
 import { Predicate } from "effect";
 import { z } from "zod";
 import type { ChatEntries } from "../chat-log/chat-entries";
+import { entryIdOf } from "../shared/entry-ids";
 import { errorText } from "../shared/errors";
 import {
   AXON_REPLY_ENTRY,
@@ -34,6 +35,7 @@ import {
 } from "./history-sync";
 import type { CurrentTurn, ChatContextEntry } from "./history-sync";
 import { startAxon } from "./rpc";
+import { recordUsage } from "./usage-ledger";
 import type {
   AxonNotification,
   AxonProcess,
@@ -152,6 +154,7 @@ type Conversed = {
 
 type Steer = {
   turn: Turn;
+  ticket: number;
   sent: Promise<boolean>;
   resolve(record: SettledTurn | Promise<SettledTurn>): void;
   reject(error: unknown): void;
@@ -162,13 +165,26 @@ type Ran = {
   leftovers: Array<Steer>;
 };
 
+// A submission admitted to the engine. Its ticket is taken before the
+// submission's first await, so a stop requested any time after that covers
+// it.
+export type AxonAdmission = {
+  readonly agentId: string;
+  readonly ticket: number;
+  released: boolean;
+};
+
 type Live = {
   aborted: boolean;
+  ticket: number;
   owner: boolean;
   prompted?: boolean;
   process?: AxonProcess | undefined;
   operation?: string | undefined;
   closed?: boolean;
+  // The saved session of the turn's process, once saved, and its last write.
+  saved?: SavedSession;
+  saving?: Promise<void>;
   steers: Array<Steer>;
   delivered: Map<string, string>;
   calls: Map<string, { controller: AbortController; callId: string }>;
@@ -197,13 +213,30 @@ const failure = (text: string) => ({
   is_error: true,
 });
 
+const dispatchMarker = z.object({
+  requestId: z.string(),
+  sessionId: z.string(),
+});
+type DispatchMarker = z.infer<typeof dispatchMarker>;
+
 const savedSession = z.object({
   sessionId: z.string(),
   syncedThrough: z.number().nullable(),
   // A history copy up to this chat entry was sent under the key
   // pi-sync:<syncing> and may not have reached Axon.
   syncing: z.number().optional(),
+  // The turns sent to Axon whose replies are not published yet, each
+  // recorded with its session before it was sent. Such a turn runs again only
+  // in that session while its log exists; anywhere else it may repeat work.
+  // A bare request ID is the earlier form, sent to `sessionId`.
+  dispatched: z.array(z.union([z.string(), dispatchMarker])).optional(),
 });
+// What a turn saves of its session before it prompts.
+type SavedSession = {
+  sessionId: string;
+  syncedThrough: number | null;
+  dispatched?: Array<DispatchMarker>;
+};
 
 const historyMessage = z.object({
   role: z.string(),
@@ -352,6 +385,51 @@ const isTurnInput = (requestId: string) => (entry: EntryRecord) =>
 const isReplyTo = (requestId: string) => (entry: EntryRecord) =>
   entry.kind === AXON_REPLY_ENTRY && requestIdOf(entry) === requestId;
 
+// Keeps the markers of turns that can still be recovered: their message is in
+// the chat and their reply is not. A reply is newer than its message, so
+// reading newest first settles a marker at whichever of the two comes first.
+async function unpublished(
+  conversation: ChatEntries,
+  markers: Array<DispatchMarker>,
+) {
+  const open = new Set(markers.map((marker) => marker.requestId));
+  const kept = new Set<string>();
+  let cursor: Cursor | undefined;
+  let seen = 0;
+
+  while (open.size > 0) {
+    const page = await conversation.entries(
+      { order: "descending" },
+      200,
+      cursor,
+      BACKGROUND_CONTEXT,
+    );
+
+    for (const entry of page.items) {
+      const requestId = requestIdOf(entry);
+
+      if (typeof requestId !== "string" || !open.has(requestId)) {
+        continue;
+      }
+
+      if (isReplyTo(requestId)(entry)) {
+        open.delete(requestId);
+      } else if (isTurnInput(requestId)(entry)) {
+        open.delete(requestId);
+        kept.add(requestId);
+      }
+    }
+    seen += page.items.length;
+    cursor = page.next;
+
+    if (!cursor || seen >= SCAN_LIMIT) {
+      break;
+    }
+  }
+
+  return markers.filter((marker) => kept.has(marker.requestId));
+}
+
 export async function axonReply(
   conversation: ChatEntries,
   submissionId: string,
@@ -365,10 +443,20 @@ export async function axonReply(
   return reply ? [reply.text] : [];
 }
 
+// The chat context after the synced entry, or all of it. Only the entries
+// after `after` are synced, and a reply that says Axon holds a turn is written
+// after that turn's input, so the tail decides the same as the whole.
 async function chatContext(
   conversation: ChatEntries,
+  after: number | undefined,
 ): Promise<Array<ChatContextEntry>> {
-  const view = await conversation.context(BACKGROUND_CONTEXT);
+  const view =
+    (after !== undefined &&
+      (await conversation.contextAfter(
+        entryIdOf(after),
+        BACKGROUND_CONTEXT,
+      ))) ||
+    (await conversation.context(BACKGROUND_CONTEXT));
 
   return view.entries.map((entry, index) => ({
     id: Number(entry.id),
@@ -679,7 +767,14 @@ export class AxonEngine {
   private readonly turns = new Map<string, Promise<SettledTurn>>();
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly live = new Map<string, Live>();
-  private readonly epochs = new Map<string, number>();
+  // Per bot, the last ticket issued to work, and the last ticket a stop
+  // covers: work whose ticket a stop covers publishes nothing but a stop.
+  private readonly tickets = new Map<string, number>();
+  private readonly stoppedThrough = new Map<string, number>();
+  // Submissions between their first write and the path they take, by
+  // submission ID: a second submit of the same request joins the first.
+  private readonly accepting = new Map<string, Promise<string>>();
+  private readonly idlers = new Map<string, Array<() => void>>();
   private readonly scheduled = new Map<string, number>();
   private readonly submitting = new Map<string, number>();
   private readonly activities = new Map<string, Activity>();
@@ -687,7 +782,7 @@ export class AxonEngine {
   // Per bot, the last aside in line: asides run one at a time, in the
   // order their messages arrived, so steers keep that order too.
   private readonly asides = new Map<string, Promise<unknown>>();
-  private readonly asideProcesses = new Map<string, Set<AxonProcess>>();
+  private readonly asideProcesses = new Map<string, Map<AxonProcess, number>>();
   private closed = false;
 
   constructor(
@@ -699,7 +794,8 @@ export class AxonEngine {
     return (
       this.live.has(agentId) ||
       this.queues.has(agentId) ||
-      this.asides.has(agentId)
+      this.asides.has(agentId) ||
+      !!this.submitting.get(agentId)
     );
   }
 
@@ -741,22 +837,103 @@ export class AxonEngine {
     }
   }
 
+  // Call before anything a submission awaits, and release the admission
+  // when the submission never reaches submit.
+  admit(agentId: string): AxonAdmission {
+    this.submitting.set(agentId, (this.submitting.get(agentId) ?? 0) + 1);
+    this.begin(agentId);
+
+    return { agentId, ticket: this.ticket(agentId), released: false };
+  }
+
+  release(admission: AxonAdmission) {
+    if (admission.released) {
+      return;
+    }
+    admission.released = true;
+    const { agentId } = admission;
+    this.submitting.set(agentId, (this.submitting.get(agentId) ?? 1) - 1);
+    this.end(agentId);
+  }
+
+  // The ticket a stop requested now covers: all work admitted so far.
+  stopPoint(agentId: string) {
+    return this.tickets.get(agentId) ?? 0;
+  }
+
   async submit(
     host: AxonHost,
     requestId: string,
     content: UserContent,
     data: Record<string, JsonValue>,
+    admission: AxonAdmission = this.admit(host.agentId),
   ) {
-    const agentId = host.agentId;
-    this.submitting.set(agentId, (this.submitting.get(agentId) ?? 0) + 1);
-    this.begin(agentId);
+    const id = submissionOf(requestId);
 
     try {
-      return await this.accept(host, requestId, content, data);
+      const pending = this.accepting.get(id);
+
+      if (pending) {
+        return await pending;
+      }
+
+      const accepting = this.accept(
+        host,
+        requestId,
+        content,
+        data,
+        admission.ticket,
+      );
+      this.accepting.set(id, accepting);
+
+      try {
+        return await accepting;
+      } finally {
+        if (this.accepting.get(id) === accepting) {
+          this.accepting.delete(id);
+        }
+      }
     } finally {
-      this.submitting.set(agentId, (this.submitting.get(agentId) ?? 1) - 1);
-      this.end(agentId);
+      this.release(admission);
     }
+  }
+
+  private ticket(agentId: string) {
+    const ticket = this.stopPoint(agentId) + 1;
+    this.tickets.set(agentId, ticket);
+
+    return ticket;
+  }
+
+  private stopped(agentId: string, ticket: number) {
+    return ticket <= (this.stoppedThrough.get(agentId) ?? 0);
+  }
+
+  private idle(agentId: string) {
+    return (
+      !this.queues.has(agentId) &&
+      !this.submitting.get(agentId) &&
+      !this.asides.has(agentId)
+    );
+  }
+
+  // Resolves once the bot has no work left: no submission, turn, or aside.
+  private settle(agentId: string) {
+    if (this.idle(agentId)) {
+      return Promise.resolve();
+    }
+
+    const { promise, resolve } = Promise.withResolvers<void>();
+    this.idlers.set(agentId, [...(this.idlers.get(agentId) ?? []), resolve]);
+
+    return promise;
+  }
+
+  // Stops all of the bot's work and waits until none is left, so nothing
+  // writes to its chat or storage afterwards.
+  async stop(agentId: string) {
+    await this.abort(agentId);
+    await this.settle(agentId);
   }
 
   private begin(agentId: string) {
@@ -784,6 +961,13 @@ export class AxonEngine {
     if (this.activities.delete(agentId)) {
       this.changed(agentId);
     }
+
+    const idlers = this.idlers.get(agentId);
+
+    if (idlers) {
+      this.idlers.delete(agentId);
+      idlers.forEach((resolve) => resolve());
+    }
   }
 
   private async accept(
@@ -791,7 +975,12 @@ export class AxonEngine {
     requestId: string,
     content: UserContent,
     data: Record<string, JsonValue>,
+    ticket: number,
   ) {
+    if (this.closed) {
+      throw new Error("Runtime is closed");
+    }
+
     const write = await host.conversation.submit(
       {
         type: "write",
@@ -815,27 +1004,32 @@ export class AxonEngine {
     const settled = await this.settled(host, requestId);
     const turn = turnOf(requestId, content);
 
-    if (!settled && this.asideFits(host.agentId, turn)) {
-      this.turns.set(id, this.aside(host, turn));
+    // A stopped submission takes the queue, where its turn publishes only
+    // the stop.
+    const open = !settled && !this.stopped(host.agentId, ticket);
+
+    if (open && this.asideFits(host.agentId, turn)) {
+      this.turns.set(id, this.aside(host, turn, ticket));
       return id;
     }
 
-    const steered = settled ? undefined : await this.steer(host, turn);
+    const steered = open ? await this.steer(host, turn, ticket) : undefined;
 
     if (steered) {
       this.turns.set(id, steered.published);
     } else {
-      void this.schedule(id, host, settled ?? { type: "turn", turn });
+      void this.schedule(id, host, settled ?? { type: "turn", turn }, ticket);
     }
 
     return id;
   }
 
-  private async steer(host: AxonHost, turn: Turn) {
+  private async steer(host: AxonHost, turn: Turn, ticket: number) {
     const live = this.live.get(host.agentId);
     const operation = live?.operation;
 
     if (
+      this.stopped(host.agentId, ticket) ||
       !live?.process ||
       !operation ||
       live.aborted ||
@@ -854,18 +1048,21 @@ export class AxonEngine {
     } = Promise.withResolvers<SettledTurn>();
     void published.catch(() => {});
 
-    const sent = live.process
-      .request("steer", {
-        operation_id: operation,
-        text: turn.text,
-        key: turn.requestId,
-        metadata: { requestId: turn.requestId },
-      })
+    const axon = live.process;
+    const sent = this.dispatch(host.agentId, live, turn.requestId)
+      .then(() =>
+        axon.request("steer", {
+          operation_id: operation,
+          text: turn.text,
+          key: turn.requestId,
+          metadata: { requestId: turn.requestId },
+        }),
+      )
       .then(
         () => true,
         () => false,
       );
-    live.steers.push({ turn, sent, resolve, reject });
+    live.steers.push({ turn, ticket, sent, resolve, reject });
 
     return (await sent) ? { published } : undefined;
   }
@@ -938,16 +1135,22 @@ export class AxonEngine {
     return { type: "turn", turn: turnOf(requestId, content) };
   }
 
-  async abort(agentId: string) {
-    this.epochs.set(agentId, this.epoch(agentId) + 1);
+  // Stops the work admitted up to `through`, by default all of it. Work
+  // admitted later runs.
+  async abort(agentId: string, through = this.stopPoint(agentId)) {
+    if (through > (this.stoppedThrough.get(agentId) ?? 0)) {
+      this.stoppedThrough.set(agentId, through);
+    }
 
-    for (const process of this.asideProcesses.get(agentId) ?? []) {
-      process.kill();
+    for (const [process, ticket] of this.asideProcesses.get(agentId) ?? []) {
+      if (this.stopped(agentId, ticket)) {
+        process.kill();
+      }
     }
 
     const live = this.live.get(agentId);
 
-    if (!live) {
+    if (!live || !this.stopped(agentId, live.ticket)) {
       return;
     }
     live.aborted = true;
@@ -973,10 +1176,19 @@ export class AxonEngine {
     }
 
     for (const processes of this.asideProcesses.values()) {
-      for (const process of processes) {
+      for (const process of processes.keys()) {
         process.kill();
       }
     }
+
+    // Writes under way finish before the caller closes the chats. Work that
+    // starts from now on fails before it writes, and a submission still
+    // preparing its turn is not waited for.
+    await Promise.allSettled([
+      ...this.accepting.values(),
+      ...this.queues.values(),
+      ...this.asides.values(),
+    ]);
   }
 
   // The turn waits for a tool: a model step or a steer would wait for it too.
@@ -1005,11 +1217,10 @@ export class AxonEngine {
     );
   }
 
-  private aside(host: AxonHost, turn: Turn) {
+  private aside(host: AxonHost, turn: Turn, ticket: number) {
     const agentId = host.agentId;
-    const epoch = this.epoch(agentId);
     const previous = this.asides.get(agentId) ?? Promise.resolve();
-    const routed = previous.then(() => this.route(host, turn, epoch));
+    const routed = previous.then(() => this.route(host, turn, ticket));
     const settled = routed.then((each) => each.settled);
     // The next message in line goes once this one is handed off, not once
     // the turn it was steered or queued into has ended.
@@ -1032,15 +1243,17 @@ export class AxonEngine {
   private async route(
     host: AxonHost,
     turn: Turn,
-    epoch: number,
+    ticket: number,
   ): Promise<{ settled: Promise<SettledTurn> }> {
     const agentId = host.agentId;
     const answer =
-      isTextOnly(turn) && this.blocked(agentId)
-        ? await this.runAside(host, turn, epoch).catch(() => undefined)
+      isTextOnly(turn) &&
+      this.blocked(agentId) &&
+      !this.stopped(agentId, ticket)
+        ? await this.runAside(host, turn, ticket).catch(() => undefined)
         : undefined;
 
-    const aborted = epoch !== this.epoch(agentId);
+    const aborted = this.stopped(agentId, ticket);
 
     if (aborted || answer) {
       const published = this.publish(
@@ -1053,7 +1266,7 @@ export class AxonEngine {
       return { settled: published };
     }
 
-    const steered = await this.steer(host, turn);
+    const steered = await this.steer(host, turn, ticket);
 
     if (steered) {
       return { settled: steered.published };
@@ -1062,7 +1275,9 @@ export class AxonEngine {
     const id = submissionOf(turn.requestId);
     this.turns.delete(id);
 
-    return { settled: this.schedule(id, host, { type: "turn", turn }) };
+    return {
+      settled: this.schedule(id, host, { type: "turn", turn }, ticket),
+    };
   }
 
   // Runs the message in a fresh session of its own, removed afterwards: no
@@ -1073,7 +1288,7 @@ export class AxonEngine {
   private async runAside(
     host: AxonHost,
     turn: Turn,
-    epoch: number,
+    ticket: number,
   ): Promise<Conversed | undefined> {
     const agentId = host.agentId;
     const toolset = await host.tools?.();
@@ -1099,16 +1314,20 @@ export class AxonEngine {
           },
         },
       });
-      const processes = this.asideProcesses.get(agentId) ?? new Set();
-      processes.add(axon);
+      const processes =
+        this.asideProcesses.get(agentId) ?? new Map<AxonProcess, number>();
+      processes.set(axon, ticket);
       this.asideProcesses.set(agentId, processes);
       const deadline = setTimeout(
         () => axon.kill(),
         this.options.asideDeadlineMs ?? ASIDE_DEADLINE_MS,
       );
 
+      // An aside stopped before it asks used nothing to record.
+      const asking = !this.stopped(agentId, ticket) && !this.closed;
+
       try {
-        return epoch === this.epoch(agentId) && !this.closed
+        return asking
           ? await this.ask(axon, turn, offered, toolset)
           : undefined;
       } finally {
@@ -1117,6 +1336,9 @@ export class AxonEngine {
 
         if (!processes.size) {
           this.asideProcesses.delete(agentId);
+        }
+        if (asking) {
+          await recordUsage(this.storage(agentId), axon, host.model, "aside");
         }
         await axon.shutdown().catch(() => axon.kill());
       }
@@ -1220,14 +1442,11 @@ export class AxonEngine {
     }
   }
 
-  private epoch(agentId: string) {
-    return this.epochs.get(agentId) ?? 0;
-  }
-
   private schedule(
     id: string,
     host: AxonHost,
     recovered: Recovered | (() => Promise<Recovered>),
+    ticket = this.ticket(host.agentId),
   ) {
     const existing = this.turns.get(id);
 
@@ -1236,7 +1455,6 @@ export class AxonEngine {
     }
 
     const agentId = host.agentId;
-    const epoch = this.epoch(agentId);
     const previous = this.queues.get(agentId) ?? Promise.resolve();
     this.scheduled.set(agentId, (this.scheduled.get(agentId) ?? 0) + 1);
     this.begin(agentId);
@@ -1249,7 +1467,7 @@ export class AxonEngine {
         return { settled: next.record, leftovers: [] };
       }
 
-      return this.run(host, next.turn, epoch !== this.epoch(host.agentId));
+      return this.run(host, next.turn, ticket);
     });
     const run = work.then((ran) => ran.settled);
     // Its waiters see a failure; a turn nobody waits for has no one to tell.
@@ -1258,7 +1476,7 @@ export class AxonEngine {
     // Steers left undelivered run before any later queued turn, in the order
     // they were accepted.
     const tail = work
-      .then((ran) => this.runLeftovers(host, ran.leftovers, epoch))
+      .then((ran) => this.runLeftovers(host, ran.leftovers))
       .catch(() => {});
     this.queues.set(agentId, tail);
     void tail.then(() => {
@@ -1274,36 +1492,25 @@ export class AxonEngine {
     return run;
   }
 
-  private async runLeftovers(
-    host: AxonHost,
-    leftovers: Array<Steer>,
-    epoch: number,
-  ) {
+  private async runLeftovers(host: AxonHost, leftovers: Array<Steer>) {
     const pending = [...leftovers];
 
     for (let steer = pending.shift(); steer; steer = pending.shift()) {
-      const work = this.run(
-        host,
-        steer.turn,
-        epoch !== this.epoch(host.agentId),
-      );
+      const work = this.run(host, steer.turn, steer.ticket);
       steer.resolve(work.then((ran) => ran.settled));
       const ran = await work.catch(() => undefined);
       pending.push(...(ran?.leftovers ?? []));
     }
   }
 
-  private async run(
-    host: AxonHost,
-    turn: Turn,
-    aborted: boolean,
-  ): Promise<Ran> {
+  private async run(host: AxonHost, turn: Turn, ticket: number): Promise<Ran> {
     if (this.closed) {
       throw new Error("Runtime is closed");
     }
 
     const live: Live = {
-      aborted,
+      aborted: this.stopped(host.agentId, ticket),
+      ticket,
       owner: host.owner === true,
       steers: [],
       delivered: new Map(),
@@ -1572,11 +1779,34 @@ export class AxonEngine {
       );
     }
 
+    // Every turn carries the markers it did not publish forward, so a later
+    // turn or a new session never erases them. Metadata saved before markers
+    // existed has none: a turn sent then is resumed only through its log.
+    const markers = saved.data
+      ? await unpublished(
+          host.conversation,
+          (saved.data.dispatched ?? []).map((marker) =>
+            typeof marker === "string"
+              ? { requestId: marker, sessionId: saved.data.sessionId }
+              : marker,
+          ),
+        )
+      : [];
     const session =
       saved.data &&
       (await hasSessionLog(this.storage(host.agentId), saved.data.sessionId))
-        ? saved.data
+        ? { ...saved.data, dispatched: markers }
         : undefined;
+
+    // A turn already sent to a session runs again only in that session, which
+    // answers it from its log. Anywhere else it would repeat its actions.
+    const sent = markers.find((marker) => marker.requestId === turn.requestId);
+
+    if (sent && sent.sessionId !== session?.sessionId) {
+      throw new Error(
+        `This turn was sent to this bot's Axon session ${sent.sessionId}, whose log is missing or no longer current, so it may already have run. The turn was not run again, so none of its actions repeat.`,
+      );
+    }
     const guest = await this.options.guest?.(host.agentId);
 
     try {
@@ -1584,7 +1814,15 @@ export class AxonEngine {
       live.process = axon;
 
       try {
-        return await this.drive(axon, host, turn, live, session, guest);
+        return await this.drive(
+          axon,
+          host,
+          turn,
+          live,
+          session,
+          markers,
+          guest,
+        );
       } catch (error) {
         if (live.aborted && !live.prompted) {
           return stopped();
@@ -1599,6 +1837,12 @@ export class AxonEngine {
           call.controller.abort();
         }
         this.reset(host.agentId, false);
+        await recordUsage(
+          this.storage(host.agentId),
+          axon,
+          host.model,
+          "session",
+        );
         await axon.shutdown().catch(() => axon.kill());
       }
     } finally {
@@ -1606,12 +1850,37 @@ export class AxonEngine {
     }
   }
 
+  // Records in the saved session that the turn is about to reach Axon,
+  // before it does. Writes keep their order, and so do the sends after them.
+  private dispatch(agentId: string, live: Live, requestId: string) {
+    const saved = live.saved;
+
+    if (!saved) {
+      return Promise.reject(new Error("The Axon session is not saved"));
+    }
+
+    saved.dispatched = [
+      ...(saved.dispatched ?? []).filter(
+        (marker) => marker.requestId !== requestId,
+      ),
+      { requestId, sessionId: saved.sessionId },
+    ];
+    const record = { ...saved };
+    const saving = (live.saving ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => this.options.settings.set(axonSessionKey(agentId), record));
+    live.saving = saving;
+
+    return saving;
+  }
+
   private async drive(
     axon: AxonProcess,
     host: AxonHost,
     turn: Turn,
     live: Live,
-    session: z.infer<typeof savedSession> | undefined,
+    session: SavedSession | undefined,
+    markers: Array<DispatchMarker>,
     guest: AxonGuestGrant | undefined,
   ): Promise<Conversed> {
     const sync = await this.syncHistory(axon, host, turn, session);
@@ -1628,12 +1897,24 @@ export class AxonEngine {
         tools: toolset?.declarations ?? [],
       });
 
-      await this.options.settings.set(axonSessionKey(host.agentId), {
+      live.saved = {
         sessionId: axon.sessionId,
         syncedThrough: sync.through ?? null,
-      });
+        ...(markers.length > 0 && { dispatched: markers }),
+      };
 
-      return live.aborted ? stopped() : await this.prompt(axon, turn, live);
+      if (live.aborted) {
+        await this.options.settings.set(
+          axonSessionKey(host.agentId),
+          live.saved,
+        );
+
+        return stopped();
+      }
+
+      await this.dispatch(host.agentId, live, turn.requestId);
+
+      return await this.prompt(axon, turn, live);
     } finally {
       watching();
     }
@@ -1647,10 +1928,10 @@ export class AxonEngine {
     axon: AxonProcess,
     host: AxonHost,
     turn: Turn,
-    session: z.infer<typeof savedSession> | undefined,
+    session: (SavedSession & { syncing?: number }) | undefined,
   ) {
-    const entries = await chatContext(host.conversation);
     let after = session?.syncedThrough ?? undefined;
+    const entries = await chatContext(host.conversation, after);
     const base = { requestId: turn.requestId, resumed: session !== undefined };
     const current: CurrentTurn = {
       ...base,
@@ -1691,6 +1972,7 @@ export class AxonEngine {
           sessionId: session.sessionId,
           syncedThrough: after ?? null,
           syncing: sync.through,
+          ...(session.dispatched && { dispatched: session.dispatched }),
         });
       }
       await append(sync.text, sync.through);

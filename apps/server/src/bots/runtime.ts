@@ -9,7 +9,7 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { ChatEntries } from "../chat-log/chat-entries";
-import { ChatLogFiles } from "../chat-log/chat-log";
+import { ChatLogFiles, chatLogStore } from "../chat-log/chat-log";
 import type { ChatLog } from "../chat-log/chat-log";
 import { importLegacyChat } from "../chat-log/pi-migration";
 import type { ConversationId } from "../chat-log/records";
@@ -33,7 +33,12 @@ import { BotExtensions } from "../bot-ports/bot-extensions";
 import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { clockInstructions, conversationPromptParts } from "./prompts";
 import { AxonEngine, axonReply, isAxonSubmission } from "../axon/engine";
-import type { AxonExecution, AxonHost, AxonOptions } from "../axon/engine";
+import type {
+  AxonAdmission,
+  AxonExecution,
+  AxonHost,
+  AxonOptions,
+} from "../axon/engine";
 import { axonDeliver, axonToolset } from "../axon/client-tools";
 import type { AxonDelivery, AxonToolset } from "../axon/client-tools";
 import { activityWorking } from "./working";
@@ -60,6 +65,7 @@ import type {
 import { InvalidInput, Unavailable, errorText } from "../shared/errors";
 import { readsImages } from "../shared/attachment-rules";
 import type { UsageState } from "./usage-summary";
+import { readUsage } from "../axon/usage-ledger";
 
 export const OWNER_TIMEZONE = "owner-timezone";
 
@@ -261,6 +267,7 @@ function observed(log: ChatLog): OpenedLog {
       entries: (query, limit, cursor, context) =>
         log.entries(query, limit, cursor, context),
       context: (context) => log.context(context),
+      contextAfter: (after, context) => log.contextAfter(after, context),
       submit: async (write, context) => {
         const written = await log.submit(write, context);
 
@@ -411,9 +418,27 @@ export class AgentRuntime {
     return (await this.chatLog(agent.id)).chat;
   }
 
-  // Axon keeps no usage ledger yet, so every bot reports none.
-  async usage(_agent: Agent): Promise<UsageState> {
-    return { models: {}, tools: {} };
+  // What Axon reported the bot used, main turns and asides; undefined when
+  // it never reported any for a bot that has chatted, as one that only ran
+  // on Pi. A bot with no chat entries yet used nothing.
+  async usage(agent: Agent): Promise<UsageState | undefined> {
+    const recorded = await readUsage(join(this.dataDir, "axon", agent.id));
+
+    if (recorded) {
+      return recorded;
+    }
+    // Not opened when it has no file: reading usage creates no chat.
+    if (
+      !existsSync(this.legacyChat(agent.id)) &&
+      !(await this.logFiles.exists(agent.id))
+    ) {
+      return { models: {}, tools: {}, complete: true };
+    }
+    const opened = await this.chatLog(agent.id);
+
+    return chatLogStore(opened.log).maxId() === 0
+      ? { models: {}, tools: {}, complete: true }
+      : undefined;
   }
 
   async openChat(agent: Agent): Promise<string> {
@@ -495,6 +520,42 @@ export class AgentRuntime {
     } = {},
   ): Promise<string> {
     const axon = this.engine(agent);
+
+    if (this.deletions.has(agent.id)) {
+      throw new Unavailable({ message: `${agent.name} is being deleted.` });
+    }
+    // Admitted before the first await: a stop from now on covers this
+    // submission, however far its preparation has come.
+    const admission = axon.admit(agent.id);
+
+    try {
+      return await this.admitted(
+        axon,
+        admission,
+        agent,
+        conversationId,
+        text,
+        requestId,
+        options,
+      );
+    } finally {
+      axon.release(admission);
+    }
+  }
+
+  private async admitted(
+    axon: AxonEngine,
+    admission: AxonAdmission,
+    agent: Agent,
+    conversationId: string,
+    text: string,
+    requestId: string | undefined,
+    options: {
+      input?: PreparedInput | undefined;
+      origin?: InputOrigin;
+      files?: Array<ResolvedFile> | undefined;
+    },
+  ): Promise<string> {
     const chat = await this.chat(agent);
     assertRoot(chat, agent.id, conversationId);
 
@@ -534,6 +595,7 @@ export class AgentRuntime {
       requestId,
       inputContent(prepared.modelContent, blocks),
       data,
+      admission,
     );
   }
 
@@ -781,16 +843,26 @@ export class AgentRuntime {
     }
   }
 
+  // The stop covers what was admitted when it was asked for, not what
+  // arrives while it checks the conversation.
   async abort(agent: Agent, conversationId: string): Promise<void> {
+    const axon = this.axon;
+
+    if (!axon?.busy(agent.id)) {
+      return;
+    }
+    const through = axon.stopPoint(agent.id);
+
     if (
-      this.axon?.busy(agent.id) &&
       localConversationId(agent.id, conversationId) ===
-        (await this.chat(agent)).id
+      (await this.chat(agent)).id
     ) {
-      await this.axon.abort(agent.id);
+      await axon.abort(agent.id, through);
     }
   }
 
+  // Rejects submissions from its start, and stops and waits out the bot's
+  // work before removing anything, so no write outlives the files.
   async deleteAgent(agentId: string) {
     const deleting = this.removeAgent(agentId);
     this.deletions.set(agentId, deleting);
@@ -811,6 +883,7 @@ export class AgentRuntime {
     const opening = this.logs.get(agentId);
     this.logs.delete(agentId);
     await opening?.catch(() => undefined);
+    await this.axon?.stop(agentId);
 
     for (const suffix of ["", "-wal", "-shm", "-journal"]) {
       await rm(`${this.legacyChat(agentId)}${suffix}`, { force: true });

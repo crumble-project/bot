@@ -706,6 +706,9 @@ export const routes = {
     method: "post",
     path: "/v1/agents/{id}/compact",
     operationId: "compactChat",
+    deprecated: true,
+    description:
+      "Deprecated. Bot chat runs on Axon, which compacts its own session, so this endpoint always responds 503 with an Error that says so and leaves the chat unchanged. Clients should stop offering manual compaction.",
     request: { params: id },
     responses: { 202: json(compactResponse) },
   }),
@@ -967,7 +970,7 @@ export const routes = {
     path: "/v1/usage",
     operationId: "getUsage",
     description:
-      "Tokens and cost of each model and tool across all of the account's bots: their chats and other conversations, since each started. Most tokens first. A deleted bot's usage is gone with it.",
+      "Tokens and cost of each model and tool across all of the account's bots, as Axon reported them for main turns and side answers since Crumble began recording on Axon. Usage from before, such as turns that ran on Pi, is not counted; `unmeasured` counts the bots it leaves out in whole or in part. Cost is what Axon reported, zero when the provider reports none. Most tokens first. A deleted bot's usage is gone with it.",
     responses: { 200: json(usageResponse) },
   }),
   previewReasoning: define({

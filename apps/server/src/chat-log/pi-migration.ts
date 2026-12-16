@@ -166,6 +166,7 @@ function importSnapshot(log: ChatLog, store: ChatLogStore, legacy: Database) {
     throw new Error("The legacy root conversation is a fork");
   }
   const exported = exportedEntries(legacy);
+  const linked = new Set(exported.values());
   const inFlight = root ? submissionsInFlight(legacy) : [];
   const drafts = new Map(inboxItems(legacy).map((item) => [item.id, item]));
 
@@ -197,6 +198,7 @@ function importSnapshot(log: ChatLog, store: ChatLogStore, legacy: Database) {
       const id = entry.id > max ? entry.id : max + 1;
       ids.set(entry.id, id);
       const record = recordOf(entry, lookup, log.agentId);
+      refuseHiding(store, record, linked);
       const requestId =
         record.kind === MESSAGE_ENTRY ? requestIdOf(record.data) : undefined;
       store.append({
@@ -217,6 +219,30 @@ function importSnapshot(log: ChatLog, store: ChatLogStore, legacy: Database) {
       JSON.stringify({ at: new Date().toISOString(), imported }),
     );
   });
+}
+
+// A Pi compaction starts the context at its head, so every chat entry before
+// that head drops out of it. One the chat log holds and Pi never saw, written
+// on Axon before this legacy file showed up, would be lost from the model
+// context without having been summarized. Which came first is unknown, so the
+// import is refused rather than guessed.
+function refuseHiding(
+  store: ChatLogStore,
+  record: NewEntry["record"],
+  linked: ReadonlySet<number>,
+) {
+  if (record.head === undefined) {
+    return;
+  }
+  const hidden = store
+    .unlinkedBelow(record.head)
+    .filter((id) => !linked.has(id));
+
+  if (hidden.length) {
+    throw new Error(
+      `The legacy chat compacts history that the chat log continued without Pi: importing it would hide ${hidden.length} chat entries (from ${hidden[0]}) from the model. Move the legacy file away to keep the chat log as it is.`,
+    );
+  }
 }
 
 function recordOf(

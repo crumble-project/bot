@@ -14,7 +14,11 @@ import {
   SCRIPT_RUN_STATUSES,
   SIGN_IN_METHODS,
 } from "../shared/domain";
-import { agentInput, THINKING_LEVELS } from "./agents";
+import {
+  agentInput,
+  THINKING_LEVELS,
+  UNAPPLIED_INFERENCE_SETTING,
+} from "./agents";
 import { PLUGIN_CONTRIBUTIONS } from "./plugins";
 import { loginFieldInput } from "./secrets";
 import { SCHEDULE_KINDS } from "./schedules";
@@ -43,8 +47,14 @@ const thinkingLevel = z.enum(THINKING_LEVELS);
 
 const inference = z.object({
   thinkingLevel: thinkingLevel.optional(),
-  temperature: z.number().optional(),
-  maxOutputTokens: z.number().optional(),
+  temperature: z
+    .number()
+    .optional()
+    .openapi({ deprecated: true, description: UNAPPLIED_INFERENCE_SETTING }),
+  maxOutputTokens: z
+    .number()
+    .optional()
+    .openapi({ deprecated: true, description: UNAPPLIED_INFERENCE_SETTING }),
 });
 
 export const libraryFileResponse = z
@@ -300,17 +310,19 @@ export const chatSnapshotResponse = historyResponse
     agentId: z.string(),
     conversation,
     live: z.unknown().optional().openapi({
+      deprecated: true,
       description:
-        "Pi Durable live progress state. In-flight assistant message content is omitted.",
+        "Deprecated and always omitted. Use status, working, and partial for progress.",
     }),
     partial: z.string().openapi({
       description:
         "Text of the reply the bot is writing now. Empty unless the event stream was opened with partial=true.",
     }),
-    usage: z
-      .unknown()
-      .optional()
-      .openapi({ description: "Pi Durable usage document." }),
+    usage: z.unknown().optional().openapi({
+      deprecated: true,
+      description:
+        "Deprecated and always omitted. Use GET /v1/usage for usage totals.",
+    }),
     status: z.enum(["idle", "running", "failed"]),
     working: z.enum([
       "idle",
@@ -613,6 +625,10 @@ export const usageResponse = z
     tools: z.array(z.object({ name: z.string(), ...usageTotals })).openapi({
       description: "Tools that call a model of their own.",
     }),
+    unmeasured: z.number().int().nonnegative().openapi({
+      description:
+        "Bots with a chat whose usage is missing from the totals, in whole or in part: Axon never reported their usage, as for a bot that only ran before the move to Axon, or a side answer's usage was lost. Zero totals with a nonzero count mean unknown, not unused.",
+    }),
   })
   .openapi("Usage");
 
@@ -720,7 +736,11 @@ export const oauthStartResponse = z
 
 export const compactResponse = z
   .object({ taskId: z.string() })
-  .openapi("Compaction");
+  .openapi("Compaction", {
+    deprecated: true,
+    description:
+      "Deprecated. Not returned: POST /v1/agents/{id}/compact responds 503.",
+  });
 
 export const chatPreviewEvent = z
   .object({

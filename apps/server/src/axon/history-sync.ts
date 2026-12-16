@@ -186,6 +186,9 @@ function omission(count: number) {
   return `[${count} earlier part(s) omitted or cut to fit the history limit]`;
 }
 
+// Keeps the last `limit` bytes of the text. The cut moves forward past the
+// continuation bytes of a character it splits: decoding them would turn each
+// one into a three-byte U+FFFD and overrun the limit.
 function cutToBytes(text: string, limit: number) {
   const buffer = Buffer.from(text, "utf8");
 
@@ -193,7 +196,13 @@ function cutToBytes(text: string, limit: number) {
     return text;
   }
 
-  return buffer.subarray(buffer.length - limit).toString("utf8");
+  let start = buffer.length - limit;
+
+  while (start < buffer.length && ((buffer[start] ?? 0) & 0xc0) === 0x80) {
+    start += 1;
+  }
+
+  return buffer.subarray(start).toString("utf8");
 }
 
 export type HistorySync = {

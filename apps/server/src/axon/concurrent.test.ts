@@ -805,3 +805,55 @@ axonTest(
     expect(prompts).toEqual([`turn: ${DEPLOY}`]);
   },
 );
+
+axonTest(
+  "two submits of the same message while the turn waits for a tool run one aside and publish one answer",
+  async () => {
+    const { agent, runtime, prompts, gate, held, launches } = asideRuntime({
+      turns: [
+        [
+          call("w1", WORKSPACE_TOOL.name, { command: "deploy" }),
+          text("Deployed to staging."),
+        ],
+      ],
+      asides: [
+        [text("You have a 10:00 standup with Sam.")],
+        [text("A second aside answer, never wanted.")],
+      ],
+      readFile: async () => CALENDAR_RESULT,
+    });
+    const conversation = await runtime.openChat(agent);
+
+    const deploy = await runtime.submit(
+      agent,
+      conversation,
+      DEPLOY,
+      "request-deploy",
+    );
+    await held.fired;
+    const [first, again] = await Promise.all([
+      runtime.submit(
+        agent,
+        conversation,
+        CALENDAR_QUESTION,
+        "request-calendar",
+      ),
+      runtime.submit(
+        agent,
+        conversation,
+        CALENDAR_QUESTION,
+        "request-calendar",
+      ),
+    ]);
+    expect(again).toBe(first);
+    expect((await runtime.wait(first, agent)).status).toBe("done");
+    gate.fire(WORKSPACE_RESULT);
+    expect((await runtime.wait(deploy, agent)).status).toBe("done");
+
+    expect(prompts).toEqual([`turn: ${DEPLOY}`, `aside: ${CALENDAR_QUESTION}`]);
+    expect(asidesOf(launches)).toHaveLength(1);
+    expect(await runtime.response(agent, conversation, first)).toEqual([
+      "You have a 10:00 standup with Sam.",
+    ]);
+  },
+);

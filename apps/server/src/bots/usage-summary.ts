@@ -1,21 +1,21 @@
-type Usage = { totalTokens: number; cost: { total: number } };
-
-type Bucket = Record<string, Usage>;
-
-// A bot's token and cost totals, keyed by `provider/model` and by tool name.
-export type UsageState = { models: Bucket; tools: Bucket };
-
 type Totals = { tokens: number; cost: number };
 
-const sum = (states: ReadonlyArray<UsageState>, bucket: keyof UsageState) => {
+type Bucket = Record<string, Totals>;
+
+// A bot's token and cost totals as Axon reported them, keyed by
+// `provider/model` and by tool name. complete: nothing the bot used since
+// Crumble started recording was lost.
+export type UsageState = { models: Bucket; tools: Bucket; complete: boolean };
+
+const sum = (states: ReadonlyArray<UsageState>, bucket: "models" | "tools") => {
   const totals = new Map<string, Totals>();
 
   for (const state of states) {
-    for (const [key, usage] of Object.entries<Usage>(state[bucket])) {
+    for (const [key, usage] of Object.entries(state[bucket])) {
       const total = totals.get(key) ?? { tokens: 0, cost: 0 };
 
-      total.tokens += usage.totalTokens;
-      total.cost += usage.cost.total;
+      total.tokens += usage.tokens;
+      total.cost += usage.cost;
       totals.set(key, total);
     }
   }
@@ -31,12 +31,20 @@ const modelOf = (key: string) => {
     : { provider: key.slice(0, slash), model: key.slice(slash + 1) };
 };
 
-export function usageSummary(states: ReadonlyArray<UsageState>) {
+// undefined: a bot whose usage Axon never reported. It and a bot with an
+// incomplete record count as unmeasured, never as zero.
+export function usageSummary(states: ReadonlyArray<UsageState | undefined>) {
+  const measured = states.filter((state) => state !== undefined);
+
   return {
-    models: sum(states, "models").map(([key, totals]) => ({
+    models: sum(measured, "models").map(([key, totals]) => ({
       ...modelOf(key),
       ...totals,
     })),
-    tools: sum(states, "tools").map(([name, totals]) => ({ name, ...totals })),
+    tools: sum(measured, "tools").map(([name, totals]) => ({
+      name,
+      ...totals,
+    })),
+    unmeasured: states.filter((state) => !state?.complete).length,
   };
 }
