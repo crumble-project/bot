@@ -10,8 +10,13 @@ permissions:
 
 jobs:
   check:
+    name: ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [lint, typecheck, test]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: ${{ matrix.check == 'test' && 2 || 10 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -20,10 +25,18 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
-      - run: bun install --frozen-lockfile
+      # The type-aware linter needs the site's generated styles and routes.
+      - if: matrix.check == 'lint'
+        run: bun install --frozen-lockfile
         working-directory: apps/docs
-      - run: bun install --frozen-lockfile
+      - if: matrix.check == 'lint'
+        run: bun install --frozen-lockfile
         working-directory: apps/site
-      - run: bun --bun run build
+      - if: matrix.check == 'lint'
+        run: bun --bun run build
         working-directory: apps/site
-      - run: bun run check
+      - run: bun run ${{ matrix.check }}
+      - if: matrix.check == 'lint'
+        run: bun run format:check
+      - if: matrix.check == 'typecheck'
+        run: bun run openapi:check
