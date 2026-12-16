@@ -127,7 +127,7 @@ test("a turn without a workspace has no workspace tools, so it can't reach the h
   expect(await Bun.file(path).text()).toBe("host-only content");
 });
 
-bunTest("chat updates avatar.json through write_file", async () => {
+test("chat updates avatar.json through write_file", async () => {
   const directory = mkdtempSync(join(tmpdir(), "crumble-avatar-runtime-"));
   directories.push(directory);
   const store = new Store(directory);

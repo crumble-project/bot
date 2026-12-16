@@ -13,6 +13,7 @@ import { defineBotTool } from "../bot-ports/bot-tools";
 import type { BotTool } from "../bot-ports/bot-tools";
 import { coordinationExtension } from "../bot-messaging/coordination";
 import type { BotMessaging } from "../bot-messaging/bot-messaging";
+import { readProfile } from "../bot-store/profile-folder";
 import { profileFileTools } from "../bots/profile-file-tools";
 import { reactionExtension } from "../bots/reaction";
 import { agentInput } from "../contract/agents";
@@ -499,7 +500,7 @@ test("caps text at 1 MiB without splitting a character", async () => {
   expect(text).not.toContain("�");
 });
 
-test("edits the bot's memory through the profile file tools", async () => {
+test("edits the bot's memory and avatar on disk through the profile file tools", async () => {
   const directory = mkdtempSync(join(tmpdir(), "axon-client-tools-"));
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   const runtime = ManagedRuntime.make(
@@ -549,6 +550,31 @@ test("edits the bot's memory through the profile file tools", async () => {
     is_error: false,
   });
   expect(runtime.runSync(repo.get(agent.id))?.memory).toBe("Likes coffee.\n");
+  expect(
+    await toolset.call(
+      "write_file",
+      {
+        path: "avatar.json",
+        content: JSON.stringify({ ...agent.avatar, color: "#123456" }),
+      },
+      signal(),
+    ),
+  ).toEqual({
+    content: [{ type: "text", text: "Saved avatar.json" }],
+    is_error: false,
+  });
+  const onDisk = readProfile(join(directory, "profiles"), agent.id);
+  expect(onDisk.avatar).toEqual({ ...agent.avatar, color: "#123456" });
+  expect(onDisk.memory).toBe("Likes coffee.\n");
+  expect(
+    JSON.parse(
+      (
+        await toolset.call("read_file", { path: "avatar.json" }, signal())
+      ).content
+        .map((each) => (each.type === "text" ? each.text : ""))
+        .join(""),
+    ).color,
+  ).toBe("#123456");
   expect(
     await toolset.call("read_file", { path: "SOUL.md", extra: true }, signal()),
   ).toMatchObject({ is_error: true });

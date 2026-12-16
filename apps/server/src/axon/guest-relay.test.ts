@@ -3,7 +3,11 @@ import { existsSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { localAxonGuest } from "../../test/support/local-axon-guest";
+import {
+  AXON_GUEST_FIXTURE,
+  LOCAL_AXON_BIN,
+  localAxonGuest as axonGuest,
+} from "../../test/support/local-axon-guest";
 import { startGuestRelay } from "./guest-relay";
 import type { GuestRelay, OpenGuest } from "./guest-relay";
 
@@ -12,6 +16,17 @@ type Reply = {
   result?: { tools?: Array<string>; content?: Array<{ text: string }> };
   error?: unknown;
 };
+
+// The real `axon guest` when the binary is built, otherwise the protocol
+// fixture, so the relay is tested in CI too.
+const guestCommand = existsSync(LOCAL_AXON_BIN)
+  ? [LOCAL_AXON_BIN, "guest"]
+  : AXON_GUEST_FIXTURE;
+
+const localAxonGuest = (
+  directory: (agentId: string) => string,
+  shellEnv: Record<string, string> = {},
+) => axonGuest(directory, shellEnv, guestCommand);
 
 let root: string;
 let relay: GuestRelay | undefined;
