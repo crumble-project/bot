@@ -404,7 +404,6 @@ function asideRuntime(script: {
   };
   const axon: AxonOptions = {
     bin,
-    agents: new Set([agent.id]),
     asides: true,
     ...(script.asideDeadlineMs !== undefined && {
       asideDeadlineMs: script.asideDeadlineMs,

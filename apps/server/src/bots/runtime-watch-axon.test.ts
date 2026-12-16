@@ -35,7 +35,6 @@ axonTest(
       models,
       axon: {
         bin: LOCAL_AXON_BIN,
-        agents: new Set([agent.id]),
         settings: {
           get: async (key) => settings.get(key),
           set: async (key, value) => {

@@ -16,13 +16,17 @@ import {
   watchEvents,
 } from "@earendil-works/pi-durable";
 import type {
-  Conversation,
   ConversationId,
   SubmissionId,
-  EnvTarget,
   Extension,
   LiveState,
+  UsageState,
 } from "@earendil-works/pi-durable";
+import { join } from "node:path";
+import type { ChatEntries } from "../chat-log/chat-entries";
+import { ChatLogFiles } from "../chat-log/chat-log";
+import type { ChatLog } from "../chat-log/chat-log";
+import { exportToPi, importFromPi } from "../chat-log/pi-migration";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
 import { Context, Effect, Layer, Predicate } from "effect";
@@ -50,12 +54,7 @@ import {
   conversationInstructions,
   conversationPromptParts,
 } from "./prompts";
-import {
-  AxonEngine,
-  axonReply,
-  isAxonSubmission,
-  markAxonUnknown,
-} from "../axon/engine";
+import { AxonEngine, axonReply, isAxonSubmission } from "../axon/engine";
 import type { AxonExecution, AxonHost, AxonOptions } from "../axon/engine";
 import {
   OWNER_ONLY_TOOLS,
@@ -78,14 +77,12 @@ import {
   prepareReply,
   readAttachment,
   readResponse,
-  readConversationTranscript,
   readTranscript,
 } from "../transcript/transcript";
 import type {
   BotMessageEvent,
   PageOptions,
   TranscriptMessage,
-  TranscriptPage,
 } from "../transcript/transcript";
 import { InvalidInput, Unavailable, errorText } from "../shared/errors";
 import { retireLegacyJobs } from "./legacy-jobs";
@@ -116,8 +113,6 @@ export type RuntimeCallbacks = ProfileFiles & {
   axonTools?: (agent: Agent) => Promise<AxonToolset | undefined>;
   env?: (
     agent: Agent,
-    target: EnvTarget,
-    context: PiContext,
   ) => ExecutionEnv | undefined | Promise<ExecutionEnv | undefined>;
 };
 
@@ -137,14 +132,12 @@ export type RuntimeSnapshot = {
 export type SnapshotOptions = {
   limit?: number | undefined;
   partial?: boolean | undefined;
-  own?: boolean | undefined;
 };
 
 export type RuntimeWatch = (snapshot: RuntimeSnapshot) => void | Promise<void>;
 
 type HarnessRecord = {
   harness: Harness;
-  models: Models;
   choices: { agent: Agent };
   snapshots: Map<ConversationId, Agent>;
   files: Array<BotTool>;
@@ -342,19 +335,106 @@ function modelToolsOf(tools: Array<BotTool>) {
 }
 
 export const AXON_DISABLED =
-  "This message was sent to Axon, but Axon is not enabled on this server. It was not run on Pi. Set CRUMBLE_AXON_BIN and CRUMBLE_AXON_AGENTS again, or send the message again.";
+  "This message was sent to Axon, but Axon is not enabled on this server. It was not run on Pi. Set CRUMBLE_AXON_BIN again, or send the message again.";
+
+const movedToPi = (agent: Pick<Agent, "name">) =>
+  `This message was sent to Axon, but ${agent.name} now runs on Pi. It was not run again. Remove ${agent.name} from CRUMBLE_PI_AGENTS and keep a Soma model to run it on Axon, or send the message again.`;
+
+const movedToAxon = (agent: Pick<Agent, "name">) =>
+  `This message was sent to Pi, but ${agent.name} now runs on Axon. It was not run again. Send the message again.`;
+
+const stillOnPi = (agent: Pick<Agent, "name">) =>
+  new Unavailable({
+    message: `${agent.name} is still answering on Pi. Send the message again when it finishes.`,
+  });
+
+// Pi has unfinished work in any of its conversations, side conversations
+// included: a queued or placed submission, or a live task such as a run.
+async function piBusy(pi: Harness) {
+  const { tasks, submissions } = await pi.inspect(BACKGROUND_CONTEXT);
+
+  return tasks.length > 0 || submissions.length > 0;
+}
 
 const axonRequestOf = (submissionId: string) =>
   submissionId.slice(submissionId.indexOf(":") + 1);
 
+type Side =
+  | { engine: "pi"; record: HarnessRecord; chat: ChatEntries }
+  | { engine: "axon"; axon: AxonEngine; chat: ChatEntries };
+
+type Engine = Side["engine"];
+
+// What a watch listens to; started after its first snapshot.
+type WatchSources = { start(): void; stop(): Promise<void> };
+
+type OpenedLog = {
+  log: ChatLog;
+  // The log for Axon turns and readers: a write calls the listeners once it
+  // is saved.
+  chat: ChatEntries;
+  listeners: Set<() => void>;
+  changed: () => void;
+};
+
+function observed(log: ChatLog): OpenedLog {
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {}
+    }
+  };
+
+  return {
+    log,
+    listeners,
+    changed,
+    chat: {
+      get id() {
+        return log.id;
+      },
+      entries: (query, limit, cursor, context) =>
+        log.entries(query, limit, cursor, context),
+      context: (context) => log.context(context),
+      submit: async (write, context) => {
+        const written = await log.submit(write, context);
+
+        return {
+          id: written.id,
+          wait: async (each) => {
+            const settled = await written.wait(each);
+            changed();
+            return settled;
+          },
+        };
+      },
+    },
+  };
+}
+
+function assertRoot(chat: ChatEntries, agentId: string, reference: string) {
+  if (localConversationId(agentId, reference) !== chat.id) {
+    throw new Error("Conversation not found");
+  }
+}
+
 export class AgentRuntime {
   private readonly records: HarnessFiles<HarnessRecord>;
+  private readonly logFiles: ChatLogFiles;
+  private readonly logs = new Map<string, Promise<OpenedLog>>();
+  // The engine each bot last ran on in this process. Pi's harness is open
+  // only while it is "pi".
+  private readonly engines = new Map<string, Engine>();
+  private readonly entering = new Map<string, Promise<unknown>>();
   private readonly axon: AxonEngine | undefined;
   constructor(
     dataDir: string,
     private readonly callbacks: RuntimeCallbacks,
   ) {
     this.records = new HarnessFiles(dataDir, "Runtime is closed");
+    this.logFiles = new ChatLogFiles(join(dataDir, "chat-log"));
     this.axon = callbacks.axon && new AxonEngine(dataDir, callbacks.axon);
   }
 
@@ -362,23 +442,11 @@ export class AgentRuntime {
     return this.callbacks.validateFiles(agentId, ids);
   }
 
-  resolveFiles(
-    agent: Agent,
-    ids: ReadonlyArray<string>,
-    conversationId: string,
-  ) {
+  resolveFiles(agent: Agent, ids: ReadonlyArray<string>) {
     return Effect.gen({ self: this }, function* () {
       const environment = yield* Effect.tryPromise({
         try: async () => {
-          const record = await this.open(agent);
-          const env = await this.callbacks.env?.(
-            agent,
-            {
-              conversationId: localConversationId(agent.id, conversationId),
-              read: record.harness,
-            },
-            BACKGROUND_CONTEXT,
-          );
+          const env = await this.callbacks.env?.(agent);
           return env ? { env, context: BACKGROUND_CONTEXT } : undefined;
         },
         catch: (error) =>
@@ -422,18 +490,164 @@ export class AgentRuntime {
     );
   }
 
+  private engineOf(agent: Agent): Engine {
+    const axon = this.axon;
+
+    return axon &&
+      !axon.keepsOnPi(agent.id) &&
+      (agent.provider === SOMA_PROVIDER ||
+        axon.scriptedModel?.(agent.id, "turn") !== undefined)
+      ? "axon"
+      : "pi";
+  }
+
+  // The bot's chat on the engine it runs on now. Calls for one bot take
+  // turns here, so an engine change moves the chat once.
+  private side(agent: Agent): Promise<Side> {
+    const engine = this.engineOf(agent);
+    const run = (this.entering.get(agent.id) ?? Promise.resolve()).then(() =>
+      this.enter(agent, engine),
+    );
+    const tail = run.catch(() => {});
+    this.entering.set(agent.id, tail);
+    void tail.then(() => {
+      if (this.entering.get(agent.id) === tail) {
+        this.entering.delete(agent.id);
+      }
+    });
+
+    return run;
+  }
+
+  private async enter(agent: Agent, engine: Engine): Promise<Side> {
+    const previous = this.engines.get(agent.id);
+
+    if (previous !== engine) {
+      if (previous === "axon" && this.axon?.busy(agent.id)) {
+        throw new Unavailable({
+          message: `${agent.name} is still answering on Axon. Send the message again when it finishes.`,
+        });
+      }
+
+      if (previous === "pi") {
+        await this.leavePi(agent);
+      }
+
+      if (engine === "axon") {
+        await this.importPi(agent, previous === undefined);
+      }
+    }
+
+    if (engine === "axon" && this.axon) {
+      const { chat } = await this.chatLog(agent.id);
+      this.engines.set(agent.id, engine);
+
+      return { engine, axon: this.axon, chat };
+    }
+
+    const record = await this.open(agent);
+    this.engines.set(agent.id, "pi");
+
+    return {
+      engine: "pi",
+      record,
+      chat: await record.harness.root(BACKGROUND_CONTEXT),
+    };
+  }
+
+  private async leavePi(agent: Agent) {
+    const { harness } = await this.open(agent);
+
+    if (await piBusy(harness)) {
+      throw stillOnPi(agent);
+    }
+
+    this.engines.delete(agent.id);
+    await this.records.release(agent.id);
+  }
+
+  // Pi's file, opened without scheduling, so none of its work runs.
+  private readPi<T>(agentId: string, read: (pi: Harness) => Promise<T>) {
+    return this.records.peek(agentId, async (storage) => {
+      const pi = await Harness.open(
+        storage,
+        { models: this.callbacks.models, registry: createRegistry() },
+        BACKGROUND_CONTEXT,
+      );
+
+      try {
+        return await read(pi);
+      } finally {
+        await pi.close(BACKGROUND_CONTEXT);
+      }
+    });
+  }
+
+  // `closed`: Pi's file was not opened in this process, so its unfinished
+  // work, if any, waits for Pi to run it. That work is not moved: Pi opens
+  // and finishes it, and the bot moves to Axon on a later call.
+  private async importPi(agent: Agent, closed: boolean) {
+    const opened = await this.chatLog(agent.id);
+    const imported = await this.readPi(agent.id, async (pi) =>
+      closed && (await piBusy(pi)) ? "busy" : importFromPi(opened.log, pi),
+    );
+
+    if (imported === "busy") {
+      await this.open(agent);
+      this.engines.set(agent.id, "pi");
+      throw stillOnPi(agent);
+    }
+
+    if (imported?.imported) {
+      opened.changed();
+    }
+  }
+
+  private chatLog(agentId: string) {
+    const existing = this.logs.get(agentId);
+
+    if (existing) {
+      return existing;
+    }
+    const opening = this.logFiles.open(agentId).then(observed);
+    this.logs.set(agentId, opening);
+    opening.catch(() => {
+      if (this.logs.get(agentId) === opening) {
+        this.logs.delete(agentId);
+      }
+    });
+
+    return opening;
+  }
+
   private open(agent: Agent) {
     return this.records.get(agent.id, (storage) =>
       this.openRecord(agent, storage),
     );
   }
 
-  async documents(agent: Agent) {
-    return (await this.open(agent)).harness;
+  // The bot's root chat on the engine it runs on now: Pi's root conversation
+  // or the chat log.
+  async chat(agent: Agent): Promise<ChatEntries> {
+    return (await this.side(agent)).chat;
   }
 
-  async usage(agent: Agent) {
-    return (await this.open(agent)).harness.usage(BACKGROUND_CONTEXT);
+  async documents(agent: Agent) {
+    const side = await this.side(agent);
+
+    if (side.engine !== "pi") {
+      throw new Unavailable({ message: `${agent.name} runs on Axon.` });
+    }
+
+    return side.record.harness;
+  }
+
+  async usage(agent: Agent): Promise<UsageState> {
+    const side = await this.side(agent);
+
+    return side.engine === "pi"
+      ? side.record.harness.usage(BACKGROUND_CONTEXT)
+      : { models: {}, tools: {} };
   }
 
   private toolExtensions(agent: Agent, snapshots: Map<ConversationId, Agent>) {
@@ -474,8 +688,7 @@ export class AgentRuntime {
       {
         models: inferenceModels(models, choices),
         registry,
-        env: (target, context) =>
-          this.callbacks.env?.(choices.agent, target, context),
+        env: () => this.callbacks.env?.(choices.agent),
       },
       BACKGROUND_CONTEXT,
     );
@@ -484,6 +697,15 @@ export class AgentRuntime {
       await harness.root(BACKGROUND_CONTEXT);
       // Scheduling stays paused until the old jobs are stopped, or they would run again.
       await retireLegacyJobs(harness);
+
+      // Before Pi runs anything, it gets the turns the bot had on Axon.
+      if (await this.logFiles.exists(agent.id)) {
+        const { log } = await this.chatLog(agent.id);
+        await exportToPi(log, harness, {
+          provider: agent.provider,
+          model: agent.model,
+        });
+      }
     } catch (error) {
       await harness.close(BACKGROUND_CONTEXT).catch(() => {});
       throw error;
@@ -495,7 +717,6 @@ export class AgentRuntime {
       ...tools,
       snapshots,
       harness,
-      models,
       choices,
       extensions,
     };
@@ -525,7 +746,7 @@ export class AgentRuntime {
   ) {
     record.choices.agent = agent;
 
-    await ensureModel(record.models, agent);
+    await ensureModel(this.callbacks.models, agent);
     const offered = await this.installExtensions(record, agent);
 
     const localId = localConversationId(agent.id, conversationId);
@@ -566,49 +787,25 @@ export class AgentRuntime {
   }
 
   async openChat(agent: Agent): Promise<string> {
-    const record = await this.open(agent);
-    const root = await record.harness.root(BACKGROUND_CONTEXT);
-    const reference = formatEntryId(agent.id, Number(root.id));
-    await this.configure(record, agent, reference);
+    const side = await this.side(agent);
+    const reference = formatEntryId(agent.id, Number(side.chat.id));
+
+    if (side.engine === "pi") {
+      await this.configure(side.record, agent, reference);
+    }
 
     return reference;
   }
 
-  async contextWindow(agent: Agent, choice: Pick<Agent, "provider" | "model">) {
-    const { models } = await this.open(agent);
+  async contextWindow(choice: Pick<Agent, "provider" | "model">) {
+    const { models } = this.callbacks;
     await ensureModel(models, choice);
 
     return models.getModel(choice.provider, choice.model)?.contextWindow;
   }
 
-  async settledTurn(
-    agent: Agent,
-    conversationId: string,
-    submissionId: string,
-  ) {
-    const { harness } = await this.open(agent);
-
-    const submission = await harness.submission(
-      numericId(submissionId),
-      BACKGROUND_CONTEXT,
-    );
-
-    const status = await submission?.status(BACKGROUND_CONTEXT);
-
-    const conversation = await harness.conversation(
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
-
-    if (!status?.entry || !conversation) {
-      return;
-    }
-
-    return { conversation, entry: status.entry };
-  }
-
   async acceptsImages(agent: Agent) {
-    const { models } = await this.open(agent);
+    const { models } = this.callbacks;
     await ensureModel(models, agent);
 
     return readsImages(models.getModel(agent.provider, agent.model));
@@ -620,7 +817,7 @@ export class AgentRuntime {
     text: string,
     signal?: AbortSignal,
   ) {
-    const { models } = await this.open(agent);
+    const { models } = this.callbacks;
     await ensureModel(models, agent);
     const model = models.getModel(agent.provider, agent.model);
 
@@ -646,8 +843,15 @@ export class AgentRuntime {
   }
 
   async compact(agent: Agent, conversationId: string): Promise<string> {
+    const side = await this.side(agent);
+
+    if (side.engine !== "pi") {
+      throw new Unavailable({
+        message: `${agent.name} runs on Axon, which compacts its own session.`,
+      });
+    }
     const conversation = await this.configure(
-      await this.open(agent),
+      side.record,
       agent,
       conversationId,
     );
@@ -663,9 +867,8 @@ export class AgentRuntime {
     if (!replyTo) {
       return { modelContent: text, data: { text } };
     }
-    const { harness } = await this.open(agent);
 
-    return prepareReply(harness, agent.id, replyTo, text);
+    return prepareReply((await this.side(agent)).chat, agent.id, replyTo, text);
   }
 
   async submit(
@@ -679,50 +882,52 @@ export class AgentRuntime {
       files?: Array<ResolvedFile> | undefined;
     } = {},
   ): Promise<string> {
-    const record = await this.open(agent);
+    const side = await this.side(agent);
+    const { models } = this.callbacks;
     const files = options.files ?? [];
     const blocks = modelBlocks(files);
     const prepared = options.input ?? { modelContent: text, data: { text } };
-    const conversation = await this.configure(record, agent, conversationId);
-    const model = record.models.getModel(agent.provider, agent.model);
+    const content = inputContent(prepared.modelContent, blocks);
+    const data = {
+      ...prepared.data,
+      ...entryMetadata(
+        requestId,
+        options.origin,
+        files.map((item) => item.file),
+      ),
+    };
 
-    assertImageSupport(agent, model, blocks);
+    if (side.engine === "axon") {
+      assertRoot(side.chat, agent.id, conversationId);
+      await ensureModel(models, agent);
+      assertImageSupport(
+        agent,
+        models.getModel(agent.provider, agent.model),
+        blocks,
+      );
 
-    if (this.axon?.enabledFor(agent.id)) {
-      return this.submitAxon(this.axon, agent, conversation, requestId, {
+      return this.submitAxon(side, agent, requestId, {
         owner: isOwnerOrigin(options.origin),
-        content: inputContent(prepared.modelContent, blocks),
-        data: {
-          ...prepared.data,
-          ...entryMetadata(
-            requestId,
-            options.origin,
-            files.map((item) => item.file),
-          ),
-        },
+        content,
+        data,
       });
     }
 
-    if (this.axon?.busy(agent.id)) {
-      throw new Unavailable({
-        message: `${agent.name} is still answering on Axon. Send the message again when it finishes.`,
-      });
-    }
+    const conversation = await this.configure(
+      side.record,
+      agent,
+      conversationId,
+    );
+    assertImageSupport(
+      agent,
+      models.getModel(agent.provider, agent.model),
+      blocks,
+    );
 
     const draft = {
       type: "input" as const,
-      content: inputContent(prepared.modelContent, blocks),
-      entry: {
-        kind: MESSAGE_ENTRY,
-        data: {
-          ...prepared.data,
-          ...entryMetadata(
-            requestId,
-            options.origin,
-            files.map((item) => item.file),
-          ),
-        },
-      },
+      content,
+      entry: { kind: MESSAGE_ENTRY, data },
     };
 
     const submission = await conversation.submit(
@@ -734,9 +939,8 @@ export class AgentRuntime {
   }
 
   private async submitAxon(
-    engine: AxonEngine,
+    side: Extract<Side, { engine: "axon" }>,
     agent: Agent,
-    conversation: Conversation,
     requestId: string | undefined,
     input: {
       owner: boolean;
@@ -748,31 +952,17 @@ export class AgentRuntime {
       throw new Error("An Axon turn needs a request ID");
     }
 
-    const view = await conversation.viewState(BACKGROUND_CONTEXT);
-
-    try {
-      const live = view.value.docs["pi.live"] as LiveState | undefined;
-
-      if (live?.run) {
-        throw new Unavailable({
-          message: `${agent.name} is still answering on Pi. Send the message again when it finishes.`,
-        });
-      }
-    } finally {
-      view.dispose();
-    }
-
-    const host = this.axonHost(agent, conversation, requestId, input.owner);
+    const host = this.axonHost(agent, side.chat, requestId, input.owner);
     await host.config();
 
-    return engine.submit(host, requestId, input.content, input.data);
+    return side.axon.submit(host, requestId, input.content, input.data);
   }
 
   // owner: the turn's input came from the owner. A host without a known
   // origin, such as one that recovers a turn after a restart, is not.
   private axonHost(
     agent: Agent,
-    conversation: Conversation,
+    chat: ChatEntries,
     requestId: string,
     owner = false,
   ): AxonHost {
@@ -781,7 +971,7 @@ export class AgentRuntime {
 
     return {
       agentId: agent.id,
-      conversation,
+      conversation: chat,
       model,
       owner,
       config: (execution) => this.axonConfig(agent, execution),
@@ -790,8 +980,8 @@ export class AgentRuntime {
           ? tools(agent)
           : this.axonTools(
               agent,
-              conversation,
-              axonDeliver(conversation, model, requestId),
+              chat.id,
+              axonDeliver(chat, model, requestId),
               owner,
             ),
     };
@@ -799,26 +989,19 @@ export class AgentRuntime {
 
   private async axonTools(
     agent: Agent,
-    conversation: Conversation,
+    conversationId: ConversationId,
     deliver: (delivery: AxonDelivery) => Promise<void>,
     owner: boolean,
   ): Promise<AxonToolset> {
-    const record = await this.open(agent);
-    const installed = await this.installExtensions(record, agent);
-    const env = await this.callbacks.env?.(
-      agent,
-      { conversationId: conversation.id, read: record.harness },
-      BACKGROUND_CONTEXT,
-    );
-
-    record.snapshots.set(conversation.id, { ...agent });
+    const installed = await this.callbacks.extensions(agent);
+    const env = await this.callbacks.env?.(agent);
 
     return axonToolset(
       [
-        ...record.files,
+        ...profileFileTools(agent, this.callbacks),
         ...installed.flatMap((extension) => extension.tools ?? []),
       ],
-      { conversationId: conversation.id, env, deliver, owner },
+      { conversationId, env, deliver, owner },
     );
   }
 
@@ -836,7 +1019,7 @@ export class AgentRuntime {
 
     if (agent.provider !== SOMA_PROVIDER) {
       throw new Unavailable({
-        message: `${agent.name} uses the ${agent.provider} provider, and Axon runs only Soma models. Switch ${agent.name} to a Soma model or remove it from CRUMBLE_AXON_AGENTS.`,
+        message: `${agent.name} uses the ${agent.provider} provider, and Axon runs only Soma models. Switch ${agent.name} to a Soma model, or list it in CRUMBLE_PI_AGENTS to keep it on Pi.`,
       });
     }
 
@@ -859,50 +1042,46 @@ export class AgentRuntime {
     };
   }
 
-  private async axonRoot(agent: Agent) {
-    const { harness } = await this.open(agent);
-
-    return harness.root(BACKGROUND_CONTEXT);
-  }
-
   async recordBotMessage(
     agent: Agent,
     conversationId: string,
     event: BotMessageEvent,
     requestId: string,
   ) {
-    await this.record(agent, conversationId, requestId, {
+    const side = await this.side(agent);
+    const entry = {
       kind: BOT_MESSAGE_ENTRY,
       data: { ...event, timestamp: Date.now() },
-    });
-  }
+    };
+    const chat =
+      side.engine === "pi"
+        ? await side.record.harness.conversation(
+            localConversationId(agent.id, conversationId),
+            BACKGROUND_CONTEXT,
+          )
+        : side.chat;
 
-  private async record(
-    agent: Agent,
-    conversationId: string,
-    requestId: string,
-    entry: { kind: string; data: JsonValue },
-  ) {
-    const conversation = await (
-      await this.open(agent)
-    ).harness.conversation(
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
-
-    if (!conversation) {
+    if (!chat) {
       throw new Error("Conversation not found");
     }
-    await conversation.submit(
+
+    if (side.engine === "axon") {
+      assertRoot(chat, agent.id, conversationId);
+    }
+    const written = await chat.submit(
       { type: "write", requestId, entry },
       BACKGROUND_CONTEXT,
     );
+    await written.wait(BACKGROUND_CONTEXT);
   }
 
   async attachment(agent: Agent, entryId: string, index: number) {
-    const { harness } = await this.open(agent);
-
-    return readAttachment(harness, agent.id, entryId, index);
+    return readAttachment(
+      (await this.side(agent)).chat,
+      agent.id,
+      entryId,
+      index,
+    );
   }
 
   async wait(
@@ -910,28 +1089,31 @@ export class AgentRuntime {
     agent: Agent,
     context: PiContext = BACKGROUND_CONTEXT,
   ) {
+    // On Pi, entering the chat gave Pi every Axon turn, an unfinished one
+    // with a note that its outcome is unknown, so a refusal reruns nothing.
+    const side = await this.side(agent);
+
     if (isAxonSubmission(submissionId)) {
-      if (!this.axon) {
-        await markAxonUnknown(await this.axonRoot(agent), submissionId, {
-          provider: agent.provider,
-          model: agent.model,
+      if (side.engine !== "axon") {
+        throw new Unavailable({
+          message: this.axon ? movedToPi(agent) : AXON_DISABLED,
         });
-        throw new Unavailable({ message: AXON_DISABLED });
       }
 
-      return this.axon.wait(
+      return side.axon.wait(
         submissionId,
-        this.axonHost(
-          agent,
-          await this.axonRoot(agent),
-          axonRequestOf(submissionId),
-        ),
+        this.axonHost(agent, side.chat, axonRequestOf(submissionId)),
       );
     }
 
-    const submission = await (
-      await this.open(agent)
-    ).harness.submission(numericId(submissionId), context);
+    if (side.engine !== "pi") {
+      throw new Unavailable({ message: movedToAxon(agent) });
+    }
+
+    const submission = await side.record.harness.submission(
+      numericId(submissionId),
+      context,
+    );
 
     if (!submission) {
       throw new Error("Submission not found");
@@ -945,8 +1127,28 @@ export class AgentRuntime {
     conversationId: string,
     options: SnapshotOptions = {},
   ): Promise<RuntimeSnapshot> {
-    const { harness } = await this.open(agent);
+    const side = await this.side(agent);
+    const transcript = await readTranscript(side.chat, agent.id, options);
 
+    if (side.engine === "axon") {
+      assertRoot(side.chat, agent.id, conversationId);
+      const activity = side.axon.activity(agent.id);
+      const messages = hideIncompleteAssistant(transcript.messages);
+
+      return {
+        conversationId,
+        ...transcript,
+        messages: await this.currentFiles(agent.id, messages),
+        live: undefined,
+        partial: options.partial && activity ? activity.text : "",
+        usage: undefined,
+        status: activity ? "running" : "idle",
+        ...(activity && { working: activityWorking(activity) }),
+        updatedAt: Date.now(),
+      };
+    }
+
+    const { harness } = side.record;
     const conversation = await harness.conversation(
       localConversationId(agent.id, conversationId),
       BACKGROUND_CONTEXT,
@@ -956,24 +1158,10 @@ export class AgentRuntime {
       throw new Error("Conversation not found");
     }
 
-    const transcript = options.own
-      ? await readConversationTranscript(
-          harness,
-          agent.id,
-          conversation.id,
-          options,
-        )
-      : await readTranscript(harness, agent.id, options);
-
-    const axon = await this.axonActivity(harness, agent.id, conversation.id);
     const view = await conversation.viewState(BACKGROUND_CONTEXT);
 
     try {
       const live = view.value.docs["pi.live"] as LiveState | undefined;
-      const partial = axon
-        ? axon.text
-        : contentText(live?.generation?.message?.content);
-
       const messages = await visibleMessages(
         harness,
         conversation.id,
@@ -985,10 +1173,11 @@ export class AgentRuntime {
         ...transcript,
         messages: await this.currentFiles(agent.id, messages),
         live: publicLive(live),
-        partial: options.partial ? partial : "",
+        partial: options.partial
+          ? contentText(live?.generation?.message?.content)
+          : "",
         usage: view.value.docs["pi.usage"],
-        status: live?.run || axon ? "running" : "idle",
-        ...(axon && { working: activityWorking(axon) }),
+        status: live?.run ? "running" : "idle",
         updatedAt: Date.now(),
       };
     } finally {
@@ -996,77 +1185,22 @@ export class AgentRuntime {
     }
   }
 
-  private async axonActivity(
-    harness: Harness,
-    agentId: string,
-    conversationId: ConversationId,
-  ) {
-    const activity = this.axon?.activity(agentId);
-
-    return activity &&
-      conversationId === (await harness.root(BACKGROUND_CONTEXT)).id
-      ? activity
-      : undefined;
-  }
-
   async history(agent: Agent, options: HistoryOptions = {}) {
-    const { harness } = await this.open(agent);
-
-    const page = await this.visible(harness, options, () =>
-      readTranscript(harness, agent.id, options),
-    );
+    const side = await this.side(agent);
+    const page = await readTranscript(side.chat, agent.id, options);
+    const messages = options.includeActiveAssistant
+      ? page.messages
+      : side.engine === "pi"
+        ? await visibleMessages(
+            side.record.harness,
+            side.chat.id,
+            page.messages,
+          )
+        : hideIncompleteAssistant(page.messages);
 
     return {
       ...page,
-      messages: await this.currentFiles(agent.id, page.messages),
-    };
-  }
-
-  async conversationHistory(
-    agent: Agent,
-    conversationId: string,
-    options: HistoryOptions = {},
-  ) {
-    const { harness } = await this.open(agent);
-
-    return this.visible(
-      harness,
-      options,
-      () =>
-        readConversationTranscript(
-          harness,
-          agent.id,
-          localConversationId(agent.id, conversationId),
-          options,
-        ),
-      false,
-    );
-  }
-
-  private async visible(
-    harness: Harness,
-    options: HistoryOptions,
-    read: () => Promise<TranscriptPage>,
-    hideActive = true,
-  ) {
-    const transcript = await read();
-
-    if (options.includeActiveAssistant) {
-      return transcript;
-    }
-
-    if (!hideActive) {
-      return {
-        ...transcript,
-        messages: hideIncompleteAssistant(transcript.messages),
-      };
-    }
-
-    const chat = await harness.root(BACKGROUND_CONTEXT);
-
-    return {
-      ...transcript,
-      messages: await visibleMessages(harness, chat.id, transcript.messages),
+      messages: await this.currentFiles(agent.id, messages),
     };
   }
 
@@ -1075,17 +1209,35 @@ export class AgentRuntime {
     conversationId: string,
     submissionId: string,
   ): Promise<Array<string>> {
+    const side = await this.side(agent);
+
     if (isAxonSubmission(submissionId)) {
-      return axonReply(await this.axonRoot(agent), submissionId);
+      return axonReply(side.chat, submissionId);
     }
 
-    const turn = await this.settledTurn(agent, conversationId, submissionId);
+    const id = numericId(submissionId);
+    const answered = async (harness: Harness) =>
+      (
+        await (
+          await harness.submission(id, BACKGROUND_CONTEXT)
+        )?.status(BACKGROUND_CONTEXT)
+      )?.entry;
 
-    if (!turn) {
-      return [];
+    if (side.engine === "axon") {
+      // A Pi turn from before the move: the log has its entries, Pi knows
+      // which one answered it.
+      const entry = await this.readPi(agent.id, answered);
+
+      return entry ? readResponse(side.chat, entry) : [];
     }
 
-    return readResponse(turn.conversation, turn.entry);
+    const entry = await answered(side.record.harness);
+    const conversation = await side.record.harness.conversation(
+      localConversationId(agent.id, conversationId),
+      BACKGROUND_CONTEXT,
+    );
+
+    return entry && conversation ? readResponse(conversation, entry) : [];
   }
 
   async watch(
@@ -1094,16 +1246,14 @@ export class AgentRuntime {
     callback: RuntimeWatch,
     options: SnapshotOptions = {},
   ): Promise<() => Promise<void>> {
-    const { harness } = await this.open(agent);
-    const localId = localConversationId(agent.id, conversationId);
-    const stream = await watchEvents(harness, localId, BACKGROUND_CONTEXT);
+    const side = await this.side(agent);
     const send = async () =>
       callback(await this.snapshot(agent, conversationId, options));
     let stopped = false;
-    // Every snapshot, from the event stream or from Axon, goes through one
-    // queue: a snapshot is read only after the previous callback finished, so
-    // an older one can never arrive last. Requests made while one waits share
-    // it, since it reads the state after all of them.
+    // Every snapshot, from Pi's event stream, from Axon, or from a log write,
+    // goes through one queue: a snapshot is read only after the previous
+    // callback finished, so an older one can never arrive last. Requests made
+    // while one waits share it, since it reads the state after all of them.
     let tail: Promise<void> = Promise.resolve();
     let queued: Promise<void> | undefined;
 
@@ -1119,24 +1269,46 @@ export class AgentRuntime {
 
       return queued;
     };
+    const kick = () => {
+      void refresh().catch(() => {});
+    };
+    let sources: WatchSources;
 
-    const root = this.axon && (await harness.root(BACKGROUND_CONTEXT));
-    const unsubscribe =
-      this.axon && root?.id === localId
-        ? this.axon.subscribe(agent.id, () => {
-            void refresh().catch(() => {});
-          })
-        : () => {};
+    if (side.engine === "axon") {
+      assertRoot(side.chat, agent.id, conversationId);
+      const { listeners } = await this.chatLog(agent.id);
+      const engine = side.axon.subscribe(agent.id, kick);
+      listeners.add(kick);
+      sources = {
+        start: () => {},
+        stop: async () => {
+          engine();
+          listeners.delete(kick);
+        },
+      };
+    } else {
+      const stream = await watchEvents(
+        side.record.harness,
+        localConversationId(agent.id, conversationId),
+        BACKGROUND_CONTEXT,
+      );
+      // The stream waits for each delivery, so its flow control still holds.
+      sources = {
+        start: () => stream.start(refresh),
+        stop: async () => {
+          await stream.stop();
+        },
+      };
+    }
+
     const stop = async () => {
       stopped = true;
-      unsubscribe();
-      await stream.stop();
+      await sources.stop();
     };
 
     try {
       await refresh();
-      // The stream waits for each delivery, so its flow control still holds.
-      stream.start(refresh);
+      sources.start();
 
       return stop;
     } catch (error) {
@@ -1145,31 +1317,39 @@ export class AgentRuntime {
     }
   }
 
+  // Never moves the chat to another engine: a stop must reach a turn that
+  // still runs on the engine the bot is leaving.
   async abort(agent: Agent, conversationId: string): Promise<void> {
-    const { harness } = await this.open(agent);
-    const conversation = await harness.conversation(
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
+    const localId = localConversationId(agent.id, conversationId);
 
-    await conversation?.abort(BACKGROUND_CONTEXT);
+    if (this.engines.get(agent.id) === "pi") {
+      const { harness } = await this.open(agent);
+      const conversation = await harness.conversation(
+        localId,
+        BACKGROUND_CONTEXT,
+      );
+      await conversation?.abort(BACKGROUND_CONTEXT);
+    }
 
     if (
-      this.axon &&
-      conversation?.id === (await harness.root(BACKGROUND_CONTEXT)).id
+      this.axon?.busy(agent.id) &&
+      localId === (await this.chatLog(agent.id)).chat.id
     ) {
       await this.axon.abort(agent.id);
     }
   }
 
-  deleteAgent(agentId: string) {
-    return this.records.delete(agentId);
+  async deleteAgent(agentId: string) {
+    this.engines.delete(agentId);
+    this.logs.delete(agentId);
+    await this.records.delete(agentId);
+    await this.logFiles.delete(agentId);
   }
 
   async close() {
     await this.axon?.close();
-
-    return this.records.close();
+    await this.records.close();
+    await this.logFiles.close();
   }
 }
 

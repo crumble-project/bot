@@ -2,14 +2,8 @@ import { projectCitations } from "./citations";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import { z } from "zod";
-import type {
-  Conversation,
-  ConversationId,
-  Cursor,
-  EntryId,
-  EntryRecord,
-  Harness,
-} from "@earendil-works/pi-durable";
+import type { Cursor, EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import type { ChatEntries } from "../chat-log/chat-entries";
 
 import type { MessageFile } from "../files/message-files";
 import {
@@ -659,14 +653,10 @@ const pageLimit = (limit: number | undefined) =>
   Math.min(Math.max(limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
 async function collectEntries(
-  conversation: Conversation | undefined,
+  conversation: ChatEntries,
   limit: number,
   before: number | undefined,
 ) {
-  if (!conversation) {
-    return { entries: [], truncated: false };
-  }
-
   const query: TranscriptEntryQuery = { order: "descending" };
 
   if (before !== undefined) {
@@ -685,7 +675,7 @@ async function collectEntries(
 
 async function earlierCitationContext(
   agentId: string,
-  conversation: Conversation | undefined,
+  conversation: ChatEntries,
   oldest: number | null,
   messages: Array<TranscriptMessage>,
 ): Promise<Array<TranscriptMessage>> {
@@ -698,7 +688,6 @@ async function earlierCitationContext(
     .some((message) => message.role === "assistant");
 
   while (
-    conversation &&
     cursor !== null &&
     needsContext &&
     !context.some((message) => message.role === "user")
@@ -723,10 +712,10 @@ async function earlierCitationContext(
   return context;
 }
 
-async function readPage(
+export async function readTranscript(
+  conversation: ChatEntries,
   agentId: string,
-  conversation: Conversation | undefined,
-  options: PageOptions,
+  options: PageOptions = {},
 ): Promise<TranscriptPage> {
   const limit = pageLimit(options.limit);
 
@@ -771,30 +760,8 @@ async function readPage(
   };
 }
 
-export async function readTranscript(
-  harness: Harness,
-  agentId: string,
-  options: PageOptions = {},
-): Promise<TranscriptPage> {
-  return readPage(agentId, await harness.root(BACKGROUND_CONTEXT), options);
-}
-
-export async function readConversationTranscript(
-  harness: Harness,
-  agentId: string,
-  conversationId: ConversationId,
-  options: PageOptions = {},
-): Promise<TranscriptPage> {
-  const conversation = await harness.conversation(
-    conversationId,
-    BACKGROUND_CONTEXT,
-  );
-
-  return readPage(agentId, conversation, options);
-}
-
 const entriesBetween = (
-  conversation: Conversation,
+  conversation: ChatEntries,
   first: number,
   last: number,
   limit: number,
@@ -810,7 +777,7 @@ const entriesBetween = (
     BACKGROUND_CONTEXT,
   );
 
-export const entryAt = async (conversation: Conversation, id: number) =>
+export const entryAt = async (conversation: ChatEntries, id: number) =>
   (await entriesBetween(conversation, id, id, 1)).items[0];
 
 const trimQuoted = <Quote extends { content: string }>(
@@ -829,13 +796,12 @@ const trimQuoted = <Quote extends { content: string }>(
 };
 
 export async function prepareReply(
-  harness: Harness,
+  chat: ChatEntries,
   agentId: string,
   replyTo: string,
   content: string,
 ) {
   const target = parseEntryRef(agentId, replyTo, "reply target");
-  const chat = await harness.root(BACKGROUND_CONTEXT);
 
   if (!(await entryAt(chat, target))) {
     throw new InvalidInput({ message: "Reply target not found" });
@@ -890,14 +856,14 @@ export async function prepareReply(
 }
 
 export async function readAttachment(
-  harness: Harness,
+  chat: ChatEntries,
   agentId: string,
   entryRef: string,
   index: number,
 ): Promise<{ mimeType: string; data: Buffer }> {
   const target = parseEntryRef(agentId, entryRef, "attachment entry", NotFound);
 
-  const entry = await entryAt(await harness.root(BACKGROUND_CONTEXT), target);
+  const entry = await entryAt(chat, target);
 
   const image = entry && screenshotImage(entry, index);
 
@@ -932,7 +898,7 @@ function outputLines(message: ModelMessage): Array<string> {
 }
 
 export async function turnEntries(
-  conversation: Conversation,
+  conversation: ChatEntries,
   inputEntryId: number,
 ) {
   const entries: Array<EntryRecord> = [];
@@ -960,29 +926,14 @@ export async function turnEntries(
 }
 
 export const turnMessages = async (
-  conversation: Conversation,
+  conversation: ChatEntries,
   inputEntryId: number,
 ) =>
   (await turnEntries(conversation, inputEntryId))
     .slice(1)
     .flatMap((entry) => entry.model ?? []);
 
-export async function entriesBefore(
-  conversation: Conversation,
-  next: number,
-  limit: number,
-) {
-  const page = await conversation.entries(
-    { order: "descending", maxEntryId: entryIdOf(next - 1) },
-    limit,
-    undefined,
-    BACKGROUND_CONTEXT,
-  );
-
-  return page.items;
-}
-
 export const readResponse = async (
-  conversation: Conversation,
+  conversation: ChatEntries,
   inputEntryId: number,
 ) => (await turnMessages(conversation, inputEntryId)).flatMap(outputLines);

@@ -12,7 +12,6 @@ import type {
   ToolResultMessage,
 } from "@earendil-works/pi-ai";
 import type {
-  Conversation,
   ConversationId,
   EntryDraft,
   JsonObject,
@@ -23,6 +22,7 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Predicate } from "effect";
+import type { ChatEntries } from "../chat-log/chat-entries";
 import { AXON_TOOL_ENTRY } from "../transcript/entries";
 import {
   COMPUTER_USE_TOOL_NAME,
@@ -447,7 +447,7 @@ export function axonDeliveryEntry(
 }
 
 export function axonDeliver(
-  conversation: Pick<Conversation, "submit">,
+  conversation: Pick<ChatEntries, "submit">,
   model: { provider: string; model: string },
   requestId: string,
 ) {

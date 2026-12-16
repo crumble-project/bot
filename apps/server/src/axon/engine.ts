@@ -5,12 +5,13 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import type {
-  Conversation,
+  Cursor,
   EntryRecord,
   SettledSubmissionRecord,
 } from "@earendil-works/pi-durable";
 import { Predicate } from "effect";
 import { z } from "zod";
+import type { ChatEntries } from "../chat-log/chat-entries";
 import { errorText } from "../shared/errors";
 import {
   AXON_REPLY_ENTRY,
@@ -62,7 +63,10 @@ export type AxonExecution = "turn" | "aside";
 
 export type AxonOptions = {
   bin: string;
-  agents: ReadonlySet<string>;
+  // When set, only these bots may run on Axon; empty means none.
+  agents?: ReadonlySet<string> | undefined;
+  // Bots that stay on Pi although they could run on Axon. Wins over `agents`.
+  piAgents?: ReadonlySet<string>;
   settings: AxonSettings;
   guest?: (agentId: string) => Promise<AxonGuestGrant | undefined>;
   scriptedModel?: (
@@ -82,22 +86,36 @@ export const ASIDE_DEADLINE_MS = 60_000;
 
 export const AXON_BIN_ENV = "CRUMBLE_AXON_BIN";
 export const AXON_AGENTS_ENV = "CRUMBLE_AXON_AGENTS";
+export const PI_AGENTS_ENV = "CRUMBLE_PI_AGENTS";
 
-export function axonFromEnv(env: Record<string, string | undefined>) {
-  const bin = env[AXON_BIN_ENV]?.trim();
-  const agents = new Set(
-    (env[AXON_AGENTS_ENV] ?? "")
+const idsOf = (value: string) =>
+  new Set(
+    value
       .split(",")
       .map((id) => id.trim())
       .filter(Boolean),
   );
 
-  return bin && agents.size ? { bin, agents, asides: true } : undefined;
+// Without a binary every bot runs on Pi. With one, every bot with a Soma
+// model runs on Axon, unless CRUMBLE_AXON_AGENTS is set (even empty), which
+// limits Axon to the bots it lists. CRUMBLE_PI_AGENTS keeps bots on Pi.
+export function axonFromEnv(env: Record<string, string | undefined>) {
+  const bin = env[AXON_BIN_ENV]?.trim();
+  const agents = env[AXON_AGENTS_ENV];
+
+  return bin
+    ? {
+        bin,
+        agents: agents === undefined ? undefined : idsOf(agents),
+        piAgents: idsOf(env[PI_AGENTS_ENV] ?? ""),
+        asides: true,
+      }
+    : undefined;
 }
 
 export type AxonHost = {
   agentId: string;
-  conversation: Conversation;
+  conversation: ChatEntries;
   model: { provider: string; model: string };
   config: (execution?: AxonExecution) => Promise<JsonObject>;
   tools?: () => Promise<AxonToolset | undefined>;
@@ -306,10 +324,10 @@ function turnOf(requestId: string, content: StoredContent): Turn {
 }
 
 async function findEntry(
-  conversation: Conversation,
+  conversation: ChatEntries,
   matches: (entry: EntryRecord) => boolean,
 ) {
-  let cursor: Parameters<Conversation["entries"]>[2];
+  let cursor: Cursor | undefined;
   let seen = 0;
 
   do {
@@ -346,7 +364,7 @@ const isReplyTo = (requestId: string) => (entry: EntryRecord) =>
   entry.kind === AXON_REPLY_ENTRY && requestIdOf(entry) === requestId;
 
 export async function axonReply(
-  conversation: Conversation,
+  conversation: ChatEntries,
   submissionId: string,
 ): Promise<Array<string>> {
   const entry = await findEntry(
@@ -359,7 +377,7 @@ export async function axonReply(
 }
 
 async function piContext(
-  conversation: Conversation,
+  conversation: ChatEntries,
 ): Promise<Array<PiContextEntry>> {
   const view = await conversation.context(BACKGROUND_CONTEXT);
 
@@ -424,7 +442,7 @@ const UNKNOWN_OUTCOME =
   "[The outcome of this request is unknown: it was sent to Axon, which is no longer enabled, before it finished. Tools may have run. Inspect the current state before repeating any action.]";
 
 export async function markAxonUnknown(
-  conversation: Conversation,
+  conversation: ChatEntries,
   submissionId: string,
   model: AxonHost["model"],
 ) {
@@ -681,6 +699,18 @@ function committedEntry(axon: AxonProcess) {
   return { current: () => entryId, stop };
 }
 
+// The private home directories of an Axon process under `storage`, and the
+// environment that points it at them.
+async function processEnv(storage: string) {
+  const home = join(storage, "home");
+  const axonHome = join(storage, "axon-home");
+
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  await mkdir(axonHome, { recursive: true, mode: 0o700 });
+
+  return { PATH: "/usr/bin:/bin", HOME: home, AXON_HOME: axonHome };
+}
+
 async function hasSessionLog(storage: string, sessionId: string) {
   const suffix = `_${sessionId}.jsonl`;
   const names = await readdir(join(storage, "sessions"), {
@@ -716,8 +746,13 @@ export class AxonEngine {
     private readonly options: AxonOptions,
   ) {}
 
-  enabledFor(agentId: string) {
-    return this.options.agents.has(agentId);
+  keepsOnPi(agentId: string) {
+    const { agents, piAgents } = this.options;
+
+    return (
+      piAgents?.has(agentId) === true ||
+      (agents !== undefined && !agents.has(agentId))
+    );
   }
 
   busy(agentId: string) {
@@ -1115,17 +1150,12 @@ export class AxonEngine {
     const config = await host.config("aside");
     const prompt = hostPrompt.parse(config["host"]);
     const storage = join(this.storage(agentId), "asides", randomUUID());
-    const home = join(storage, "home");
-    const axonHome = join(storage, "axon-home");
 
     try {
-      await mkdir(home, { recursive: true, mode: 0o700 });
-      await mkdir(axonHome, { recursive: true, mode: 0o700 });
-
       const axon = await (this.options.start ?? startAxon)({
         bin: this.options.bin,
         storageDir: storage,
-        env: { PATH: "/usr/bin:/bin", HOME: home, AXON_HOME: axonHome },
+        env: await processEnv(storage),
         cwd: storage,
         config: {
           ...config,
@@ -1550,12 +1580,7 @@ export class AxonEngine {
     guest: AxonGuestGrant | undefined,
   ) {
     const storage = this.storage(host.agentId);
-    const home = join(storage, "home");
-    const axonHome = join(storage, "axon-home");
-
-    await mkdir(home, { recursive: true, mode: 0o700 });
-    await mkdir(axonHome, { recursive: true, mode: 0o700 });
-
+    const env = await processEnv(storage);
     const config = {
       ...(await host.config()),
       ...(guest && { guest: { command: guest.command } }),
@@ -1567,7 +1592,7 @@ export class AxonEngine {
         bin: this.options.bin,
         storageDir: storage,
         ...(resume !== undefined && { resume }),
-        env: { PATH: "/usr/bin:/bin", HOME: home, AXON_HOME: axonHome },
+        env,
         cwd: storage,
         config,
       });

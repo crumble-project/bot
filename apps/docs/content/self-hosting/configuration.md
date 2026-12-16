@@ -142,25 +142,21 @@ Then unset `CRUMBLE_MASTER_KEY` and start the server.
 | `CRUMBLE_MASTER_KEY`              | Unset            | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key).                                                                |
 | `CRUMBLE_WORKSPACES`              | Unset            | Set to `1` to run workspaces, with the bot desktop. See [Set Up Workspaces](/self-hosting/workspaces).                                                                   |
 | `CRUMBLE_WORKSPACE_TEMPLATE`      | Unset            | A workspace template you built yourself, used instead of the bundled one. See [Building the Template Yourself](/self-hosting/workspaces#building-the-template-yourself). |
-| `CRUMBLE_AXON_BIN`                | Unset            | Path to an `axon` binary. With `CRUMBLE_AXON_AGENTS`, runs the listed bots' chat turns on Axon. See [Run Bots on Axon](#run-bots-on-axon).                               |
-| `CRUMBLE_AXON_AGENTS`             | Unset            | Comma-separated bot IDs whose chat turns run on Axon. See [Run Bots on Axon](#run-bots-on-axon).                                                                         |
-| `NODE_ENV`                        | Unset            | Set to `production` to minify the web app.                                                                                                                               |
+| `CRUMBLE_AXON_BIN`                | Unset            | Path to the Axon executable. Enables Axon for Soma bots unless restricted.                                                                                               |
+| `CRUMBLE_AXON_AGENTS`             | Unset            | Optional comma-separated bot IDs. If set, only listed Soma bots use Axon. An empty value selects none.                                                                   |
+| `CRUMBLE_PI_AGENTS`               | Unset            | Comma-separated bot IDs that must use Pi. Overrides the Axon list.                                                                                                       |
 
 ## Restore Pi chat
 
-Back up the complete data directory before upgrading. Bot chat reads the existing per-bot Pi stores at
+Back up the complete data directory before upgrading. Keep the existing per-bot Pi stores at
 `users/USER_ID/agents/BOT_ID.sqlite` under `CRUMBLE_DATA_DIR`. Replace `USER_ID` and `BOT_ID` with the account and bot IDs.
-Earlier Pi chats resume from these stores. Chats created during the Axon-only period are lost; they are not imported into Pi.
-Profiles, memory, skills, files, and schedules remain unchanged.
-
-Pi stays the default engine. To run selected bots on Axon, see [Run Bots on Axon](#run-bots-on-axon).
+The migration reads these stores. It cannot reconstruct chats missing from an older Axon-only deployment.
 
 ## Run Bots on Axon
 
-Axon is an experimental engine for bot chat turns. It's off unless you set both variables:
-
-- `CRUMBLE_AXON_BIN`: the path to an `axon` binary on the server.
-- `CRUMBLE_AXON_AGENTS`: the IDs of the bots that use it, separated by commas.
+Without `CRUMBLE_AXON_BIN`, every bot runs on Pi. **Setting the binary alone switches all Soma bots to Axon.**
+For a staged rollout, set `CRUMBLE_AXON_AGENTS` to one test bot’s ID before starting the server with the binary.
+Bots with other model providers stay on Pi. Let active turns finish before changing engines.
 
 A listed bot runs a short-lived `axon rpc` process for each turn. The chat shows its activity and streams replies.
 A text message you send while the bot works can redirect the current turn. If Axon can’t accept the message,
@@ -169,10 +165,11 @@ While the turn waits for a tool, a text message first goes to a separate, short-
 It sees only that message, can't use builtins, and can use only reading tools: profile files, chat history, and web search and extraction.
 If the message is a question that stands on its own, that process answers it at once.
 Otherwise, for example for a correction or a new task, the message goes to the current turn as before.
-Its chat stays in its Pi store: the owner's message and Axon's reply are written there, so the transcript,
-history search, and message gateways work as before. The first Axon turn of a bot gives Axon the bot's earlier
-Pi chat; later turns give it what happened on Pi in between. Axon keeps its own session under
-`users/USER_ID/agents/axon/BOT_ID/` in `CRUMBLE_DATA_DIR`.
+
+When the bot first opens on Axon, Crumble imports its Pi conversation into a per-bot SQLite chat log at
+`users/USER_ID/agents/chat-log/BOT_ID.sqlite`. New turns use this log, not a second live copy in Pi.
+Keep both stores and the Axon execution state under `users/USER_ID/agents/axon/BOT_ID/` in your backups.
+If the bot has outstanding Pi work, wait for it to finish before retrying the switch.
 
 Axon works directly in the bot’s workspace. It can read, write, and edit files and run commands.
 Depending on the bot’s configuration, it can also edit memory, search chat history, search the web,
@@ -185,13 +182,24 @@ It can also show you a screenshot of a running desktop and send workspace files 
 
 Unsupported cases stop the message with an error instead of answering on Pi:
 
-- The bot uses a provider other than Soma.
 - Axon can't resume the bot's saved session.
 - A message was sent to Axon, but Axon is no longer enabled when the server picks it up again.
 - The bot is still answering an earlier message on Pi.
 
-To go back to Pi, remove the bot from `CRUMBLE_AXON_AGENTS` and restart the server. Pi continues the chat with the
-Axon replies in its context, including a list of the commands each Axon turn already ran.
+### Switch back to Pi
+
+Let the bot finish, add its ID to `CRUMBLE_PI_AGENTS`, and restart this server version.
+Opening the bot exports its new chat entries to Pi. Check the latest reply and attachment before continuing.
+
+To downgrade to an older server that can’t read the chat log, **stop the server first** and back up the data directory.
+From this checkout, run the following command for each affected account. Replace `USER_ID` with its account ID.
+
+```sh
+bun apps/server/src/chat-log/rollback.ts "$CRUMBLE_DATA_DIR/users/USER_ID"
+```
+
+Check every bot’s result. Don’t downgrade if the command fails or skips a bot. Resolve the reported issue and retry.
+Check the outcome of interrupted actions before asking a bot to repeat them.
 
 ## Upgrade from coding and desktop jobs
 

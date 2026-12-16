@@ -95,7 +95,6 @@ function searchTool(run: ToolCall) {
 type Setup = {
   dataDir?: string;
   settings?: Map<string, JsonValue>;
-  agents?: Set<string>;
   replies: Array<JsonValue>;
   tools?: AxonToolset;
   wrap?: (axon: AxonProcess) => AxonProcess;
@@ -111,7 +110,6 @@ function setup(options: Setup) {
   }
 
   const settings = options.settings ?? new Map<string, JsonValue>();
-  const agents = options.agents ?? new Set<string>();
   const script = { replies: options.replies };
   const started = { count: 0 };
   const models = createModels();
@@ -121,7 +119,6 @@ function setup(options: Setup) {
 
   const axon: AxonOptions = {
     bin,
-    agents,
     settings: {
       get: async (key) => settings.get(key),
       set: async (key, value) => {
@@ -142,12 +139,11 @@ function setup(options: Setup) {
     { dataDir },
   );
 
-  return { runtime, agents, settings, script, started, dataDir };
+  return { runtime, settings, script, started, dataDir };
 }
 
 async function opened(setupResult: ReturnType<typeof setup>) {
   const agent = makeAgent();
-  setupResult.agents.add(agent.id);
   const conversation = await setupResult.runtime.openChat(agent);
 
   return { agent, conversation };
@@ -163,7 +159,7 @@ const replies = async (
     .map((message) => message.content);
 
 async function publishedRequests(runtime: AgentRuntime, agent: Agent) {
-  const root = await (await runtime.documents(agent)).root(BACKGROUND_CONTEXT);
+  const root = await runtime.chat(agent);
   const page = await root.entries(
     { order: "ascending" },
     500,
@@ -623,30 +619,12 @@ axonTest("a steer whose reply can't be saved fails alone", async () => {
     }).toolset,
   });
   const { agent, conversation } = await opened(live);
-  const harness = await live.runtime.documents(agent);
-  const open = harness.conversation.bind(harness);
-  harness.conversation = async (id, context) => {
-    const found = await open(id, context);
-
-    return (
-      found &&
-      new Proxy(found, {
-        get(target, key) {
-          if (key === "submit") {
-            const submit: typeof target.submit = (draft, ...rest) =>
-              draft.requestId === "axon-reply:request-steer-1"
-                ? Promise.reject(new Error("The disk is full"))
-                : target.submit(draft, ...rest);
-
-            return submit;
-          }
-          const value: unknown = Reflect.get(target, key, target);
-
-          return typeof value === "function" ? value.bind(target) : value;
-        },
-      })
-    );
-  };
+  const chat = await live.runtime.chat(agent);
+  const submit = chat.submit.bind(chat);
+  chat.submit = (write, context) =>
+    write.requestId === "axon-reply:request-steer-1"
+      ? Promise.reject(new Error("The disk is full"))
+      : submit(write, context);
 
   const first = await live.runtime.submit(
     agent,
@@ -713,12 +691,10 @@ for (const order of ["prompt first", "steer first"] as const) {
     `a crash after a steer was delivered recovers both replies once without rerunning tools (${order})`,
     async () => {
       const settings = new Map<string, JsonValue>();
-      const agents = new Set<string>();
       let toolRuns = 0;
       const holder: { steer?: Promise<string> } = {};
       const first = setup({
         settings,
-        agents,
         replies: [search("c1"), search("c2"), text("never")],
         onStart: (axon) => {
           axon.onNotification((notification) => {
@@ -768,7 +744,6 @@ for (const order of ["prompt first", "steer first"] as const) {
       const second = setup({
         dataDir: first.dataDir,
         settings,
-        agents,
         replies: [text("Tea and sugar are in the cupboard.")],
         tools: searchTool(async () => {
           toolRuns += 1;
@@ -819,9 +794,7 @@ axonTest(
       }),
     });
     const { agent, conversation } = await opened(live);
-    const chat = await (
-      await live.runtime.documents(agent)
-    ).root(BACKGROUND_CONTEXT);
+    const chat = await live.runtime.chat(agent);
     const writePi = async (content: string) => {
       const submission = await chat.submit(
         {
@@ -881,7 +854,6 @@ axonTest(
         },
         axon: {
           bin,
-          agents: new Set([agent.id]),
           settings: {
             get: async (key) => settings.get(key),
             set: async (key, value) => {

@@ -1,6 +1,7 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Harness } from "@earendil-works/pi-durable";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
+import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -53,13 +54,37 @@ export class HarnessFiles<Opened extends { harness: Harness }> {
     }
   }
 
-  async delete(key: string) {
+  // Runs `read` on a file that is not open here, or returns undefined when
+  // there is none. `read` closes the Harness it opens on the storage.
+  async peek<T>(key: string, read: (storage: Storage) => Promise<T>) {
+    if (this.opened.has(key)) {
+      throw new Error(`${key} is open`);
+    }
+
+    if (!existsSync(this.path(key))) {
+      return undefined;
+    }
+    const storage = await openNodeSqliteStorage(this.path(key));
+
+    try {
+      return await read(storage);
+    } catch (error) {
+      await storage.close(BACKGROUND_CONTEXT).catch(() => {});
+      throw error;
+    }
+  }
+
+  async release(key: string) {
     const pending = this.opened.get(key);
     this.opened.delete(key);
 
     if (pending) {
       await (await pending).harness.close(BACKGROUND_CONTEXT);
     }
+  }
+
+  async delete(key: string) {
+    await this.release(key);
 
     for (const suffix of ["", "-wal", "-shm"]) {
       await rm(`${this.path(key)}${suffix}`, { force: true });

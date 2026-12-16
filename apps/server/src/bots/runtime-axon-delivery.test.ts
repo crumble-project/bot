@@ -152,7 +152,6 @@ function setup(options: {
     ...(options.workspace !== false && { env: () => env }),
     axon: {
       bin: LOCAL_AXON_BIN,
-      agents: new Set([agent.id]),
       settings: {
         get: async (key) => settings.get(key),
         set: async (key, value) => {
