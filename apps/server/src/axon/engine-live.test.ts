@@ -731,7 +731,10 @@ for (const order of ["prompt first", "steer first"] as const) {
       }
 
       expect(toolRuns).toBe(2);
-      expect(sessionLog(first.dataDir, agent.id)).not.toContain("never");
+      const log = sessionLog(first.dataDir, agent.id);
+      expect(log).not.toContain("never");
+      expect(log.split("And the sugar?")).toHaveLength(2);
+      expect(log.split("Where is the tea?")).toHaveLength(2);
       expect(
         (await publishedRequests(second.runtime, agent)).toSorted(),
       ).toEqual(["request-prompt", "request-steer"]);
@@ -748,6 +751,61 @@ for (const order of ["prompt first", "steer first"] as const) {
     },
   );
 }
+
+axonTest(
+  "a crash after copying Pi history, before its cursor is saved, copies nothing twice",
+  async () => {
+    let failSetTools = false;
+    const live = setup({
+      replies: [text("First.")],
+      wrap: (axon) => ({
+        ...axon,
+        request: (method, params) =>
+          method === "set_tools" && failSetTools
+            ? Promise.reject(new Error("crashed"))
+            : axon.request(method, params),
+      }),
+    });
+    const { agent, conversation } = await opened(live);
+    const chat = await (
+      await live.runtime.documents(agent)
+    ).root(BACKGROUND_CONTEXT);
+    const writePi = async (content: string) => {
+      const submission = await chat.submit(
+        {
+          type: "write",
+          requestId: crypto.randomUUID(),
+          entry: {
+            kind: "crumble.message",
+            model: [{ role: "user", content, timestamp: 0 }],
+          },
+        },
+        BACKGROUND_CONTEXT,
+      );
+      await submission.wait(BACKGROUND_CONTEXT);
+    };
+    const turn = async (message: string, id: string) =>
+      live.runtime.wait(
+        await live.runtime.submit(agent, conversation, message, id),
+        agent,
+      );
+
+    expect((await turn("Hello", "request-1")).status).toBe("done");
+    await writePi("Pi wrote this first");
+    failSetTools = true;
+    await expect(turn("Second", "request-2")).rejects.toThrow("crashed");
+    failSetTools = false;
+    expect(sessionLog(live.dataDir, agent.id)).toContain("Pi wrote this first");
+
+    await writePi("Pi wrote this later");
+    live.script.replies = [text("Third.")];
+    expect((await turn("Third", "request-3")).status).toBe("done");
+
+    const log = sessionLog(live.dataDir, agent.id);
+    expect(log.split("Pi wrote this first")).toHaveLength(2);
+    expect(log.split("Pi wrote this later")).toHaveLength(2);
+  },
+);
 
 axonTest(
   "the model reads the bot's memory through Crumble's own profile tool",

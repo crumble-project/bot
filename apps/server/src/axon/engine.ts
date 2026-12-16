@@ -1,4 +1,5 @@
-import { mkdir, readdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
@@ -17,9 +18,18 @@ import {
   MESSAGE_ENTRY,
 } from "../transcript/entries";
 import { axonReplyText } from "../transcript/transcript";
-import type { AxonToolset } from "./client-tools";
-import { HISTORY_KIND, renderHistory } from "./history-sync";
-import type { PiContextEntry } from "./history-sync";
+import { ASIDE_TOOLS } from "./client-tools";
+import type {
+  AxonToolContent,
+  AxonToolDeclaration,
+  AxonToolset,
+} from "./client-tools";
+import {
+  HISTORY_KIND,
+  renderHistory,
+  unconfirmedAxonInputs,
+} from "./history-sync";
+import type { CurrentTurn, PiContextEntry } from "./history-sync";
 import { startAxon } from "./rpc";
 import type {
   AxonNotification,
@@ -46,14 +56,29 @@ export type AxonSettings = {
 
 export type AxonGuestGrant = { command: Array<string>; revoke(): void };
 
+// A turn runs in the bot's session; an aside is a separate, read-only
+// execution that answers one message while the turn is blocked on a tool.
+export type AxonExecution = "turn" | "aside";
+
 export type AxonOptions = {
   bin: string;
   agents: ReadonlySet<string>;
   settings: AxonSettings;
   guest?: (agentId: string) => Promise<AxonGuestGrant | undefined>;
-  scriptedModel?: (agentId: string) => JsonValue | undefined;
+  scriptedModel?: (
+    agentId: string,
+    execution: AxonExecution,
+  ) => JsonValue | undefined;
   start?: typeof startAxon;
+  // Off unless set: a text message sent while the turn waits for a tool is
+  // first offered to an aside instead of being steered into the turn.
+  asides?: boolean;
+  // How long an aside may run before its process is killed and its message
+  // goes to the turn instead. Defaults to ASIDE_DEADLINE_MS.
+  asideDeadlineMs?: number;
 };
+
+export const ASIDE_DEADLINE_MS = 60_000;
 
 export const AXON_BIN_ENV = "CRUMBLE_AXON_BIN";
 export const AXON_AGENTS_ENV = "CRUMBLE_AXON_AGENTS";
@@ -67,14 +92,14 @@ export function axonFromEnv(env: Record<string, string | undefined>) {
       .filter(Boolean),
   );
 
-  return bin && agents.size ? { bin, agents } : undefined;
+  return bin && agents.size ? { bin, agents, asides: true } : undefined;
 }
 
 export type AxonHost = {
   agentId: string;
   conversation: Conversation;
   model: { provider: string; model: string };
-  config: () => Promise<JsonObject>;
+  config: (execution?: AxonExecution) => Promise<JsonObject>;
   tools?: () => Promise<AxonToolset | undefined>;
 };
 
@@ -135,11 +160,37 @@ type Live = {
   steers: Array<Steer>;
   delivered: Map<string, string>;
   calls: Map<string, { controller: AbortController; callId: string }>;
+  // Tools of the turn between tool_start and tool_end, builtins included.
+  running: Set<string>;
 };
+
+const RETURN_TOOL: AxonToolDeclaration = {
+  name: "return_to_main",
+  description:
+    "Pass the owner's message to your work in progress instead of answering it here. Call it first, alone and without a reply, unless the message is a question that stands on its own.",
+  parameters: { type: "object", properties: {} },
+  read_only: true,
+};
+
+const ASIDE_INSTRUCTIONS = [
+  "The owner sent this message while you are still working on an earlier request. You see only this message: not the conversation and not the work in progress.",
+  `Answer it here only if it is a question that stands on its own, which you can answer from what you know or with the reading tools you have. Otherwise call ${RETURN_TOOL.name}: when the message corrects, changes, stops, continues, or adds to the work in progress; when it asks you to do or change anything; when it refers to earlier messages or the ongoing work; or when you are unsure.`,
+  "Do not mention this split or the work in progress in your answer.",
+].join("\n\n");
+
+const hostPrompt = z.looseObject({ system: z.string() });
+
+const failure = (text: string) => ({
+  content: [{ type: "text", text }] satisfies AxonToolContent,
+  is_error: true,
+});
 
 const savedSession = z.object({
   sessionId: z.string(),
   syncedThrough: z.number().nullable(),
+  // A history copy up to this Pi entry was sent under the key
+  // pi-sync:<syncing> and may not have reached Axon.
+  syncing: z.number().optional(),
 });
 
 const historyMessage = z.object({
@@ -170,6 +221,7 @@ const historyEntry = z.looseObject({
 
 const historyPage = z.looseObject({
   entries: z.array(historyEntry),
+  start: z.number().optional(),
   has_more: z.boolean(),
 });
 
@@ -510,6 +562,74 @@ async function turnHistory(axon: AxonProcess, userEntryId: string) {
   }
 }
 
+const syncThrough = (entry: z.infer<typeof historyEntry>) =>
+  entry.kind === "client" &&
+  entry["client_kind"] === HISTORY_KIND &&
+  Predicate.hasProperty(entry["data"], "through") &&
+  Predicate.isNumber(entry["data"].through)
+    ? entry["data"].through
+    : undefined;
+
+// Which of the given requests the session already holds as input, read from
+// the requestId metadata of its user entries, newest first. Inputs written to
+// Pi after a history copy reach Axon after it, so the scan stops at a copy
+// older than every candidate.
+async function inputsInAxon(
+  axon: AxonProcess,
+  candidates: Array<{ id: number; requestId: string }>,
+) {
+  const wanted = new Set(candidates.map((candidate) => candidate.requestId));
+  const found = new Set<string>();
+
+  if (!wanted.size) {
+    return found;
+  }
+
+  const oldest = Math.min(...candidates.map((candidate) => candidate.id));
+  let before: number | undefined;
+  let seen = 0;
+
+  for (;;) {
+    const page = historyPage.parse(
+      await axon.request("history_page", {
+        ...(before !== undefined && { before }),
+        max_bytes: PAGE_BYTES,
+      }),
+    );
+
+    for (const entry of page.entries.toReversed()) {
+      const metadata = entry["metadata"];
+
+      if (
+        entry.message?.role === "user" &&
+        Predicate.hasProperty(metadata, "requestId") &&
+        Predicate.isString(metadata.requestId) &&
+        wanted.has(metadata.requestId)
+      ) {
+        found.add(metadata.requestId);
+      }
+
+      const through = syncThrough(entry);
+
+      if (through !== undefined && through < oldest) {
+        return found;
+      }
+    }
+
+    seen += page.entries.length;
+
+    if (
+      found.size === wanted.size ||
+      !page.has_more ||
+      page.start === undefined ||
+      seen >= SCAN_LIMIT
+    ) {
+      return found;
+    }
+    before = page.start;
+  }
+}
+
 async function segment(
   axon: AxonProcess,
   userEntryId: string,
@@ -580,6 +700,10 @@ export class AxonEngine {
   private readonly submitting = new Map<string, number>();
   private readonly activities = new Map<string, Activity>();
   private readonly listeners = new Map<string, Set<() => void>>();
+  // Per bot, the last aside in line: asides run one at a time, in the
+  // order their messages arrived, so steers keep that order too.
+  private readonly asides = new Map<string, Promise<unknown>>();
+  private readonly asideProcesses = new Map<string, Set<AxonProcess>>();
   private closed = false;
 
   constructor(
@@ -592,7 +716,11 @@ export class AxonEngine {
   }
 
   busy(agentId: string) {
-    return this.live.has(agentId) || this.queues.has(agentId);
+    return (
+      this.live.has(agentId) ||
+      this.queues.has(agentId) ||
+      this.asides.has(agentId)
+    );
   }
 
   get scriptedModel() {
@@ -663,7 +791,11 @@ export class AxonEngine {
   }
 
   private end(agentId: string) {
-    if (this.queues.has(agentId) || this.submitting.get(agentId)) {
+    if (
+      this.queues.has(agentId) ||
+      this.submitting.get(agentId) ||
+      this.asides.has(agentId)
+    ) {
       return;
     }
     this.submitting.delete(agentId);
@@ -708,6 +840,12 @@ export class AxonEngine {
 
     const settled = await this.settled(host, requestId);
     const turn = turnOf(requestId, content);
+
+    if (!settled && this.asideFits(host.agentId, turn)) {
+      this.turns.set(id, this.aside(host, turn));
+      return id;
+    }
+
     const steered = settled ? undefined : await this.steer(host, turn);
 
     if (steered) {
@@ -827,6 +965,11 @@ export class AxonEngine {
 
   async abort(agentId: string) {
     this.epochs.set(agentId, this.epoch(agentId) + 1);
+
+    for (const process of this.asideProcesses.get(agentId) ?? []) {
+      process.kill();
+    }
+
     const live = this.live.get(agentId);
 
     if (!live) {
@@ -852,6 +995,258 @@ export class AxonEngine {
     for (const live of this.live.values()) {
       live.aborted = true;
       live.process?.kill();
+    }
+
+    for (const processes of this.asideProcesses.values()) {
+      for (const process of processes) {
+        process.kill();
+      }
+    }
+  }
+
+  // The turn waits for a tool: a model step or a steer would wait for it too.
+  private blocked(agentId: string) {
+    const live = this.live.get(agentId);
+
+    return (
+      !!live?.process &&
+      !!live.operation &&
+      !live.aborted &&
+      !live.closed &&
+      this.scheduled.get(agentId) === 1 &&
+      (live.calls.size > 0 || live.running.size > 0)
+    );
+  }
+
+  // A message waits behind an aside in line, even when the turn is no
+  // longer blocked, so it can't overtake that aside's steer. That holds for
+  // a message with images too, which waits in line but never reaches an
+  // aside.
+  private asideFits(agentId: string, turn: Turn) {
+    return (
+      this.options.asides === true &&
+      !this.closed &&
+      (this.asides.has(agentId) || (isTextOnly(turn) && this.blocked(agentId)))
+    );
+  }
+
+  private aside(host: AxonHost, turn: Turn) {
+    const agentId = host.agentId;
+    const epoch = this.epoch(agentId);
+    const previous = this.asides.get(agentId) ?? Promise.resolve();
+    const routed = previous.then(() => this.route(host, turn, epoch));
+    const settled = routed.then((each) => each.settled);
+    // The next message in line goes once this one is handed off, not once
+    // the turn it was steered or queued into has ended.
+    const tail = routed.catch(() => {});
+    this.asides.set(agentId, tail);
+    void tail.then(() => {
+      if (this.asides.get(agentId) === tail) {
+        this.asides.delete(agentId);
+        this.end(agentId);
+      }
+    });
+
+    return settled;
+  }
+
+  // Publishes the aside's answer, or hands the message to the turn as a
+  // steer, or queues it when the turn has ended. Anything but an answer
+  // falls back to the path the message would have taken without asides.
+  // A message with images only waits its place in line.
+  private async route(
+    host: AxonHost,
+    turn: Turn,
+    epoch: number,
+  ): Promise<{ settled: Promise<SettledSubmissionRecord> }> {
+    const agentId = host.agentId;
+    const answer =
+      isTextOnly(turn) && this.blocked(agentId)
+        ? await this.runAside(host, turn, epoch).catch(() => undefined)
+        : undefined;
+
+    const aborted = epoch !== this.epoch(agentId);
+
+    if (aborted || answer) {
+      const published = this.publish(
+        host,
+        turn,
+        aborted || !answer ? stopped() : answer,
+      );
+      await published;
+
+      return { settled: published };
+    }
+
+    const steered = await this.steer(host, turn);
+
+    if (steered) {
+      return { settled: steered.published };
+    }
+
+    const id = submissionOf(turn.requestId);
+    this.turns.delete(id);
+
+    return { settled: this.schedule(id, host, { type: "turn", turn }) };
+  }
+
+  // Runs the message in a fresh session of its own, removed afterwards: no
+  // guest, no builtins, no chat history, and only the read-only tools of
+  // ASIDE_TOOLS. Returns its answer, or undefined when the message belongs
+  // to the turn. Past the deadline the process is killed, which fails the
+  // aside before it publishes anything, so the message falls back once.
+  private async runAside(
+    host: AxonHost,
+    turn: Turn,
+    epoch: number,
+  ): Promise<Conversed | undefined> {
+    const agentId = host.agentId;
+    const toolset = await host.tools?.();
+    const offered = (toolset?.declarations ?? []).filter(
+      (declaration) =>
+        declaration.read_only && ASIDE_TOOLS.has(declaration.name),
+    );
+    const config = await host.config("aside");
+    const prompt = hostPrompt.parse(config["host"]);
+    const storage = join(this.storage(agentId), "asides", randomUUID());
+    const home = join(storage, "home");
+    const axonHome = join(storage, "axon-home");
+
+    try {
+      await mkdir(home, { recursive: true, mode: 0o700 });
+      await mkdir(axonHome, { recursive: true, mode: 0o700 });
+
+      const axon = await (this.options.start ?? startAxon)({
+        bin: this.options.bin,
+        storageDir: storage,
+        env: { PATH: "/usr/bin:/bin", HOME: home, AXON_HOME: axonHome },
+        cwd: storage,
+        config: {
+          ...config,
+          host: {
+            ...prompt,
+            system: `${prompt.system}\n\n${ASIDE_INSTRUCTIONS}`,
+          },
+        },
+      });
+      const processes = this.asideProcesses.get(agentId) ?? new Set();
+      processes.add(axon);
+      this.asideProcesses.set(agentId, processes);
+      const deadline = setTimeout(
+        () => axon.kill(),
+        this.options.asideDeadlineMs ?? ASIDE_DEADLINE_MS,
+      );
+
+      try {
+        return epoch === this.epoch(agentId) && !this.closed
+          ? await this.ask(axon, turn, offered, toolset)
+          : undefined;
+      } finally {
+        clearTimeout(deadline);
+        processes.delete(axon);
+
+        if (!processes.size) {
+          this.asideProcesses.delete(agentId);
+        }
+        await axon.shutdown().catch(() => axon.kill());
+      }
+    } finally {
+      await rm(storage, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  private async ask(
+    axon: AxonProcess,
+    turn: Turn,
+    offered: Array<AxonToolDeclaration>,
+    toolset: AxonToolset | undefined,
+  ): Promise<Conversed | undefined> {
+    const allowed = new Set(offered.map((declaration) => declaration.name));
+    const calls = new Map<string, AbortController>();
+    let returned = false;
+    const watching = axon.onNotification((notification) => {
+      const cancelled = clientToolCancelled.safeParse(notification).data;
+
+      if (cancelled) {
+        calls.get(cancelled.id)?.abort();
+        return;
+      }
+
+      const call = clientToolCall.safeParse(notification).data;
+
+      if (!call) {
+        return;
+      }
+
+      if (call.name === RETURN_TOOL.name) {
+        returned = true;
+        void axon
+          .request("abort", { operation_id: call.operation_id })
+          .catch(() => {});
+        return;
+      }
+
+      const controller = new AbortController();
+      calls.set(call.id, controller);
+      const result =
+        toolset && allowed.has(call.name)
+          ? toolset
+              .call(
+                call.name,
+                call.arguments ?? {},
+                controller.signal,
+                call.call_id,
+              )
+              .catch((error: unknown) => failure(errorText(error)))
+          : Promise.resolve(failure(`Tool ${call.name} is not available.`));
+
+      void result
+        .then((settled) =>
+          controller.signal.aborted
+            ? undefined
+            : axon.request("client_tool_result", {
+                operation_id: call.operation_id,
+                id: call.id,
+                content: settled.content,
+                is_error: settled.is_error,
+              }),
+        )
+        .catch(() => {})
+        .finally(() => calls.delete(call.id));
+    });
+    const committed = committedEntry(axon);
+
+    try {
+      await axon.request("set_tools", {
+        builtins: [],
+        tools: [...offered, RETURN_TOOL],
+      });
+      const reply = promptReply.parse(
+        await axon.request("prompt", { text: turn.text, key: turn.requestId }),
+      );
+      const finished = reply.operation_id
+        ? await axon.finished(reply.operation_id)
+        : undefined;
+      const entry = reply.entry_id ?? committed.current();
+
+      if (returned || finished?.outcome !== "completed" || !entry) {
+        return undefined;
+      }
+
+      const answer = await segment(axon, entry, finished);
+
+      // No Axon entry IDs: the aside's session is gone, and the bot's
+      // session learns of the answer from Pi on its next turn.
+      return answer.outcome === "completed" && answer.text.trim()
+        ? { ...answer, entryIds: [] }
+        : undefined;
+    } finally {
+      committed.stop();
+      watching();
+
+      for (const controller of calls.values()) {
+        controller.abort();
+      }
     }
   }
 
@@ -940,6 +1335,7 @@ export class AxonEngine {
       steers: [],
       delivered: new Map(),
       calls: new Map(),
+      running: new Set(),
     };
     this.live.set(host.agentId, live);
     this.reset(host.agentId, true);
@@ -1016,6 +1412,16 @@ export class AxonEngine {
     const activity = this.activities.get(agentId);
     const event = rootEvent.safeParse(notification).data;
 
+    if (event?.kind === "tool_start" || event?.kind === "tool_end") {
+      const callId = toolData.safeParse(event.data).data?.call?.call_id;
+
+      if (callId !== undefined && event.kind === "tool_start") {
+        live.running.add(callId);
+      } else if (callId !== undefined) {
+        live.running.delete(callId);
+      }
+    }
+
     if (!activity || !event) {
       return;
     }
@@ -1074,10 +1480,19 @@ export class AxonEngine {
     if (cancelled) {
       const call = live.calls.get(cancelled.id);
 
-      if (call && this.activities.get(agentId)?.tools.delete(call.callId)) {
+      if (!call) {
+        return;
+      }
+
+      // The call is over for the turn even if the tool ignores the abort,
+      // so the turn no longer counts as waiting for it.
+      live.calls.delete(cancelled.id);
+      live.running.delete(call.callId);
+
+      if (this.activities.get(agentId)?.tools.delete(call.callId)) {
         this.changed(agentId);
       }
-      call?.controller.abort();
+      call.controller.abort();
       return;
     }
 
@@ -1097,7 +1512,7 @@ export class AxonEngine {
     this.changed(agentId);
 
     void toolset
-      .call(call.name, call.arguments ?? {}, controller.signal)
+      .call(call.name, call.arguments ?? {}, controller.signal, call.call_id)
       .catch((error: unknown) => ({
         content: [{ type: "text" as const, text: errorText(error) }],
         is_error: true,
@@ -1225,19 +1640,7 @@ export class AxonEngine {
     session: z.infer<typeof savedSession> | undefined,
     guest: AxonGuestGrant | undefined,
   ): Promise<Conversed> {
-    const sync = renderHistory(
-      await piContext(host.conversation),
-      session?.syncedThrough ?? undefined,
-      { requestId: turn.requestId, resumed: session !== undefined },
-    );
-
-    if (sync.text) {
-      await axon.request("append_entry", {
-        kind: HISTORY_KIND,
-        text: sync.text,
-        key: `pi-sync:${sync.through}`,
-      });
-    }
+    const sync = await this.syncHistory(axon, host, turn, session);
 
     const toolset = await host.tools?.();
     const watching = axon.onNotification((notification) => {
@@ -1260,6 +1663,66 @@ export class AxonEngine {
     } finally {
       watching();
     }
+  }
+
+  // Copies the Pi entries Axon has not seen into its session. The copy is
+  // keyed by the Pi entry it reaches, and a resumed session records that key
+  // before sending it, so a crash before the cursor is saved repeats that
+  // copy under the same key, which Axon answers as a duplicate.
+  private async syncHistory(
+    axon: AxonProcess,
+    host: AxonHost,
+    turn: Turn,
+    session: z.infer<typeof savedSession> | undefined,
+  ) {
+    const entries = await piContext(host.conversation);
+    let after = session?.syncedThrough ?? undefined;
+    const base = { requestId: turn.requestId, resumed: session !== undefined };
+    const current: CurrentTurn = {
+      ...base,
+      inAxon: await inputsInAxon(
+        axon,
+        unconfirmedAxonInputs(entries, { after }, base),
+      ),
+    };
+    const append = (text: string, through: number) =>
+      axon.request("append_entry", {
+        kind: HISTORY_KIND,
+        text,
+        data: { through },
+        key: `pi-sync:${through}`,
+      });
+
+    if (
+      session?.syncing !== undefined &&
+      (after === undefined || session.syncing > after)
+    ) {
+      const retry = renderHistory(
+        entries,
+        { after, upTo: session.syncing },
+        current,
+      );
+
+      if (retry.text) {
+        await append(retry.text, session.syncing);
+      }
+      after = session.syncing;
+    }
+
+    const sync = renderHistory(entries, { after }, current);
+
+    if (sync.text && sync.through !== undefined) {
+      if (session) {
+        await this.options.settings.set(axonSessionKey(host.agentId), {
+          sessionId: session.sessionId,
+          syncedThrough: after ?? null,
+          syncing: sync.through,
+        });
+      }
+      await append(sync.text, sync.through);
+    }
+
+    return sync;
   }
 
   private async prompt(

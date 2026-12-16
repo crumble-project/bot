@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { copyJson } from "@earendil-works/chord";
+import type { JsonValue } from "@earendil-works/chord";
 import {
   BACKGROUND_CONTEXT,
   awaitWithContext,
@@ -6,7 +8,13 @@ import {
 } from "@earendil-works/chord/context";
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import type {
+  AssistantMessage,
+  ToolResultMessage,
+} from "@earendil-works/pi-ai";
+import type {
+  Conversation,
   ConversationId,
+  EntryDraft,
   JsonObject,
   ToolDiagnostic,
   ToolExecutionApi,
@@ -15,7 +23,10 @@ import type {
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Predicate } from "effect";
+import { AXON_TOOL_ENTRY } from "../transcript/entries";
 import {
+  COMPUTER_USE_TOOL_NAME,
+  DESKTOP_SCREENSHOT_TOOL_NAME,
   EVENT_PAYLOAD_TOOL_NAME,
   HISTORY_READ_TOOL_NAME,
   HISTORY_SEARCH_TOOL_NAME,
@@ -44,12 +55,22 @@ export interface AxonToolset {
     name: string,
     args: unknown,
     signal: AbortSignal,
+    callId?: string,
   ): Promise<{ content: AxonToolContent; is_error: boolean }>;
 }
+
+export type AxonDelivery = {
+  readonly callId: string;
+  readonly name: string;
+  readonly args: JsonObject;
+  readonly output: ToolResultMessage["content"];
+  readonly details: JsonValue | undefined;
+};
 
 export type AxonToolHost = {
   readonly conversationId: ConversationId;
   readonly env?: ExecutionEnv | undefined;
+  readonly deliver?: ((delivery: AxonDelivery) => Promise<void>) | undefined;
 };
 
 export const MAX_TEXT_BYTES = 1024 * 1024;
@@ -68,9 +89,32 @@ const ALLOWED: ReadonlyMap<string, { readOnly: boolean }> = new Map([
   [SCHEDULE_TOOL_NAME, { readOnly: false }],
   [REQUEST_BOT_TOOL_NAME, { readOnly: false }],
   [SEND_FILE_TOOL, { readOnly: false }],
+  [DESKTOP_SCREENSHOT_TOOL_NAME, { readOnly: false }],
+  [COMPUTER_USE_TOOL_NAME, { readOnly: false }],
 ]);
 
-const NEEDS_ENV: ReadonlySet<string> = new Set([SEND_FILE_TOOL]);
+// The tools an aside may use, when the bot was granted them and they are
+// declared read-only: it answers a question while the bot's turn runs, so it
+// only reads. read_file reads the bot's own profile files, such as its
+// memory, not the workspace; no aside tool reaches the workspace, the
+// desktop, other bots, jobs, or schedules.
+export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
+  "read_file",
+  HISTORY_SEARCH_TOOL_NAME,
+  HISTORY_READ_TOOL_NAME,
+  WEB_SEARCH_TOOL_NAME,
+  WEB_EXTRACT_TOOL_NAME,
+]);
+
+const NEEDS_ENV: ReadonlySet<string> = new Set([
+  SEND_FILE_TOOL,
+  COMPUTER_USE_TOOL_NAME,
+]);
+
+const DELIVERED: ReadonlySet<string> = new Set([
+  SEND_FILE_TOOL,
+  DESKTOP_SCREENSHOT_TOOL_NAME,
+]);
 
 const AXON_BUILTINS: ReadonlySet<string> = new Set([
   "codemode",
@@ -98,7 +142,8 @@ function policy(tool: ToolRegistration, host: AxonToolHost) {
     tool.name.startsWith("mcp__") ||
     AXON_BUILTINS.has(tool.name) ||
     (tool.callers !== undefined && !tool.callers.includes("model")) ||
-    (NEEDS_ENV.has(tool.name) && host.env === undefined)
+    (NEEDS_ENV.has(tool.name) && host.env === undefined) ||
+    (DELIVERED.has(tool.name) && host.deliver === undefined)
   ) {
     return undefined;
   }
@@ -320,6 +365,99 @@ function prepare(tool: ToolRegistration, args: unknown) {
   }
 }
 
+async function deliver(
+  send: (delivery: AxonDelivery) => Promise<void>,
+  delivery: AxonDelivery,
+) {
+  try {
+    await send(delivery);
+
+    return undefined;
+  } catch (error) {
+    return failure(
+      `${delivery.name} ran, but the chat could not show the result: ${messageOf(error)}. Tell the owner instead of calling ${delivery.name} again.`,
+    );
+  }
+}
+
+const ZERO_USAGE: AssistantMessage["usage"] = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 0,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+export const axonToolRequest = (requestId: string, callId: string) =>
+  `axon-tool:${requestId}:${callId}`;
+
+export function axonDeliveryEntry(
+  model: { provider: string; model: string },
+  requestId: string,
+  delivery: AxonDelivery,
+): EntryDraft {
+  const id = `axon_${delivery.callId.replaceAll(/[^A-Za-z0-9_-]/g, "_")}`.slice(
+    0,
+    64,
+  );
+  const timestamp = Date.now();
+  const call: AssistantMessage = {
+    role: "assistant",
+    content: [
+      {
+        type: "toolCall",
+        id,
+        name: delivery.name,
+        arguments: delivery.args,
+      },
+    ],
+    api: "axon",
+    provider: model.provider,
+    model: model.model,
+    usage: ZERO_USAGE,
+    stopReason: "toolUse",
+    timestamp,
+  };
+  const result: ToolResultMessage = {
+    role: "toolResult",
+    toolCallId: id,
+    toolName: delivery.name,
+    content: delivery.output,
+    ...(delivery.details !== undefined && { details: delivery.details }),
+    isError: false,
+    timestamp,
+  };
+
+  return {
+    kind: AXON_TOOL_ENTRY,
+    data: { requestId, engine: "axon" },
+    model: [call, result],
+  };
+}
+
+export function axonDeliver(
+  conversation: Pick<Conversation, "submit">,
+  model: { provider: string; model: string },
+  requestId: string,
+) {
+  return async (delivery: AxonDelivery) => {
+    const write = await conversation.submit(
+      {
+        type: "write",
+        requestId: axonToolRequest(requestId, delivery.callId),
+        entry: axonDeliveryEntry(model, requestId, delivery),
+      },
+      BACKGROUND_CONTEXT,
+    );
+    const written = await write.wait(BACKGROUND_CONTEXT);
+
+    if (written.status !== "done") {
+      throw new Error("the chat did not save it");
+    }
+  };
+}
+
 export function axonToolset(
   tools: ReadonlyArray<ToolRegistration>,
   host: AxonToolHost,
@@ -349,7 +487,7 @@ export function axonToolset(
 
   return {
     declarations: [...offered.values()].map((entry) => entry.declaration),
-    async call(name, args, signal) {
+    async call(name, args, signal, callId) {
       const tool = offered.get(name)?.tool;
 
       if (!tool) {
@@ -369,8 +507,23 @@ export function axonToolset(
           tool.execute(prepared.args, current.api, context),
           context,
         );
+        const content = resultContent(result, current);
 
-        return resultContent(result, current);
+        if (DELIVERED.has(name) && !content.is_error && host.deliver) {
+          const delivered = await deliver(host.deliver, {
+            callId: callId ?? randomUUID(),
+            name,
+            args: jsonObject(prepared.args) ?? {},
+            output: result.output ?? [{ type: "text", text: current.text() }],
+            details: result.details,
+          });
+
+          if (delivered) {
+            return delivered;
+          }
+        }
+
+        return content;
       } catch (error) {
         return signal.aborted
           ? failure("The tool call was cancelled.")

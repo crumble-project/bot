@@ -1,14 +1,18 @@
 import { expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { ToolRegistration } from "@earendil-works/pi-durable";
 import {
   scriptedGuest,
   type GuestReply,
 } from "../../test/fixtures/scripted-guest";
 import type { LoginFill } from "../logins/login-fill";
 import {
+  beginDesktopTurn,
+  computerUseTool,
   createComputerUse,
   type ComputerUseResult,
   type ControlGate,
+  type DesktopAccess,
 } from "./computer-use";
 import type { DesktopFill, DesktopFills } from "./computer-use-login";
 
@@ -462,4 +466,113 @@ test("fill_login types secrets via browser_type, scrubs outputs, and blocks scre
   );
   expect(allowedAfterRestart.isError).toBe(false);
   expect(image(allowedAfterRestart)?.type).toBe("image");
+});
+
+test("a desktop turn refuses while another conversation's desktop job works, and otherwise starts the desktop and keeps it awake", async () => {
+  const events: Array<string> = [];
+  let jobs = [
+    { name: "shop", conversationId: "bot:7", status: "working" },
+    { name: "old", conversationId: "bot:8", status: "idle" },
+  ];
+  let fail = false;
+  const access: DesktopAccess = {
+    jobs: async () => jobs,
+    keepAwake: () => {
+      events.push("awake");
+
+      return () => events.push("asleep");
+    },
+    start: async () => {
+      events.push("start");
+
+      if (fail) {
+        throw new Error("no desktop image");
+      }
+    },
+  };
+
+  expect(await beginDesktopTurn(access, "bot:1", BACKGROUND_CONTEXT)).toEqual({
+    refused:
+      "The desktop job shop is working on the bot desktop. Wait for its report or stop it first.",
+  });
+  expect(events).toEqual([]);
+
+  const own = await beginDesktopTurn(access, "bot:7", BACKGROUND_CONTEXT);
+  expect(events).toEqual(["awake", "start"]);
+  if ("release" in own) {
+    own.release();
+  }
+  expect(events).toEqual(["awake", "start", "asleep"]);
+
+  jobs = [];
+  fail = true;
+  events.length = 0;
+  await expect(
+    beginDesktopTurn(access, "bot:1", BACKGROUND_CONTEXT),
+  ).rejects.toThrow("no desktop image");
+  expect(events).toEqual(["awake", "start", "asleep"]);
+});
+
+test("a fresh computer use sharing the gate refuses its first action after the owner took and handed back control", async () => {
+  let changes = 3;
+  const gate: ControlGate = {
+    untilBot: async () => ({
+      holder: "bot",
+      changes,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  };
+  const guest = scriptedGuest({ click: [{ effect: "confirmed" }] });
+
+  expect(
+    (
+      await createComputerUse(guest.shell, { gate }).run(
+        { tool: "click", args: { element_token: "s1:1" } },
+        BACKGROUND_CONTEXT,
+      )
+    ).isError,
+  ).toBe(false);
+
+  changes = 5;
+  const blocked = await createComputerUse(guest.shell, { gate }).run(
+    { tool: "click", args: { element_token: "s1:1" } },
+    BACKGROUND_CONTEXT,
+  );
+
+  expect(blocked.isError).toBe(true);
+  expect(text(blocked)).toContain("Capture before acting");
+  expect(guest.calls.map((each) => each.tool)).toEqual(["click"]);
+});
+
+test("computer use does nothing when the owner keeps control past the gate's limit", async () => {
+  const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
+  const result = await createComputerUse(guest.shell, {
+    gate: { untilBot: async () => undefined },
+  }).run({ tool: "list_windows" }, BACKGROUND_CONTEXT);
+
+  expect(result.isError).toBe(true);
+  expect(text(result)).toContain("The owner still has control");
+  expect(guest.calls).toEqual([]);
+});
+
+test("a desktop start cancelled with the call is not reported as a failed start", async () => {
+  const guest = scriptedGuest({});
+  const abort = new AbortController();
+  const tool = computerUseTool({
+    begin: async () => {
+      abort.abort();
+      throw new Error("interrupted");
+    },
+  }) as ToolRegistration;
+
+  await expect(
+    tool.execute(
+      { tool: "list_windows" },
+      { env: guest.shell, conversationId: 1 } as unknown as Parameters<
+        ToolRegistration["execute"]
+      >[1],
+      { ...BACKGROUND_CONTEXT, abortSignal: abort.signal },
+    ),
+  ).rejects.toThrow("interrupted");
+  expect(guest.calls).toEqual([]);
 });

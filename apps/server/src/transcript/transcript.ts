@@ -910,11 +910,11 @@ const imagesOf = (content: ModelContent | undefined) =>
     : [];
 
 function screenshotImage(entry: EntryRecord, index: number) {
-  const message = entry.model?.[0];
+  const message = entry.model?.find((each) =>
+    isToolResult(each, DESKTOP_SCREENSHOT_TOOL_NAME),
+  );
 
-  return message && isToolResult(message, DESKTOP_SCREENSHOT_TOOL_NAME)
-    ? imagesOf(message.content)[index]
-    : undefined;
+  return message && imagesOf(message.content)[index];
 }
 
 function outputLines(message: ModelMessage): Array<string> {

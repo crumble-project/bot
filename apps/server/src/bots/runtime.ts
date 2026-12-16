@@ -55,9 +55,9 @@ import {
   isAxonSubmission,
   markAxonUnknown,
 } from "../axon/engine";
-import type { AxonHost, AxonOptions } from "../axon/engine";
-import { axonToolset } from "../axon/client-tools";
-import type { AxonToolset } from "../axon/client-tools";
+import type { AxonExecution, AxonHost, AxonOptions } from "../axon/engine";
+import { axonDeliver, axonToolset } from "../axon/client-tools";
+import type { AxonDelivery, AxonToolset } from "../axon/client-tools";
 import { activityWorking } from "./working";
 import type { Working } from "./working";
 import type { JsonObject } from "../axon/rpc";
@@ -347,6 +347,9 @@ function modelToolsOf(tools: Array<BotTool>) {
 
 export const AXON_DISABLED =
   "This message was sent to Axon, but Axon is not enabled on this server. It was not run on Pi. Set CRUMBLE_AXON_BIN and CRUMBLE_AXON_AGENTS again, or send the message again.";
+
+const axonRequestOf = (submissionId: string) =>
+  submissionId.slice(submissionId.indexOf(":") + 1);
 
 export class AgentRuntime {
   private readonly records: HarnessFiles<HarnessRecord>;
@@ -752,30 +755,48 @@ export class AgentRuntime {
       view.dispose();
     }
 
-    const host = this.axonHost(agent, conversation);
+    const host = this.axonHost(agent, conversation, requestId);
     await host.config();
 
     return engine.submit(host, requestId, input.content, input.data);
   }
 
-  private axonHost(agent: Agent, conversation: Conversation): AxonHost {
+  private axonHost(
+    agent: Agent,
+    conversation: Conversation,
+    requestId: string,
+  ): AxonHost {
     const tools = this.callbacks.axonTools;
+    const model = { provider: agent.provider, model: agent.model };
 
     return {
       agentId: agent.id,
       conversation,
-      model: { provider: agent.provider, model: agent.model },
-      config: () => this.axonConfig(agent),
-      tools: () => (tools ? tools(agent) : this.axonTools(agent, conversation)),
+      model,
+      config: (execution) => this.axonConfig(agent, execution),
+      tools: () =>
+        tools
+          ? tools(agent)
+          : this.axonTools(
+              agent,
+              conversation,
+              axonDeliver(conversation, model, requestId),
+            ),
     };
   }
 
   private async axonTools(
     agent: Agent,
     conversation: Conversation,
+    deliver: (delivery: AxonDelivery) => Promise<void>,
   ): Promise<AxonToolset> {
     const record = await this.open(agent);
     const installed = await this.installExtensions(record, agent);
+    const env = await this.callbacks.env?.(
+      agent,
+      { conversationId: conversation.id, read: record.harness },
+      BACKGROUND_CONTEXT,
+    );
 
     record.snapshots.set(conversation.id, { ...agent });
 
@@ -784,14 +805,17 @@ export class AgentRuntime {
         ...record.files,
         ...installed.flatMap((extension) => extension.tools ?? []),
       ],
-      { conversationId: conversation.id },
+      { conversationId: conversation.id, env, deliver },
     );
   }
 
-  private async axonConfig(agent: Agent): Promise<JsonObject> {
+  private async axonConfig(
+    agent: Agent,
+    execution: AxonExecution = "turn",
+  ): Promise<JsonObject> {
     const clock = clockInstructions(this.callbacks.ownerTimezone);
     const host = conversationPromptParts(agent, agent.memory, clock);
-    const scripted = this.axon?.scriptedModel?.(agent.id);
+    const scripted = this.axon?.scriptedModel?.(agent.id, execution);
 
     if (scripted !== undefined) {
       return { host, scripted_model: scripted };
@@ -884,7 +908,11 @@ export class AgentRuntime {
 
       return this.axon.wait(
         submissionId,
-        this.axonHost(agent, await this.axonRoot(agent)),
+        this.axonHost(
+          agent,
+          await this.axonRoot(agent),
+          axonRequestOf(submissionId),
+        ),
       );
     }
 

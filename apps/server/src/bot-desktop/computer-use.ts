@@ -65,8 +65,17 @@ export type ComputerUseResult = {
   usage?: Usage;
 };
 
+const OWNER_KEPT_CONTROL =
+  "The owner still has control of the bot desktop, so nothing was done. Try again later or ask the owner to hand it back.";
+
+/**
+ * Waits until the bot holds the desktop; `undefined` means the owner kept it
+ * past the gate's limit. `seen` is the control change count at the last
+ * action, kept on the gate so a fresh toolset still notices a hand-back.
+ */
 export type ControlGate = {
-  untilBot(context: Context): Promise<ControlState>;
+  untilBot(context: Context): Promise<ControlState | undefined>;
+  seen?: number | undefined;
 };
 
 export type ComputerUseOptions = {
@@ -78,7 +87,6 @@ export type ComputerUseOptions = {
 export type ComputerUseState = {
   shell: DesktopShell;
   gate: ControlGate | undefined;
-  lastChanges: number | undefined;
   session: string;
   logins: LoginFill | undefined;
   filled: Map<string, string>;
@@ -93,7 +101,6 @@ export function computerUseState(
   return {
     shell,
     gate,
-    lastChanges: undefined,
     session: DESKTOP_SESSION,
     logins,
     filled: new Map(),
@@ -341,15 +348,20 @@ async function controlTurn(
   tool: string,
   context: Context,
 ): Promise<string | undefined> {
-  if (!state.gate) {
+  const { gate } = state;
+
+  if (!gate) {
     return undefined;
   }
 
-  const lease = await state.gate.untilBot(context);
-  const changed =
-    state.lastChanges !== undefined && lease.changes !== state.lastChanges;
+  const lease = await gate.untilBot(context);
 
-  state.lastChanges = lease.changes;
+  if (!lease) {
+    return OWNER_KEPT_CONTROL;
+  }
+  const changed = gate.seen !== undefined && lease.changes !== gate.seen;
+
+  gate.seen = lease.changes;
 
   return changed && !isObserveTool(tool) ? STALE_CONTROL : undefined;
 }
@@ -519,19 +531,60 @@ const COMPUTER_USE_DESCRIPTION =
   "Operate the bot desktop directly via cua-driver (XFCE with Chromium, Thunar, terminal, and X11 apps). " +
   "Pass any native cua-driver tool name in `tool` with its JSON `args`, or use `tool='list_tools'` and `tool='describe'` (with `args={ tool: '<name>' }`) to inspect schemas. " +
   "Common tools: list_windows, get_window_state, get_desktop_state, click, double_click, right_click, drag, scroll, type_text, press_key, hotkey, set_value, launch_app, list_apps, bring_to_front, browser_navigate, browser_click, browser_type, browser_pointer, get_browser_state, verify_state. " +
-  "Set `screenshot: true` to attach a JPEG screenshot.";
+  "Set `screenshot: true` to attach a JPEG screenshot. " +
+  "Nothing checks your actions before they happen: before anything that buys, pays, sends, submits, or deletes and that the owner did not ask for in so many words, stop and get the owner's go-ahead.";
 
 const FILL_LOGIN_DESCRIPTION =
   " Use `tool='fill_login'` with `args={ login, field, ref }` to fill saved credentials into an https Chromium page without seeing the secret.";
+
+export type DesktopTurn = { refused: string } | { release: () => void };
+
+export type DesktopAccess = {
+  jobs: () => Promise<
+    ReadonlyArray<{ name: string; conversationId: string; status: string }>
+  >;
+  keepAwake: () => () => void;
+  start: (context: Context) => Promise<void>;
+};
+
+export async function beginDesktopTurn(
+  access: DesktopAccess,
+  caller: string,
+  context: Context,
+): Promise<DesktopTurn> {
+  const job = (await access.jobs()).find(
+    (each) => each.status === "working" && each.conversationId !== caller,
+  );
+
+  if (job) {
+    return {
+      refused: `The desktop job ${job.name} is working on the bot desktop. Wait for its report or stop it first.`,
+    };
+  }
+  const release = access.keepAwake();
+
+  try {
+    await access.start(context);
+  } catch (error) {
+    release();
+    throw error;
+  }
+
+  return { release };
+}
 
 export function computerUseTool({
   gateFor,
   logins,
   fills,
+  begin,
 }: {
   gateFor?: ((conversationId: string) => ControlGate) | undefined;
   logins?: LoginFill | undefined;
   fills?: DesktopFills | undefined;
+  begin?:
+    | ((conversationId: string, context: Context) => Promise<DesktopTurn>)
+    | undefined;
 } = {}) {
   const instances = new Map<string, ReturnType<typeof createComputerUse>>();
 
@@ -570,7 +623,32 @@ export function computerUseTool({
         instances.set(key, computer);
       }
 
-      const result = await computer.run(args, callContext);
+      const turn = begin
+        ? await begin(key, callContext).catch((error: unknown): DesktopTurn => {
+            if (callContext.abortSignal?.aborted) {
+              throw error;
+            }
+
+            return {
+              refused: `The bot desktop could not start: ${errorText(error)}`,
+            };
+          })
+        : undefined;
+
+      if (turn && "refused" in turn) {
+        return {
+          output: [{ type: "text" as const, text: turn.refused }],
+          isError: true,
+        };
+      }
+
+      let result: ComputerUseResult;
+
+      try {
+        result = await computer.run(args, callContext);
+      } finally {
+        turn?.release();
+      }
 
       return {
         output: result.content,

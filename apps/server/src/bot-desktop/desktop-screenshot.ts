@@ -133,7 +133,7 @@ export function desktopScreenshotExtension(
     name: DESKTOP_SCREENSHOT_TOOL_NAME,
     description:
       "Show the owner a screenshot of your bot desktop's whole screen inline in the chat, and see it yourself. Use it when the owner asks to see the desktop or when a picture of it answers better than words. " +
-      "It only captures a desktop that is already running and never starts one. Your turn ends once it is shown, so call it last and write any text before the call.",
+      "It only captures a desktop that is already running and never starts one. Your turn may end once it is shown, so call it last and write any text before the call.",
     parameters: Type.Object({}),
     callers: ["model"],
     replay: "safe",

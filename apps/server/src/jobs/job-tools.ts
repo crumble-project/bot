@@ -1,6 +1,7 @@
 import { defineExtension } from "@earendil-works/pi-durable";
-import { Effect, Layer } from "effect";
-import { computerUseTool } from "../bot-desktop/computer-use";
+import { Effect, Layer, Option } from "effect";
+import { beginDesktopTurn, computerUseTool } from "../bot-desktop/computer-use";
+import type { ControlGate } from "../bot-desktop/computer-use";
 import { DesktopControl } from "../bot-desktop/desktop-control";
 import { desktopFillsAccess } from "../bot-desktop/desktop-fill-repository";
 import type { DesktopFillRepository } from "../bot-desktop/desktop-fill-repository";
@@ -15,6 +16,7 @@ import { logged } from "../shared/app-errors";
 import { JOB_KINDS } from "../shared/job-kinds";
 import type { JobKindName } from "../shared/job-kinds";
 import { jobReportRequest } from "../shared/request-ids";
+import { formatEntryId } from "../shared/entry-ids";
 import { runnerOf } from "../shared/runner";
 import { BotWorkspaces } from "../workspaces/workspace";
 import { codingJobs } from "./coding-jobs";
@@ -22,6 +24,7 @@ import { defineJobs } from "./jobs";
 import type { JobHost } from "./jobs";
 
 const DESKTOP_TOOLS = "desktop-job-tools";
+const OWNER_WAIT = "10 minutes";
 
 export const jobTools = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -37,6 +40,32 @@ export const jobTools = Layer.effectDiscard(
     const control = yield* DesktopControl;
     const context = yield* Effect.context<DesktopFillRepository>();
     const kinds = Object.values(JOB_KINDS).map((each) => each.kind);
+    // Axon builds a new toolset each turn; the gate keeps what control state
+    // the conversation last acted on, so a hand-back between turns still counts.
+    const gates = new Map<string, ControlGate>();
+
+    const gateFor = (agentId: string, conversationId: string) => {
+      const key = `${agentId}:${conversationId}`;
+      let gate = gates.get(key);
+
+      if (!gate) {
+        gate = {
+          untilBot: (piContext) =>
+            Effect.runPromise(
+              control
+                .untilBot(agentId)
+                .pipe(
+                  Effect.timeoutOption(OWNER_WAIT),
+                  Effect.map(Option.getOrUndefined),
+                ),
+              { signal: piContext.abortSignal },
+            ),
+        };
+        gates.set(key, gate);
+      }
+
+      return gate;
+    };
 
     const working = Effect.fnUntraced(function* (agentId: string) {
       const agent = yield* agents.get(agentId);
@@ -73,13 +102,21 @@ export const jobTools = Layer.effectDiscard(
 
     const desktop = (agent: Agent) => {
       const computerUse = computerUseTool({
-        gateFor: () => ({
-          untilBot: (piContext) =>
-            Effect.runPromise(control.untilBot(agent.id), {
-              signal: piContext.abortSignal,
-            }),
-        }),
+        gateFor: (conversationId) => gateFor(agent.id, conversationId),
         fills: desktopFillsAccess(runnerOf(context), agent.id),
+        begin: (conversationId, piContext) =>
+          beginDesktopTurn(
+            {
+              jobs: () => runtime.jobs(agent, "desktop"),
+              keepAwake: () => workspaces.keepAwake(agent.id),
+              start: (startContext) =>
+                Effect.runPromise(workspaces.startDesktop(agent.id), {
+                  signal: startContext.abortSignal,
+                }),
+            },
+            formatEntryId(agent.id, Number(conversationId)),
+            piContext,
+          ),
       });
 
       return [

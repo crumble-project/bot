@@ -16,7 +16,17 @@ import { profileFileTools } from "../bots/profile-file-tools";
 import { agentInput } from "../contract/agents";
 import { conversationIdOf } from "../shared/entry-ids";
 import { ProductDatabase } from "../shared/product-database";
-import { MAX_TEXT_BYTES, axonToolset } from "./client-tools";
+import { scriptedGuest } from "../../test/fixtures/scripted-guest";
+import { computerUseTool } from "../bot-desktop/computer-use";
+import type { DesktopTurn } from "../bot-desktop/computer-use";
+import { AXON_TOOL_ENTRY } from "../transcript/entries";
+import {
+  MAX_TEXT_BYTES,
+  axonDeliver,
+  axonToolRequest,
+  axonToolset,
+} from "./client-tools";
+import type { AxonDelivery } from "./client-tools";
 
 const host = { conversationId: conversationIdOf(1) };
 const signal = () => new AbortController().signal;
@@ -86,10 +96,245 @@ test("declares only allowlisted model tools, as plain JSON Schema with read-only
     ),
   ).toEqual([]);
   expect(
-    axonToolset(tools, { ...host, env: {} as ExecutionEnv }).declarations.map(
-      (each) => each.name,
-    ),
+    axonToolset(tools, {
+      ...host,
+      env: {} as ExecutionEnv,
+      deliver: async () => {},
+    }).declarations.map((each) => each.name),
   ).toContain("send_file");
+});
+
+test("offers send_file and desktop_screenshot only when the chat can show their result", () => {
+  const tools = [tool("send_file"), tool("desktop_screenshot")];
+  const names = (extra: Partial<Parameters<typeof axonToolset>[1]>) =>
+    axonToolset(tools, { ...host, ...extra }).declarations.map(
+      ({ name, read_only }) => [name, read_only],
+    );
+  const deliver = async () => {};
+
+  expect(names({ env: {} as ExecutionEnv })).toEqual([]);
+  expect(names({ deliver })).toEqual([["desktop_screenshot", false]]);
+  expect(names({ env: {} as ExecutionEnv, deliver })).toEqual([
+    ["send_file", false],
+    ["desktop_screenshot", false],
+  ]);
+});
+
+test("offers computer_use only with the bot's workspace, as a writing tool", () => {
+  const tools = [computerUseTool() as ToolRegistration];
+
+  expect(axonToolset(tools, host).declarations).toEqual([]);
+  expect(
+    axonToolset(tools, {
+      ...host,
+      env: {} as ExecutionEnv,
+    }).declarations.map(({ name, read_only }) => [name, read_only]),
+  ).toEqual([["computer_use", false]]);
+});
+
+test("computer_use drives the desktop only after it starts, and never while a desktop job holds it", async () => {
+  const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
+  const events: Array<string> = [];
+  let next: () => Promise<DesktopTurn> = async () => ({
+    release: () => events.push("released"),
+  });
+  const toolset = axonToolset(
+    [
+      computerUseTool({
+        begin: async (conversationId) => {
+          events.push(`begin ${conversationId}`);
+
+          return next();
+        },
+      }) as ToolRegistration,
+    ],
+    { ...host, env: guest.shell as ExecutionEnv },
+  );
+  const listWindows = () =>
+    toolset.call("computer_use", { tool: "list_windows" }, signal(), "c1");
+
+  expect(await listWindows()).toMatchObject({ is_error: false });
+  expect(guest.calls.map((each) => each.tool)).toEqual(["list_windows"]);
+  expect(events).toEqual([`begin ${host.conversationId}`, "released"]);
+
+  next = async () => ({ refused: "The desktop job shop is working." });
+  expect(await listWindows()).toEqual({
+    content: [{ type: "text", text: "The desktop job shop is working." }],
+    is_error: true,
+  });
+
+  next = async () => {
+    throw new Error("no desktop image");
+  };
+  expect(await listWindows()).toEqual({
+    content: [
+      {
+        type: "text",
+        text: "The bot desktop could not start: no desktop image",
+      },
+    ],
+    is_error: true,
+  });
+  expect(guest.calls).toHaveLength(1);
+  expect(events.filter((each) => each === "released")).toHaveLength(1);
+});
+
+test("a delivered tool's successful result goes to the chat once, under its Axon call ID", async () => {
+  const delivered: Array<AxonDelivery> = [];
+  let refuse = false;
+  const toolset = axonToolset(
+    [
+      tool("desktop_screenshot", async () =>
+        refuse
+          ? {
+              output: [{ type: "text", text: "not running" }],
+              isError: true,
+            }
+          : {
+              output: [
+                { type: "text", text: "Shown to the owner." },
+                { type: "image", data: "AAAA", mimeType: "image/jpeg" },
+              ],
+              details: { mimeType: "image/jpeg", size: 3 },
+              control: { terminate: true },
+            },
+      ),
+      tool("history_search"),
+    ],
+    {
+      ...host,
+      deliver: async (delivery) => {
+        delivered.push(delivery);
+      },
+    },
+  );
+
+  expect(
+    await toolset.call("desktop_screenshot", { query: "q" }, signal(), "c1"),
+  ).toEqual({
+    content: [
+      { type: "text", text: "Shown to the owner." },
+      { type: "image", name: "image-1.jpg", data: "AAAA" },
+    ],
+    is_error: false,
+  });
+  expect(delivered).toEqual([
+    {
+      callId: "c1",
+      name: "desktop_screenshot",
+      args: { query: "q" },
+      output: [
+        { type: "text", text: "Shown to the owner." },
+        { type: "image", data: "AAAA", mimeType: "image/jpeg" },
+      ],
+      details: { mimeType: "image/jpeg", size: 3 },
+    },
+  ]);
+
+  await toolset.call("history_search", { query: "q" }, signal(), "c2");
+  refuse = true;
+  expect(
+    await toolset.call("desktop_screenshot", { query: "q" }, signal(), "c3"),
+  ).toMatchObject({ is_error: true });
+  expect(delivered).toHaveLength(1);
+
+  refuse = false;
+  await toolset.call("desktop_screenshot", { query: "q" }, signal());
+  await toolset.call("desktop_screenshot", { query: "q" }, signal());
+  const generated = delivered.slice(1).map((each) => each.callId);
+  expect(new Set(generated).size).toBe(2);
+  expect(generated).not.toContain("c1");
+});
+
+test("a result the chat could not save tells the model not to run the tool again", async () => {
+  const toolset = axonToolset(
+    [
+      tool("send_file", async () => ({
+        output: [{ type: "text", text: "File sent." }],
+        details: { id: "f" },
+      })),
+    ],
+    {
+      ...host,
+      env: {} as ExecutionEnv,
+      deliver: async () => {
+        throw new Error("disk full");
+      },
+    },
+  );
+
+  expect(
+    await toolset.call("send_file", { query: "report.txt" }, signal(), "c1"),
+  ).toEqual({
+    content: [
+      {
+        type: "text",
+        text: "send_file ran, but the chat could not show the result: disk full. Tell the owner instead of calling send_file again.",
+      },
+    ],
+    is_error: true,
+  });
+});
+
+test("writes a delivery as one Pi entry holding a matching tool call and result", async () => {
+  const writes: Array<unknown> = [];
+  let status = "done";
+  const conversation = {
+    submit: async (draft: unknown) => {
+      writes.push(draft);
+      return { wait: async () => ({ status }) };
+    },
+  } as unknown as Parameters<typeof axonDeliver>[0];
+  const deliver = axonDeliver(
+    conversation,
+    { provider: "soma", model: "m" },
+    "request-1",
+  );
+  const delivery: AxonDelivery = {
+    callId: "call:1",
+    name: "send_file",
+    args: { path: "report.txt" },
+    output: [{ type: "text", text: "File sent." }],
+    details: { id: "f", name: "report.txt" },
+  };
+
+  await deliver(delivery);
+
+  expect(writes).toEqual([
+    {
+      type: "write",
+      requestId: axonToolRequest("request-1", "call:1"),
+      entry: {
+        kind: AXON_TOOL_ENTRY,
+        data: { requestId: "request-1", engine: "axon" },
+        model: [
+          expect.objectContaining({
+            role: "assistant",
+            stopReason: "toolUse",
+            content: [
+              {
+                type: "toolCall",
+                id: "axon_call_1",
+                name: "send_file",
+                arguments: { path: "report.txt" },
+              },
+            ],
+          }),
+          expect.objectContaining({
+            role: "toolResult",
+            toolCallId: "axon_call_1",
+            toolName: "send_file",
+            content: [{ type: "text", text: "File sent." }],
+            details: { id: "f", name: "report.txt" },
+            isError: false,
+          }),
+        ],
+      },
+    },
+  ]);
+
+  status = "unanswered";
+  await expect(deliver(delivery)).rejects.toThrow("the chat did not save it");
 });
 
 test("returns a tool's output, or its running output when the result omits it", async () => {

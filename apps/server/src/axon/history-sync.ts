@@ -3,6 +3,7 @@ import type { EntryRecord } from "@earendil-works/pi-durable";
 import { Predicate } from "effect";
 import {
   AXON_REPLY_ENTRY,
+  AXON_TOOL_ENTRY,
   contentText,
   MESSAGE_ENTRY,
 } from "../transcript/entries";
@@ -23,8 +24,11 @@ export type PiContextEntry = {
   messages: ReadonlyArray<ModelMessage>;
 };
 
+// A tool entry belongs to the turn its requestId names, and is held or shown
+// with that turn's input.
 export const isAxonOrigin = (entry: { kind: string; data?: unknown }) =>
   entry.kind === AXON_REPLY_ENTRY ||
+  entry.kind === AXON_TOOL_ENTRY ||
   (entry.kind === MESSAGE_ENTRY &&
     Predicate.hasProperty(entry.data, "engine") &&
     entry.data.engine === "axon");
@@ -40,7 +44,25 @@ const heldReply = (entry: { kind: string; data?: unknown }) =>
   Array.isArray(entry.data.axonEntryIds) &&
   entry.data.axonEntryIds.length > 0;
 
-export type CurrentTurn = { requestId: string; resumed: boolean };
+// inAxon names the requests whose input the resumed Axon session already
+// holds, by the requestId it carries as metadata: a steer delivered before a
+// crash has no reply entry yet that says so.
+export type CurrentTurn = {
+  requestId: string;
+  resumed: boolean;
+  inAxon?: ReadonlySet<string> | undefined;
+};
+
+// The Pi entries to copy: after the synced cursor, and up to a bound when a
+// copy that may not have reached Axon is repeated under its own key.
+export type SyncRange = {
+  after: number | undefined;
+  upTo?: number | undefined;
+};
+
+const inRange = (range: SyncRange) => (entry: PiContextEntry) =>
+  (range.after === undefined || entry.id > range.after) &&
+  (range.upTo === undefined || entry.id <= range.upTo);
 
 function heldByAxon(
   entries: ReadonlyArray<PiContextEntry>,
@@ -65,8 +87,39 @@ function heldByAxon(
 
     const requestId = requestIdOf(entry);
 
-    return requestId === current.requestId || held.has(requestId);
+    return (
+      requestId === current.requestId ||
+      held.has(requestId) ||
+      (current.resumed &&
+        Predicate.isString(requestId) &&
+        current.inAxon?.has(requestId) === true)
+    );
   };
+}
+
+// Axon inputs a resumed session may hold although no reply says so: the
+// caller asks Axon for them and passes those it holds as inAxon.
+export function unconfirmedAxonInputs(
+  entries: ReadonlyArray<PiContextEntry>,
+  range: SyncRange,
+  current: CurrentTurn,
+): Array<{ id: number; requestId: string }> {
+  if (!current.resumed) {
+    return [];
+  }
+
+  const held = heldByAxon(entries, { ...current, inAxon: undefined });
+
+  return entries.filter(inRange(range)).flatMap((entry) => {
+    const requestId = requestIdOf(entry);
+
+    return entry.kind === MESSAGE_ENTRY &&
+      isAxonOrigin(entry) &&
+      Predicate.isString(requestId) &&
+      !held(entry)
+      ? [{ id: entry.id, requestId }]
+      : [];
+  });
 }
 
 const clip = (text: string, chars: number) =>
@@ -150,17 +203,15 @@ export type HistorySync = {
 
 export function renderHistory(
   entries: ReadonlyArray<PiContextEntry>,
-  syncedThrough: number | undefined,
+  range: SyncRange,
   current: CurrentTurn,
   limit = MAX_HISTORY_BYTES,
 ): HistorySync {
   const held = heldByAxon(entries, current);
-  const fresh = entries.filter(
-    (entry) => syncedThrough === undefined || entry.id > syncedThrough,
-  );
+  const fresh = entries.filter(inRange(range));
   const through = fresh.reduce<number | undefined>(
     (max, entry) => (max === undefined || entry.id > max ? entry.id : max),
-    syncedThrough,
+    range.after,
   );
   const parts = fresh
     .filter((entry) => !held(entry))

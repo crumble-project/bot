@@ -165,6 +165,10 @@ Axon is an experimental engine for bot chat turns. It's off unless you set both 
 A listed bot runs a short-lived `axon rpc` process for each turn. The chat shows its activity and streams replies.
 A text message you send while the bot works can redirect the current turn. If Axon can’t accept the message,
 Crumble queues it for the next turn. Messages with images always queue while a turn is active.
+While the turn waits for a tool, a text message first goes to a separate, short-lived Axon process.
+It sees only that message, can't use builtins, and can use only reading tools: profile files, chat history, and web search and extraction.
+If the message is a question that stands on its own, that process answers it at once.
+Otherwise, for example for a correction or a new task, the message goes to the current turn as before.
 Its chat stays in its Pi store: the owner's message and Axon's reply are written there, so the transcript,
 history search, and message gateways work as before. The first Axon turn of a bot gives Axon the bot's earlier
 Pi chat; later turns give it what happened on Pi in between. Axon keeps its own session under
@@ -173,7 +177,9 @@ Pi chat; later turns give it what happened on Pi in between. Axon keeps its own 
 Axon works directly in the bot’s workspace. It can read, write, and edit files and run commands.
 Depending on the bot’s configuration, it can also edit memory, search chat history, search the web,
 inspect events, manage schedules, and call supported MCP tools.
-Coding jobs, desktop control, and sending workspace files to the chat aren’t available on Axon.
+On a server with a bot desktop, it can operate the bot desktop directly, starting the desktop when needed.
+It waits while you [take control](/concepts/workspaces#taking-control) of the desktop, and it's refused while one of the bot's desktop jobs works.
+It can also show you a screenshot of a running desktop and send workspace files to the chat. Coding jobs and desktop jobs aren’t available on Axon.
 
 Unsupported cases stop the message with an error instead of answering on Pi:
 

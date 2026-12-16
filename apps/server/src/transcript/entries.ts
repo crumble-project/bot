@@ -12,6 +12,8 @@ export const JOB_QUESTION_ENTRY = "crumble.job-question";
 
 export const AXON_REPLY_ENTRY = "crumble.axon-reply";
 
+export const AXON_TOOL_ENTRY = "crumble.axon-tool";
+
 export const ASSISTANT_ENTRY = "pi.assistant";
 export const USER_ENTRY = "pi.user";
 
