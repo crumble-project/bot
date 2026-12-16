@@ -88,6 +88,7 @@ test("groups models by provider, with a total for each and for the account", asy
       { provider: "openai", model: "gpt-6-mini", tokens: 100, cost: 0.01 },
     ],
     tools: [{ name: "vision", tokens: 50, cost: 0.02 }],
+    unmeasured: 0,
   });
 
   try {
@@ -110,11 +111,61 @@ test("shows tokens without a cost for a subscription provider", async () => {
   const { container, cleanup } = await render({
     models: [{ provider: "claude-code", model: "opus", tokens: 50, cost: 0 }],
     tools: [],
+    unmeasured: 0,
   });
 
   try {
     expect(container.textContent).not.toContain("$");
     expect(container.textContent).toContain("opus50 tokens");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("says usage is unmeasured, not zero, when no bot's usage was reported", async () => {
+  const { container, cleanup } = await render({
+    models: [],
+    tools: [],
+    unmeasured: 2,
+  });
+
+  try {
+    expect(container.textContent).toContain("Usage not measured");
+    expect(container.textContent).toContain("No usage was reported for 2 bots");
+    expect(container.textContent).not.toContain("No usage yet");
+    expect(container.textContent).not.toContain("0 tokens");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("says there is no usage yet only when every bot was measured", async () => {
+  const { container, cleanup } = await render({
+    models: [],
+    tools: [],
+    unmeasured: 0,
+  });
+
+  try {
+    expect(container.textContent).toContain("No usage yet");
+    expect(container.textContent).not.toContain("not measured");
+  } finally {
+    await cleanup();
+  }
+});
+
+test("warns that the totals leave out bots measured only in part", async () => {
+  const { container, cleanup } = await render({
+    models: [{ provider: "soma", model: "m1", tokens: 900, cost: 0.5 }],
+    tools: [],
+    unmeasured: 1,
+  });
+
+  try {
+    expect(container.textContent).toContain("$0.5000");
+    expect(container.textContent).toContain(
+      "Usage of 1 bot is missing in whole or in part, so the total may be higher.",
+    );
   } finally {
     await cleanup();
   }

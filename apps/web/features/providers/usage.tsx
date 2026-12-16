@@ -26,6 +26,8 @@ const total = (rows: ReadonlyArray<Totals>) =>
     { tokens: 0, cost: 0 },
   );
 
+const bots = (count: number) => (count === 1 ? "1 bot" : `${count} bots`);
+
 function Amount({ totals }: { totals: Totals }) {
   return (
     <span className="text-xs text-muted-foreground tabular-nums">
@@ -82,9 +84,13 @@ function UsageSections({
     return (
       <Empty className="rounded-xl border">
         <EmptyHeader>
-          <EmptyTitle>No usage yet</EmptyTitle>
+          <EmptyTitle>
+            {usage.unmeasured ? "Usage not measured" : "No usage yet"}
+          </EmptyTitle>
           <EmptyDescription>
-            Usage shows here once a bot calls a model.
+            {usage.unmeasured
+              ? `No usage was reported for ${bots(usage.unmeasured)}, such as chats from before the move to Axon. Usage shows here once a bot answers on Axon.`
+              : "Usage shows here once a bot calls a model."}
           </EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -101,8 +107,10 @@ function UsageSections({
         </p>
         <p className="text-sm text-muted-foreground">
           {formatCost(all.cost) && `${formatTokens(all.tokens)}. `}
-          Every bot&apos;s work, since each started. Providers that bill by
-          subscription, such as Claude Code, report no cost.
+          Every bot&apos;s answers and side answers on Axon, with the cost the
+          provider reported.
+          {usage.unmeasured > 0 &&
+            ` Usage of ${bots(usage.unmeasured)} is missing in whole or in part, so the total may be higher.`}
         </p>
       </div>
       {byProvider(usage.models).map(([id, models]) => (

@@ -50,6 +50,9 @@ import { until } from "../../test/support/until";
 import { Library } from "../files/library";
 import { FileStore } from "../files/file-store";
 import { resolveMessageFiles } from "../files/message-files";
+import { AgentRuntime } from "../bots/runtime";
+import Ajv2020 from "ajv/dist/2020";
+import { openAPIDocument } from "../contract/api-contract";
 
 setDefaultTimeout(30_000);
 
@@ -245,6 +248,71 @@ describe("HTTP API for bots, chats, and activity", () => {
       coding: true,
       desktop: true,
     });
+  });
+
+  test("keeps deprecated inference settings of stored bots through create, edit and duplicate", async () => {
+    const { app } = setup();
+    const inference = {
+      thinkingLevel: "low",
+      temperature: 0.3,
+      maxOutputTokens: 500,
+    };
+    const created = await req(app, "/v1/agents", {
+      method: "POST",
+      body: JSON.stringify({ name: "Tuned", inference }),
+    });
+    expect(created.status).toBe(201);
+    const agent = await created.json();
+    expect(agent.inference).toEqual(inference);
+
+    const edited = await req(app, `/v1/agents/${agent.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: "Tuned again" }),
+    });
+    expect(edited.status).toBe(200);
+    expect((await edited.json()).inference).toEqual(inference);
+
+    const duplicate = await req(app, `/v1/agents/${agent.id}/duplicate`, {
+      method: "POST",
+    });
+    expect(duplicate.status).toBe(201);
+    expect((await duplicate.json()).inference).toEqual(inference);
+  });
+
+  test("manual compaction responds 503 with the documented error and leaves the chat alone", async () => {
+    const { app, store, runtime } = setup();
+    runtime.compact = AgentRuntime.prototype.compact;
+    const agent = await req(app, "/v1/agents", {
+      method: "POST",
+      body: JSON.stringify(agentInput("Ada")),
+    }).then((r: Response) => r.json());
+    const before = await req(app, `/v1/agents/${agent.id}/chat`).then(
+      (r: Response) => r.json(),
+    );
+
+    const response = await req(app, `/v1/agents/${agent.id}/compact`, {
+      method: "POST",
+    });
+
+    expect(response.status).toBe(503);
+    const body = await response.json();
+    expect(body).toEqual({
+      error: "Ada's chat runs on Axon, which compacts its own session.",
+    });
+    const ajv = new Ajv2020({ strict: false, validateFormats: false });
+    ajv.addSchema(openAPIDocument(), "contract");
+    const documented = ajv.compile({
+      $ref: "contract#/paths/~1v1~1agents~1{id}~1compact/post/responses/503/content/application~1json/schema",
+    });
+    expect(documented(body)).toBe(true);
+    expect(
+      (
+        await req(app, `/v1/agents/${agent.id}/chat`).then((r: Response) =>
+          r.json(),
+        )
+      ).conversationId,
+    ).toBe(before.conversationId);
+    store.close();
   });
 
   test("a stale profile patch returns 409 without applying profile or host changes", async () => {

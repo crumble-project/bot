@@ -1,5 +1,7 @@
 # Opt-in Axon bot turns (vertical slice)
 
+> Historical plan. The Axon-only cutover superseded the Pi fallback, per-bot opt-in, dual-store synchronization, and rollback design. See [current configuration and migration](../../apps/docs/content/self-hosting/configuration.md#run-bots-on-axon).
+
 Run an opted-in bot's chat turns on Axon through `axon rpc stdio` host mode, while Pi stays the default engine and the store of record for the chat.
 
 ## Decisions

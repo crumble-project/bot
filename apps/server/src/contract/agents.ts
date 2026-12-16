@@ -32,6 +32,9 @@ const providerId = z
 
 const modelId = z.string().trim().min(1).max(MAX_MODEL_ID_CHARS);
 
+export const UNAPPLIED_INFERENCE_SETTING =
+  "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it.";
+
 export const DEFAULT_BOT_INSTRUCTIONS =
   "You are a thoughtful, capable personal assistant.";
 
@@ -59,8 +62,17 @@ export const agentInput = z.object({
   inference: z
     .object({
       thinkingLevel: z.enum(THINKING_LEVELS).default("off"),
-      temperature: z.number().min(0).max(2).optional(),
-      maxOutputTokens: z.number().int().min(1).max(1_000_000).optional(),
+      temperature: z.number().min(0).max(2).optional().meta({
+        deprecated: true,
+        description: UNAPPLIED_INFERENCE_SETTING,
+      }),
+      maxOutputTokens: z
+        .number()
+        .int()
+        .min(1)
+        .max(1_000_000)
+        .optional()
+        .meta({ deprecated: true, description: UNAPPLIED_INFERENCE_SETTING }),
     })
     .optional(),
 });

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Stop now covers chat messages still being prepared. Recovery checks for uncertain dispatches before repeating an interrupted request. Chat synchronization reads incremental history when possible, preserves complete UTF-8 characters, and rejects late legacy compactions that would hide newer messages.
+- The Usage page reports Axon measurements and flags missing totals. The API now marks manual compaction, legacy snapshot fields and unsupported chat inference settings as deprecated.
+
 - Crumble uses Microsandbox commands for workspace files and processes instead of installing the `pi-env` daemon. Set `CRUMBLE_AXON_GUEST_BIN` for Axon workspace tools.
 
 - Breaking: coding jobs and desktop jobs are removed for every bot. Bots work in their workspace directly from the chat with workspace tools and operate the bot desktop directly. The `coding` and `desktop` job tools, the job cards and panes, and the `/v1/agents/{id}/coding-jobs` and `/v1/agents/{id}/desktop-jobs` endpoints are gone; clients shouldn't rely on `jobKinds` in `GET /v1/capabilities`. Before upgrading, back up the data directory, then let working jobs finish or stop them and read the reports you need: unfinished job work doesn't continue after the upgrade. Existing data stays in the data directory.

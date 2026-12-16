@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { renderHistory, unconfirmedAxonInputs } from "./history-sync";
+import {
+  MAX_HISTORY_BYTES,
+  renderHistory,
+  unconfirmedAxonInputs,
+} from "./history-sync";
 import type { ChatContextEntry } from "./history-sync";
 
 const user = (id: number, text: string, data?: ChatContextEntry["data"]) => ({
@@ -239,4 +243,18 @@ test("cuts a single oversized message from its start", () => {
   expect(Buffer.byteLength(synced.text ?? "")).toBeLessThanOrEqual(1000);
   expect(synced.text).toContain("end");
   expect(synced.text).toContain("omitted or cut");
+});
+
+test("a cut through multi-byte characters stays within 1 MiB and starts on a whole character", () => {
+  const synced = renderHistory(
+    [user(1, "older"), user(2, "\u{1F600}".repeat(270_000))],
+    { after: undefined },
+    anyTurn,
+  );
+  const text = synced.text ?? "";
+
+  expect(Buffer.byteLength(text)).toBeLessThanOrEqual(MAX_HISTORY_BYTES);
+  expect(text).not.toContain("�");
+  expect(text.endsWith("\u{1F600}")).toBe(true);
+  expect(text).toContain("[2 earlier part(s) omitted or cut");
 });

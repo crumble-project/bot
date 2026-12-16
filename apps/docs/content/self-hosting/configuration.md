@@ -175,6 +175,8 @@ It can't reconstruct chats that are missing from the Pi store, such as chats fro
 
 If import fails, keep the original store and check the server logs. Stop all writers, check free space for a temporary copy of the database, and retry. The importer supports Pi schema versions 1 and 2 and the main conversation. It does not import side conversations. Don’t replace the source database with an empty file.
 
+Crumble refuses an import that would hide chat history the bot wrote after the upgrade. This happens when a Pi store shows up only after the bot has chatted on Axon, and that store compacts the chat. Pi's summary doesn't cover the newer messages, and Crumble can't tell which came first. The bot's chat doesn't open until you move the Pi store out of `agents/`, which keeps the chat log as it is.
+
 Before upgrading:
 
 1. Let every bot finish its current work. Unfinished Pi turns don't continue after the upgrade.

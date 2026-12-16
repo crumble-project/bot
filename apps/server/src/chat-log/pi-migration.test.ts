@@ -130,6 +130,9 @@ const entryRow = (id: number, record: object) => [
   JSON.stringify({ ...record, id, conversationId: 1 }),
 ];
 
+// The Pi entry of history.pi.sql that compacts the chat.
+const COMPACTION = 29;
+
 const insertEntry = (db: Database, id: number, record: object) =>
   db
     .query(
@@ -236,12 +239,13 @@ test("an import that fails midway writes nothing, and the retry imports everythi
 
 test("an edit that refers to an entry neither file has fails the import and changes nothing", async () => {
   const dir = dataDir();
-  const path = legacyChat(dir, "history.pi.sql", (db) =>
+  const path = legacyChat(dir, "history.pi.sql", (db) => {
+    db.query("DELETE FROM entries WHERE id = ?").run(COMPACTION);
     insertEntry(db, 700, {
       kind: "pi.edit",
       edits: [{ target: 9999, action: "omit" }],
-    }),
-  );
+    });
+  });
   const log = await openLog(dir);
   await logWrite(log, "x1", "native");
   const before = await all(log);
@@ -428,9 +432,11 @@ test("a chat log of the previous release keeps its entries and gains only what P
   expect(await log.context(C)).toEqual(golden("switched.pi-context.json"));
 });
 
-test("Pi entries whose IDs the native chat log already uses get new IDs, with heads, edits and replies following them", async () => {
+test("Pi entries whose IDs the native chat log already uses get new IDs, with edits and replies following them", async () => {
   const dir = dataDir();
-  const path = legacyChat(dir, "history.pi.sql");
+  const path = legacyChat(dir, "history.pi.sql", (db) =>
+    db.query("DELETE FROM entries WHERE id = ?").run(COMPACTION),
+  );
   const log = await openLog(dir);
 
   for (let index = 0; index < 40; index++) {
@@ -439,10 +445,12 @@ test("Pi entries whose IDs the native chat log already uses get new IDs, with he
 
   await importLegacyChat(log, path);
 
-  const history = golden("history.entries.json") as Array<{
-    id: number;
-    data?: { requestId?: string; replyTo?: string };
-  }>;
+  const history = (
+    golden("history.entries.json") as Array<{
+      id: number;
+      data?: { requestId?: string; replyTo?: string };
+    }>
+  ).filter((entry) => entry.id !== COMPACTION);
   const imported = (await all(log)).slice(40);
   expect(imported.map((entry) => entry["id"])).toEqual(
     history.map((_, index) => 41 + index),
@@ -454,8 +462,62 @@ test("Pi entries whose IDs the native chat log already uses get new IDs, with he
       (entry) => (entry["data"] as { requestId?: string })?.requestId === "r2",
     )?.["data"],
   ).toMatchObject({ replyTo: `bot:${moved.get(asked.id)}` });
+  expect(
+    imported.find((entry) => entry["kind"] === "pi.edit")?.["edits"],
+  ).toMatchObject([{ target: moved.get(21) }, { target: moved.get(23) }]);
   const context = await log.context(C);
-  const expected = golden("history.context.json");
-  expect(context.messages).toEqual(expected.messages);
-  expect(Number(context.head?.head)).toBe(moved.get(expected.head.head) ?? -1);
+  expect(context.head).toBeUndefined();
+  expect(context.messages.slice(0, 2)).toMatchObject([
+    { role: "system" },
+    { role: "user", content: "axon 0" },
+  ]);
+  expect(JSON.stringify(context.messages)).toContain('"replaced"');
+});
+
+test("a Pi compaction that would hide entries the chat log wrote without Pi is refused, and nothing is imported", async () => {
+  const dir = dataDir();
+  const path = legacyChat(dir, "history.pi.sql");
+  const log = await openLog(dir);
+
+  for (let index = 0; index < 40; index++) {
+    await logWrite(log, `axon-${index}`, `axon ${index}`);
+  }
+  const before = await all(log);
+  const context = await log.context(C);
+
+  await expect(importLegacyChat(log, path)).rejects.toThrow(
+    "would hide 40 chat entries (from 1)",
+  );
+  expect(await all(log)).toEqual(before);
+  expect(await log.context(C)).toEqual(context);
+  expect(chatLogStore(log).meta("legacy_chat_imported")).toBeUndefined();
+});
+
+test("a Pi compaction may follow chat log entries that Pi was given", async () => {
+  const dir = dataDir();
+  const path = legacyChat(dir, "history.pi.sql", (db) =>
+    db
+      .query(
+        "INSERT INTO submissions (id, conversation_id, request_id, status, record) VALUES (90, 1, ?, 'done', ?)",
+      )
+      .run(
+        JSON.stringify("crumble-export:1"),
+        JSON.stringify({
+          id: 90,
+          conversationId: 1,
+          requestId: "crumble-export:1",
+          type: "write",
+          status: "done",
+          entry: 9,
+        }),
+      ),
+  );
+  const log = await openLog(dir);
+  await logWrite(log, "x1", "given to Pi");
+
+  await importLegacyChat(log, path);
+
+  const context = await log.context(C);
+  expect(context.head?.kind).toBe("pi.compaction");
+  expect(JSON.stringify(context.messages)).not.toContain("given to Pi");
 });
