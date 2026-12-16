@@ -1,8 +1,10 @@
 import type { Context } from "@earendil-works/chord/context";
 import type {
+  ContextTail,
   ContextView,
   ConversationId,
   Cursor,
+  EntryId,
   EntryQuery,
   EntryRecord,
   Page,
@@ -32,5 +34,12 @@ export interface ChatEntries {
     context: Context,
   ): Promise<Page<EntryRecord, Cursor>>;
   context(context: Context): Promise<ContextView>;
+  // What context() holds after the entry, read without the entries before it.
+  // Undefined when a compaction marker after the entry may change which
+  // entries the context holds: read context() then.
+  contextAfter(
+    after: EntryId,
+    context: Context,
+  ): Promise<ContextTail | undefined>;
   submit(write: ChatWrite, context: Context): Promise<ChatWritten>;
 }

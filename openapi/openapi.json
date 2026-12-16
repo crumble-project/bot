@@ -676,10 +676,14 @@
                 ]
               },
               "temperature": {
-                "type": "number"
+                "type": "number",
+                "deprecated": true,
+                "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
               },
               "maxOutputTokens": {
-                "type": "number"
+                "type": "number",
+                "deprecated": true,
+                "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
               }
             }
           },
@@ -724,14 +728,16 @@
                 "$ref": "#/components/schemas/Conversation"
               },
               "live": {
-                "description": "Pi Durable live progress state. In-flight assistant message content is omitted."
+                "deprecated": true,
+                "description": "Deprecated and always omitted. Use status, working, and partial for progress."
               },
               "partial": {
                 "type": "string",
                 "description": "Text of the reply the bot is writing now. Empty unless the event stream was opened with partial=true."
               },
               "usage": {
-                "description": "Pi Durable usage document."
+                "deprecated": true,
+                "description": "Deprecated and always omitted. Use GET /v1/usage for usage totals."
               },
               "status": {
                 "type": "string",
@@ -1371,7 +1377,9 @@
         },
         "required": [
           "taskId"
-        ]
+        ],
+        "deprecated": true,
+        "description": "Deprecated. Not returned: POST /v1/agents/{id}/compact responds 503."
       },
       "Credentials": {
         "type": "object",
@@ -1676,12 +1684,16 @@
                   "temperature": {
                     "type": "number",
                     "minimum": 0,
-                    "maximum": 2
+                    "maximum": 2,
+                    "deprecated": true,
+                    "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                   },
                   "maxOutputTokens": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 1000000
+                    "maximum": 1000000,
+                    "deprecated": true,
+                    "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                   }
                 }
               }
@@ -2478,11 +2490,17 @@
               ]
             },
             "description": "Tools that call a model of their own."
+          },
+          "unmeasured": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Bots with a chat whose usage is missing from the totals, in whole or in part: Axon never reported their usage, as for a bot that only ran before the move to Axon, or a side answer's usage was lost. Zero totals with a nonzero count mean unknown, not unused."
           }
         },
         "required": [
           "models",
-          "tools"
+          "tools",
+          "unmeasured"
         ]
       },
       "ReasoningPreview": {
@@ -8139,12 +8157,16 @@
                       "temperature": {
                         "type": "number",
                         "minimum": 0,
-                        "maximum": 2
+                        "maximum": 2,
+                        "deprecated": true,
+                        "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                       },
                       "maxOutputTokens": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 1000000
+                        "maximum": 1000000,
+                        "deprecated": true,
+                        "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                       }
                     }
                   }
@@ -8982,12 +9004,16 @@
                       "temperature": {
                         "type": "number",
                         "minimum": 0,
-                        "maximum": 2
+                        "maximum": 2,
+                        "deprecated": true,
+                        "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                       },
                       "maxOutputTokens": {
                         "type": "integer",
                         "minimum": 1,
-                        "maximum": 1000000
+                        "maximum": 1000000,
+                        "deprecated": true,
+                        "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                       }
                     }
                   },
@@ -10891,6 +10917,8 @@
     "/v1/agents/{id}/compact": {
       "post": {
         "operationId": "compactChat",
+        "deprecated": true,
+        "description": "Deprecated. Bot chat runs on Axon, which compacts its own session, so this endpoint always responds 503 with an Error that says so and leaves the chat unchanged. Clients should stop offering manual compaction.",
         "security": [
           {
             "BearerAuth": []
@@ -11725,12 +11753,16 @@
                           "temperature": {
                             "type": "number",
                             "minimum": 0,
-                            "maximum": 2
+                            "maximum": 2,
+                            "deprecated": true,
+                            "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                           },
                           "maxOutputTokens": {
                             "type": "integer",
                             "minimum": 1,
-                            "maximum": 1000000
+                            "maximum": 1000000,
+                            "deprecated": true,
+                            "description": "Deprecated. Accepted and stored for compatibility, but bot chat runs on Axon and doesn't apply it."
                           }
                         }
                       }
@@ -14550,7 +14582,7 @@
     "/v1/usage": {
       "get": {
         "operationId": "getUsage",
-        "description": "Tokens and cost of each model and tool across all of the account's bots: their chats and other conversations, since each started. Most tokens first. A deleted bot's usage is gone with it.",
+        "description": "Tokens and cost of each model and tool across all of the account's bots, as Axon reported them for main turns and side answers since Crumble began recording on Axon. Usage from before, such as turns that ran on Pi, is not counted; `unmeasured` counts the bots it leaves out in whole or in part. Cost is what Axon reported, zero when the provider reports none. Most tokens first. A deleted bot's usage is gone with it.",
         "security": [
           {
             "BearerAuth": []

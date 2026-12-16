@@ -59,6 +59,10 @@ export type ContextView = {
   readonly messages: ReadonlyArray<Message>;
 };
 
+// The entries of a context view after a given entry, with their
+// contributions.
+export type ContextTail = Pick<ContextView, "entries" | "contributions">;
+
 // A saved write: `entry` is the entry it appended, or the one an earlier
 // write with the same request ID appended.
 export type SettledWrite = {

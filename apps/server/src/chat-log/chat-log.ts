@@ -7,6 +7,7 @@ import type {
 } from "@earendil-works/pi-ai";
 import type {
   ContextEdit,
+  ContextTail,
   ContextView,
   ConversationId,
   Cursor,
@@ -61,6 +62,8 @@ export type ChatLogStore = {
   setMeta(key: string, value: string): void;
   maxId(): number;
   idOfPi(piId: number): number | undefined;
+  // Entries below the ID that no Pi entry was imported as.
+  unlinkedBelow(id: number): Array<number>;
   hasRequest(requestId: string): boolean;
   append(entry: NewEntry): number;
   transaction<T>(run: () => T): T;
@@ -145,6 +148,14 @@ class SqliteChatLog implements ChatLog {
 
   private append(entry: NewEntry) {
     const id = entry.id ?? this.maxId() + 1;
+
+    // contextAfter relies on this: a head or an edit only reaches back.
+    if (
+      (entry.record.head !== undefined && entry.record.head >= id) ||
+      entry.record.edits?.some((edit) => edit.target >= id)
+    ) {
+      throw new Error(`Chat entry ${id} refers to itself or a later entry`);
+    }
     const record = {
       ...entry.record,
       id,
@@ -175,6 +186,13 @@ class SqliteChatLog implements ChatLog {
             "SELECT id FROM entries WHERE pi_id = ?",
           )
           .get(piId)?.id,
+      unlinkedBelow: (id) =>
+        this.db
+          .query<{ id: number }, [number]>(
+            "SELECT id FROM entries WHERE pi_id IS NULL AND id < ? ORDER BY id",
+          )
+          .all(id)
+          .map((row) => row.id),
       hasRequest: (requestId) => this.byRequest(requestId) !== undefined,
       append: (entry) => this.append(entry),
       transaction: (run) => this.db.transaction(run).immediate(),
@@ -251,13 +269,18 @@ class SqliteChatLog implements ChatLog {
     return { id: settled.id, wait: async () => settled };
   }
 
-  async context(_context: Context): Promise<ContextView> {
+  private latestHead() {
     const marker = this.db
       .query<Row, []>(
         `SELECT record FROM entries WHERE ${HEAD_FILTER} ORDER BY id DESC LIMIT 1`,
       )
       .get();
-    const head = marker ? parse(marker) : undefined;
+
+    return marker ? parse(marker) : undefined;
+  }
+
+  async context(_context: Context): Promise<ContextView> {
+    const head = this.latestHead();
     const range = this.db
       .query<Row, [number]>(
         "SELECT record FROM entries WHERE id >= ? ORDER BY id",
@@ -266,6 +289,29 @@ class SqliteChatLog implements ChatLog {
       .map(parse);
 
     return contextView(head, range);
+  }
+
+  // With the newest head at or before `after`, every later entry is in the
+  // context and is no head, and as heads and edits only reach back, nothing
+  // at or before `after` changes what a later entry contributes.
+  async contextAfter(
+    after: EntryId,
+    _context: Context,
+  ): Promise<ContextTail | undefined> {
+    const head = this.latestHead();
+
+    if (head && head.id > after) {
+      return undefined;
+    }
+    const range = this.db
+      .query<Row, [number]>(
+        "SELECT record FROM entries WHERE id > ? ORDER BY id",
+      )
+      .all(after)
+      .map(parse);
+    const { entries, contributions } = contextView(undefined, range);
+
+    return { entries, contributions };
   }
 
   close() {

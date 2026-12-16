@@ -44,8 +44,8 @@ To see what your bots have spent, open **Settings** > **Providers** and select
 total for each provider and for your account. **Tools** lists tools that call a
 model of their own.
 
-Usage covers every bot's chat since each started, including earlier coding and desktop jobs. Deleting a bot
-removes its usage. Subscription-billed providers report no cost, so only their
-tokens show. Over the API, use `GET /v1/usage`.
+Crumble counts usage reported by Axon for main turns and side questions. It doesn't estimate costs or recover older Pi totals.
+If a bot has missing measurements, the total can be lower than actual usage. Deleting a bot removes its usage.
+`GET /v1/usage` includes `unmeasured`, the number of bots with missing measurements.
 
 With Soma connected, [create your first bot](/getting-started/first-bot).

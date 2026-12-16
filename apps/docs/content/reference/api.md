@@ -129,6 +129,23 @@ stop relying on `jobKinds` from `GET /v1/capabilities`, and stop showing job
 panes. Bots do this work in their chat with
 [workspace tools](/concepts/workspaces).
 
+## Deprecated fields and endpoints
+
+Bot chat runs on Axon, so the following parts of the API no longer have an
+effect. They stay in the contract so that existing clients and stored bots keep
+working, and the OpenAPI spec marks them `deprecated`.
+
+- **`inference.temperature` and `inference.maxOutputTokens`:** bot create,
+  update, and duplicate requests still validate and store these fields, and bot
+  responses return them, but bot chat doesn't apply them. Only
+  `inference.thinkingLevel` changes a bot's turns.
+- **`POST /v1/agents/{id}/compact`:** always responds `503` with an `Error`
+  body whose `error` explains that Axon compacts the session itself. The chat
+  stays unchanged. Stop offering manual compaction; Axon compacts when the
+  context gets large, as described in [Chats](/concepts/chats).
+- **`live` and `usage` in chat snapshots:** always omitted. Use `status`,
+  `working`, and `partial` for progress, and `GET /v1/usage` for usage totals.
+
 ## Event Streams
 
 Streams use Server-Sent Events:

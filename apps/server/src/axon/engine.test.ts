@@ -395,53 +395,207 @@ axonTest("stopping the chat aborts the running Axon turn", async () => {
   expect(await assistantTexts(runtime, agent, conversation)).toEqual([]);
 });
 
+// Runs a turn whose first guest call the Axon process dies on, after Axon
+// committed the turn but before Crumble saw it, as a server crash would.
+async function crashAfterGuestCall() {
+  const settings = new Map<string, JsonValue>();
+  const dataDir = mkdtempSync(join(tmpdir(), "crumble-axon-engine-"));
+  directories.push(dataDir);
+  const connections = join(dataDir, "guest-connections");
+  const countingGuest = [
+    "/bin/sh",
+    "-c",
+    'while read line; do echo "$line" >> "$0"; case "$line" in *\'"hello"\'*) echo \'{"id":1,"result":{"version":1,"tools":["bash","edit","read","write"]}}\';; esac; done',
+    connections,
+  ];
+  let crashed = false;
+  const first = setup({
+    dataDir,
+    settings,
+    guest: countingGuest,
+    frozen: () => crashed,
+    replies: [bash("c1"), text("never")],
+    onStart: (axon) => {
+      axon.onNotification((notification) => {
+        if (
+          notification.type === "event" &&
+          notification["kind"] === "committed"
+        ) {
+          crashed = true;
+        }
+      });
+      onToolStart((process) => {
+        void untilGuestCall(connections).then(() => process.kill());
+      })(axon);
+    },
+  });
+  const agent = makeAgent();
+  const conversation = await first.runtime.openChat(agent);
+  const submissionId = await first.runtime.submit(
+    agent,
+    conversation,
+    "Delete the old branch",
+    "request-window",
+  );
+
+  await expect(first.runtime.wait(submissionId, agent)).rejects.toThrow();
+  await first.runtime.close();
+  expect(guestCalls(connections)).toBe(1);
+  expect(settings.get(axonSessionKey(agent.id))).toBeDefined();
+
+  return {
+    settings,
+    dataDir,
+    connections,
+    countingGuest,
+    agent,
+    conversation,
+    submissionId,
+  };
+}
+
 axonTest(
-  "a crash right after Axon accepts a turn resumes its session and does not rerun tools",
+  "a turn that may have run in a saved session whose log is gone is not run again",
   async () => {
-    const settings = new Map<string, JsonValue>();
-    const dataDir = mkdtempSync(join(tmpdir(), "crumble-axon-engine-"));
-    directories.push(dataDir);
-    const connections = join(dataDir, "guest-connections");
-    const countingGuest = [
-      "/bin/sh",
-      "-c",
-      'while read line; do echo "$line" >> "$0"; case "$line" in *\'"hello"\'*) echo \'{"id":1,"result":{"version":1,"tools":["bash","edit","read","write"]}}\';; esac; done',
-      connections,
-    ];
-    let crashed = false;
-    const first = setup({
+    const crashed = await crashAfterGuestCall();
+    const { settings, dataDir, connections, agent, conversation } = crashed;
+    const saved = settings.get(axonSessionKey(agent.id));
+    for (const log of sessionLogs(dataDir, agent.id)) {
+      rmSync(join(dataDir, "axon", agent.id, "sessions", String(log)));
+    }
+
+    const second = setup({
       dataDir,
       settings,
-      guest: countingGuest,
-      frozen: () => crashed,
-      replies: [bash("c1"), text("never")],
-      onStart: (axon) => {
-        axon.onNotification((notification) => {
-          if (
-            notification.type === "event" &&
-            notification["kind"] === "committed"
-          ) {
-            crashed = true;
-          }
-        });
-        onToolStart((process) => {
-          void untilGuestCall(connections).then(() => process.kill());
-        })(axon);
-      },
+      guest: crashed.countingGuest,
+      replies: [bash("c2"), text("Deleted it again.")],
     });
-    const agent = makeAgent();
-    const conversation = await first.runtime.openChat(agent);
-    const submissionId = await first.runtime.submit(
+
+    await expect(
+      second.runtime.wait(crashed.submissionId, agent),
+    ).rejects.toThrow(/may already have run/);
+    const resubmitted = await second.runtime.submit(
       agent,
       conversation,
       "Delete the old branch",
       "request-window",
     );
-
-    await expect(first.runtime.wait(submissionId, agent)).rejects.toThrow();
-    await first.runtime.close();
+    await expect(second.runtime.wait(resubmitted, agent)).rejects.toThrow(
+      /may already have run/,
+    );
     expect(guestCalls(connections)).toBe(1);
-    expect(settings.get(axonSessionKey(agent.id))).toBeDefined();
+    expect(sessionLogs(dataDir, agent.id)).toEqual([]);
+    expect(settings.get(axonSessionKey(agent.id))).toEqual(saved);
+    expect(await assistantTexts(second.runtime, agent, conversation)).toEqual(
+      [],
+    );
+
+    second.script.replies = [text("A new turn runs in a new session.")];
+    const { settled } = await turn(
+      second.runtime,
+      agent,
+      conversation,
+      "Anything else?",
+    );
+    expect(settled.status).toBe("done");
+    expect(guestCalls(connections)).toBe(1);
+    expect(settings.get(axonSessionKey(agent.id))).not.toEqual(saved);
+
+    // The new session has a log, but the earlier turn was sent to the old one.
+    await expect(
+      second.runtime.wait(crashed.submissionId, agent),
+    ).rejects.toThrow(/may already have run/);
+    expect(guestCalls(connections)).toBe(1);
+  },
+);
+
+axonTest(
+  "a later turn keeps the marker of an earlier turn it did not recover",
+  async () => {
+    const crashed = await crashAfterGuestCall();
+    const { settings, dataDir, connections, agent, conversation } = crashed;
+
+    const second = setup({
+      dataDir,
+      settings,
+      guest: crashed.countingGuest,
+      replies: [text("Later answer.")],
+    });
+    const { settled } = await turn(
+      second.runtime,
+      agent,
+      conversation,
+      "A later question",
+    );
+    expect(settled.status).toBe("done");
+
+    for (const log of sessionLogs(dataDir, agent.id)) {
+      rmSync(join(dataDir, "axon", agent.id, "sessions", String(log)));
+    }
+    second.script.replies = [bash("c2"), text("Deleted it again.")];
+
+    await expect(
+      second.runtime.wait(crashed.submissionId, agent),
+    ).rejects.toThrow(/may already have run/);
+    expect(guestCalls(connections)).toBe(1);
+  },
+);
+
+axonTest(
+  "a marker saved as a bare request ID still blocks a rerun without the log",
+  async () => {
+    const crashed = await crashAfterGuestCall();
+    const { settings, dataDir, connections, agent } = crashed;
+    const saved = settings.get(axonSessionKey(agent.id)) as {
+      dispatched: Array<{ requestId: string }>;
+    };
+    settings.set(axonSessionKey(agent.id), {
+      ...saved,
+      dispatched: saved.dispatched.map((marker) => marker.requestId),
+    });
+    for (const log of sessionLogs(dataDir, agent.id)) {
+      rmSync(join(dataDir, "axon", agent.id, "sessions", String(log)));
+    }
+
+    const second = setup({
+      dataDir,
+      settings,
+      guest: crashed.countingGuest,
+      replies: [bash("c2"), text("Deleted it again.")],
+    });
+
+    await expect(
+      second.runtime.wait(crashed.submissionId, agent),
+    ).rejects.toThrow(/may already have run/);
+    expect(guestCalls(connections)).toBe(1);
+  },
+);
+
+axonTest("markers of published turns are dropped", async () => {
+  const { runtime, settings, script } = setup();
+  const agent = makeAgent();
+  const conversation = await runtime.openChat(agent);
+
+  for (const question of ["One", "Two", "Three"]) {
+    script.replies = [text(`Answer to ${question}.`)];
+    const { settled } = await turn(runtime, agent, conversation, question);
+    expect(settled.status).toBe("done");
+  }
+
+  const saved = settings.get(axonSessionKey(agent.id)) as {
+    dispatched?: Array<unknown>;
+  };
+  // Only the latest turn's marker is left until the next turn reads it.
+  expect(saved.dispatched).toHaveLength(1);
+});
+
+axonTest(
+  "a crash right after Axon accepts a turn resumes its session and does not rerun tools",
+  async () => {
+    const crashed = await crashAfterGuestCall();
+    const { settings, dataDir, connections, agent, conversation } = crashed;
+    const submissionId = crashed.submissionId;
+    const countingGuest = crashed.countingGuest;
 
     const second = setup({
       dataDir,

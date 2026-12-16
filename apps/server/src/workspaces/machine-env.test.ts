@@ -399,28 +399,49 @@ describe.skipIf(!GNU_COREUTILS)("files", () => {
 
   test("a write whose stdin breaks reports the guest's error, or the write's own when the guest gave none", async () => {
     const { root, machine } = workspace();
-    const broken = new MachineEnv({
-      id: "test:bot",
-      cwd: root,
-      home: root,
-      spawn: async (command, args, options) => ({
-        ...(await machine.spawn(command, args, options)),
-        write: async () => {
-          // Lets a failing guest finish first, as a closed pipe implies.
-          await Bun.sleep(50);
-          throw new Error("broken pipe");
+    // A write breaks once the guest exited, as a closed pipe implies, or at
+    // once, as when the transport fails under a guest that still runs.
+    const broken = (whenGuestExited: boolean) =>
+      new MachineEnv({
+        id: "test:bot",
+        cwd: root,
+        home: root,
+        spawn: async (command, args, options) => {
+          const process = await machine.spawn(command, args, options);
+          const exited = Promise.withResolvers<void>();
+
+          return {
+            ...process,
+            events: (async function* () {
+              for await (const event of process.events) {
+                if (event.kind === "exited") exited.resolve();
+                yield event;
+              }
+            })(),
+            write: async () => {
+              if (whenGuestExited) await exited.promise;
+              throw new Error("broken pipe");
+            },
+          };
         },
-      }),
-    });
+      });
     mkdirSync(join(root, "dir"));
 
-    const guest = await broken.writeFile("dir", "data", BACKGROUND_CONTEXT);
+    const guest = await broken(true).writeFile(
+      "dir",
+      "data",
+      BACKGROUND_CONTEXT,
+    );
     expect(guest.ok ? undefined : guest.error.code).toBe("is_directory");
     expect(guest.ok ? undefined : guest.error.message).toContain(
       "Is a directory",
     );
 
-    const own = await broken.writeFile("fine.txt", "data", BACKGROUND_CONTEXT);
+    const own = await broken(false).writeFile(
+      "fine.txt",
+      "data",
+      BACKGROUND_CONTEXT,
+    );
     expect(own.ok ? undefined : own.error).toMatchObject({
       code: "unknown",
       message: "broken pipe",

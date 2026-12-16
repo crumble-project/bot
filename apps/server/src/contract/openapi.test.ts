@@ -108,6 +108,60 @@ describe("exported response and parameter schemas", () => {
     expect(validate({ admitted: true, result: { agentId: 123 } })).toBe(false);
   });
 
+  test("settings and operations that Axon chat ignores are marked deprecated", () => {
+    const document = openAPIDocument();
+    const schemas = document.components?.schemas ?? {};
+    const operation = (path: string, method: "get" | "post" | "patch") =>
+      document.paths?.[path]?.[method];
+    const requestInference = (path: string, method: "post" | "patch") => {
+      const body = operation(path, method)?.requestBody;
+      const schema =
+        body && "content" in body
+          ? body.content["application/json"]?.schema
+          : undefined;
+
+      return schema && "properties" in schema
+        ? schema.properties?.["inference"]
+        : undefined;
+    };
+    const deprecatedInference = {
+      properties: {
+        thinkingLevel: expect.not.objectContaining({ deprecated: true }),
+        temperature: { deprecated: true },
+        maxOutputTokens: { deprecated: true },
+      },
+    };
+
+    expect(operation("/v1/agents/{id}/compact", "post")).toMatchObject({
+      deprecated: true,
+      responses: { "503": {} },
+    });
+    expect(operation("/v1/agents/{id}/chat", "get")).not.toHaveProperty(
+      "deprecated",
+    );
+    expect(requestInference("/v1/agents", "post")).toMatchObject(
+      deprecatedInference,
+    );
+    expect(requestInference("/v1/agents/{id}", "patch")).toMatchObject(
+      deprecatedInference,
+    );
+    expect(schemas["Agent"]).toMatchObject({
+      properties: { inference: deprecatedInference },
+    });
+    expect(schemas["ChatSnapshot"]).toMatchObject({
+      allOf: expect.arrayContaining([
+        expect.objectContaining({
+          properties: expect.objectContaining({
+            live: expect.objectContaining({ deprecated: true }),
+            usage: expect.objectContaining({ deprecated: true }),
+            partial: expect.not.objectContaining({ deprecated: true }),
+          }),
+        }),
+      ]),
+    });
+    expect(JSON.stringify(document)).not.toContain("Pi Durable");
+  });
+
   test("all path parameters are required", () => {
     const document = openAPIDocument();
     const parameters: [string, string, string, boolean | undefined][] = [];

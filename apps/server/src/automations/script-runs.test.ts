@@ -440,8 +440,10 @@ test("a failed notice does not fail the run or block the next admission", async 
 test("closing the layer interrupts commands and runs waiting for a permit", async () => {
   const { workspaces, task, start, stop, rows } = open();
 
+  // `exec` keeps each command one process: a child the shell forks as the
+  // kill reaches its process group can escape it and run on.
   const schedules = Array.from({ length: 5 }, () =>
-    task("printf waiting; sleep 5"),
+    task("printf waiting; exec sleep 5"),
   );
 
   for (const schedule of schedules) await start(schedule);
