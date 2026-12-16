@@ -1,15 +1,12 @@
 import { botRequestResult } from "@/features/bot-requests/bot-request-card";
 import { desktopScreenshotResult } from "@/features/bot-desktop/desktop-screenshot";
 import { credentialRequestResult } from "@/features/credentials/credential-request";
-import { jobFailureEvent, jobResult } from "@/features/jobs/job-card";
-import { jobQuestionEvent } from "@/features/jobs/job-question";
 import { loginRequestResult } from "@/features/logins/login-request";
-import { isJobKind } from "@crumble/server/contract/tools";
 import type { Message } from "@/features/chat/api";
 import { displayResult } from "@/features/chat/display";
 import { sendFileResult } from "@/features/chat/send-file";
 import type { MessageCard, CardChat } from "@/features/chat/message-card";
-import { EventRow, hasContent, hasText } from "@/features/chat/transcript";
+import { hasContent, hasText } from "@/features/chat/transcript";
 
 const TOOL_RESULTS: Array<MessageCard> = [
   displayResult,
@@ -18,13 +15,15 @@ const TOOL_RESULTS: Array<MessageCard> = [
   credentialRequestResult,
   loginRequestResult,
   botRequestResult,
-  jobResult,
 ];
 
-const EVENTS: Array<MessageCard> = [jobQuestionEvent, jobFailureEvent];
+const JOB_ORIGINS: ReadonlySet<string | undefined> = new Set([
+  "coding",
+  "desktop",
+]);
 
-function cardOf(message: Message, cards = TOOL_RESULTS) {
-  for (const parse of cards) {
+function cardOf(message: Message) {
+  for (const parse of TOOL_RESULTS) {
     const card = parse(message);
 
     if (card) {
@@ -38,7 +37,7 @@ function cardOf(message: Message, cards = TOOL_RESULTS) {
 export function shownInChat(message: Message) {
   switch (message.role) {
     case "user":
-      return hasContent(message) && !isJobKind(message.origin?.kind);
+      return hasContent(message) && !JOB_ORIGINS.has(message.origin?.kind);
     case "assistant":
       return hasText(message);
     case "toolResult":
@@ -58,14 +57,4 @@ export function ToolResultRow({
   chat: CardChat;
 }) {
   return cardOf(message)?.(chat) ?? null;
-}
-
-export function EventMessage({
-  message,
-  chat,
-}: {
-  message: Message;
-  chat: CardChat;
-}) {
-  return cardOf(message, EVENTS)?.(chat) ?? <EventRow message={message} />;
 }

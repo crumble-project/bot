@@ -7,7 +7,6 @@ import { MessageScrollerItem } from "@/components/ui/message-scroller";
 import { botsQuery } from "@/features/bots/api";
 import type { Bot } from "@/features/bots/api";
 import type { ChatSnapshot, Message } from "@/features/chat/api";
-import { useChatJobs } from "@/features/jobs/chat-jobs";
 import { BotAvatar, botColor, botStyle } from "@/components/bot-avatar";
 import { LiveBotAvatar } from "./avatar";
 import { isBusy, workingAvatar, workingLabel, useWorking } from "./working";
@@ -23,12 +22,10 @@ import {
 import type { Conversation } from "@/features/chat/conversation";
 import { DetailsPanel, DetailsSheet } from "./details";
 import { ImageWarning } from "./image-warning";
-import { JobPanel } from "@/features/jobs/jobs";
-import type { JobRef } from "@/features/jobs/api";
 import { BotReasoning } from "@/features/bots/reasoning";
-import { BotMessage, ARRIVAL } from "@/features/chat/transcript";
+import { BotMessage, ARRIVAL, EventRow } from "@/features/chat/transcript";
 import type { CardChat } from "@/features/chat/message-card";
-import { EventMessage, ToolResultRow, shownInChat } from "./chat-cards";
+import { ToolResultRow, shownInChat } from "./chat-cards";
 import { PendingDecisions } from "./pending-decisions";
 import { Composer } from "@/features/chat/composer";
 import { MobileSidebarTrigger } from "@/components/page";
@@ -50,14 +47,7 @@ function useDetails() {
     () => localStorage.getItem(DETAILS_KEY) !== "off",
   );
 
-  const [job, openJob] = useState<JobRef | null>(null);
   const [sheet, setSheet] = useState(false);
-
-  const setJob = (next: JobRef | null) => {
-    openJob((open) =>
-      next && open?.kind === next.kind && open.name === next.name ? null : next,
-    );
-  };
 
   const toggleDetails = () => {
     localStorage.setItem(DETAILS_KEY, details ? "off" : "on");
@@ -69,23 +59,13 @@ function useDetails() {
       return setSheet(true);
     }
 
-    if (!job) {
-      return toggleDetails();
-    }
-
-    setJob(null);
-
-    if (!details) {
-      toggleDetails();
-    }
+    toggleDetails();
   };
 
   return {
     details,
     toggleDetails,
     showDetails,
-    job,
-    setJob,
     sheet,
     setSheet,
   };
@@ -151,7 +131,7 @@ function ChatMessage({
   }
 
   if (message.role === "event") {
-    return <EventMessage message={message} chat={chat} />;
+    return <EventRow message={message} />;
   }
 
   return <ToolResultRow message={message} chat={chat} />;
@@ -183,22 +163,16 @@ function ChatTranscript({
   conversation,
   running,
   error,
-  jobStatus,
-  onOpenJob,
 }: {
   bot: Bot;
   conversation: Conversation;
   running: boolean;
   error: ChatSnapshot["error"];
-  jobStatus: ReturnType<typeof useChatJobs>;
-  onOpenJob: (job: JobRef) => void;
 }) {
   const chat: CardChat = {
     botId: bot.id,
     botName: bot.name,
     attachmentPath: conversation.attachmentPath,
-    jobStatus,
-    onOpenJob,
   };
 
   return (
@@ -286,42 +260,12 @@ function ChatComposer({
   );
 }
 
-function SidePanel({
-  bot,
-  job,
-  details,
-  onCloseJob,
-  onCloseDetails,
-}: {
-  bot: Bot;
-  job: JobRef | null;
-  details: boolean;
-  onCloseJob: () => void;
-  onCloseDetails: () => void;
-}) {
-  if (job) {
-    return (
-      <JobPanel
-        key={`${job.kind}:${job.name}`}
-        botId={bot.id}
-        job={job}
-        onClose={onCloseJob}
-      />
-    );
-  }
-
-  return details ? <DetailsPanel bot={bot} onClose={onCloseDetails} /> : null;
-}
-
 export function Chat({ botId }: { botId: string }) {
   const { snapshot, ...conversation } = useConversation(botId, shownInChat);
   const bots = useQuery(botsQuery);
   const bot = bots.data?.find((each) => each.id === botId);
 
-  const { details, toggleDetails, showDetails, job, setJob, sheet, setSheet } =
-    useDetails();
-
-  const jobStatus = useChatJobs(botId, conversation.messages);
+  const { details, toggleDetails, showDetails, sheet, setSheet } = useDetails();
 
   if (snapshot.isError) {
     return <ConversationError error={snapshot.error} />;
@@ -344,7 +288,7 @@ export function Chat({ botId }: { botId: string }) {
         <ChatHeader
           bot={bot}
           running={running}
-          details={details && !job}
+          details={details}
           onToggleDetails={showDetails}
         />
         <ChatTranscript
@@ -352,8 +296,6 @@ export function Chat({ botId }: { botId: string }) {
           conversation={conversation}
           running={running}
           error={error}
-          jobStatus={jobStatus}
-          onOpenJob={setJob}
         />
         <PendingDecisions bot={bot} />
         <ChatComposer
@@ -365,13 +307,7 @@ export function Chat({ botId }: { botId: string }) {
           onStop={() => conversation.stop.mutate()}
         />
       </div>
-      <SidePanel
-        bot={bot}
-        job={job}
-        details={details}
-        onCloseJob={() => setJob(null)}
-        onCloseDetails={toggleDetails}
-      />
+      {details && <DetailsPanel bot={bot} onClose={toggleDetails} />}
       <DetailsSheet bot={bot} open={sheet} onOpenChange={setSheet} />
     </div>
   );

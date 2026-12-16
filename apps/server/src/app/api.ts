@@ -30,7 +30,6 @@ import { registerScheduleRoutes } from "../automations/schedules-api";
 import type { Scheduler } from "../automations/scheduler";
 import type { ScriptRuns } from "../automations/script-runs";
 import type { CoreServices } from "./core-layer";
-import { JOB_KINDS } from "../shared/job-kinds";
 import type { Runner } from "../shared/runner";
 import { registerActivityRoutes } from "../activity/activity-api";
 import { registerLearnedChangeRoutes } from "../bot-store/learned-changes-api";
@@ -117,10 +116,6 @@ const featureRoutes: ReadonlyArray<(api: ApiContext) => void> = [
         {
           coding: api.workspaces !== undefined,
           desktop: api.workspaces?.desktop === true,
-          jobKinds: [
-            ...(api.workspaces ? [JOB_KINDS.coding.kind] : []),
-            ...(api.workspaces?.desktop ? [JOB_KINDS.desktop.kind] : []),
-          ],
         },
         200,
       ),

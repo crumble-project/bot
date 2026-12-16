@@ -2,11 +2,13 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { agentInput } from "../contract/agents";
 import { ProductDatabase } from "../shared/product-database";
 import { AgentRepository, ProfileConflict } from "./agent-repository";
 import { profileRevision, readProfile } from "./profile-folder";
+import { agents } from "./schema";
 
 const cleanups: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
@@ -185,4 +187,33 @@ test("internal updates without preconditions continue to merge current files", a
   expect(updated).toMatchObject({ name: "Renamed", memory: "External memory" });
   await runtime.runPromise(repo.setMemory(agent.id, "Internal memory"));
   expect(readFileSync(memoryPath, "utf8")).toBe("Internal memory");
+});
+
+test("updates keep a stored desktop model without exposing it", async () => {
+  const { runtime, repo, agent } = await setup();
+  const stored = JSON.stringify({ provider: "soma", model: "desktop-model" });
+  const desktopModel = () =>
+    runtime.runPromise(
+      ProductDatabase.use((db) =>
+        db
+          .select({ desktopModel: agents.desktopModel })
+          .from(agents)
+          .where(eq(agents.id, agent.id)),
+      ),
+    );
+  await runtime.runPromise(
+    ProductDatabase.use((db) =>
+      db
+        .update(agents)
+        .set({ desktopModel: stored })
+        .where(eq(agents.id, agent.id)),
+    ),
+  );
+
+  const updated = await runtime.runPromise(
+    repo.update(agent.id, { name: "Renamed", model: "other-model" }),
+  );
+
+  expect(updated).not.toHaveProperty("desktopModel");
+  expect(await desktopModel()).toEqual([{ desktopModel: stored }]);
 });

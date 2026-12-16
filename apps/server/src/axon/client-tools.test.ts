@@ -120,19 +120,33 @@ test("offers send_file and desktop_screenshot only when the chat can show their 
   ]);
 });
 
-test("offers computer_use only with the bot's workspace, as a writing tool", () => {
+test("offers computer_use only on the owner's turns with the bot's workspace, as a writing tool", async () => {
   const tools = [computerUseTool() as ToolRegistration];
+  const env = {} as ExecutionEnv;
 
-  expect(axonToolset(tools, host).declarations).toEqual([]);
+  expect(axonToolset(tools, { ...host, owner: true }).declarations).toEqual([]);
   expect(
     axonToolset(tools, {
       ...host,
-      env: {} as ExecutionEnv,
+      env,
+      owner: true,
     }).declarations.map(({ name, read_only }) => [name, read_only]),
   ).toEqual([["computer_use", false]]);
+
+  for (const owner of [false, undefined]) {
+    const untrusted = axonToolset(tools, { ...host, env, owner });
+
+    expect(untrusted.declarations).toEqual([]);
+    expect(
+      await untrusted.call("computer_use", { tool: "list_windows" }, signal()),
+    ).toEqual({
+      content: [{ type: "text", text: "Tool computer_use is not available." }],
+      is_error: true,
+    });
+  }
 });
 
-test("computer_use drives the desktop only after it starts, and never while a desktop job holds it", async () => {
+test("computer_use drives the desktop only after it starts each turn", async () => {
   const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
   const events: Array<string> = [];
   let next: () => Promise<DesktopTurn> = async () => ({
@@ -141,27 +155,21 @@ test("computer_use drives the desktop only after it starts, and never while a de
   const toolset = axonToolset(
     [
       computerUseTool({
-        begin: async (conversationId) => {
-          events.push(`begin ${conversationId}`);
+        begin: async () => {
+          events.push("begin");
 
           return next();
         },
       }) as ToolRegistration,
     ],
-    { ...host, env: guest.shell as ExecutionEnv },
+    { ...host, env: guest.shell as ExecutionEnv, owner: true },
   );
   const listWindows = () =>
     toolset.call("computer_use", { tool: "list_windows" }, signal(), "c1");
 
   expect(await listWindows()).toMatchObject({ is_error: false });
   expect(guest.calls.map((each) => each.tool)).toEqual(["list_windows"]);
-  expect(events).toEqual([`begin ${host.conversationId}`, "released"]);
-
-  next = async () => ({ refused: "The desktop job shop is working." });
-  expect(await listWindows()).toEqual({
-    content: [{ type: "text", text: "The desktop job shop is working." }],
-    is_error: true,
-  });
+  expect(events).toEqual(["begin", "released"]);
 
   next = async () => {
     throw new Error("no desktop image");

@@ -17,7 +17,7 @@ axonTest(
   "a watch delivers one snapshot at a time, so a slow running one never arrives after idle",
   async () => {
     const agent: Agent = {
-      ...agentInput.omit({ desktopModel: true }).parse({ name: "Ada" }),
+      ...agentInput.parse({ name: "Ada" }),
       avatar: defaultAvatarDefinition("ada"),
       memory: "",
       id: crypto.randomUUID(),

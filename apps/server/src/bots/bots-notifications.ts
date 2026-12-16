@@ -1,9 +1,7 @@
 import { Effect } from "effect";
-import type { JobAnswer } from "../jobs/job-types";
 import { logged } from "../shared/app-errors";
 import { activeExecution } from "../shared/domain";
 import type { Execution } from "../shared/domain";
-import { nowIso } from "../shared/time";
 import type { Activity } from "./bots";
 import type { BotsContext } from "./bots-context";
 import type { BotsStatus } from "./bots-status";
@@ -11,7 +9,7 @@ import type { BotsStatus } from "./bots-status";
 export type BotsNotifications = ReturnType<typeof botsNotifications>;
 
 export const botsNotifications = (context: BotsContext, status: BotsStatus) => {
-  const { activityListeners, agents, executions, listeners, scope } = context;
+  const { activityListeners, executions, listeners, scope } = context;
   const { settledListeners } = context;
 
   const subscribe = (conversationId: string, callback: () => void) =>
@@ -95,37 +93,6 @@ export const botsNotifications = (context: BotsContext, status: BotsStatus) => {
     return true;
   });
 
-  const announceJobAnswer = Effect.fn("Bots.announceJobAnswer")(function* (
-    answer: JobAnswer,
-  ) {
-    const owner = yield* agents.get(answer.agentId);
-
-    if (!owner) {
-      return;
-    }
-
-    const entryId = answer.entryId;
-
-    yield* emit({
-      type: "reply",
-      executionId: answer.eventId,
-      agentId: owner.id,
-      agentName: owner.name,
-      entryId,
-      origin: answer.kind,
-      jobName: answer.name,
-      preview: answer.preview,
-      createdAt: yield* nowIso,
-    });
-    const chat =
-      (yield* context.conversations.chatOf(owner.id)) ??
-      (yield* context.conversations.list(owner.id, true))[0];
-
-    if (chat) {
-      yield* changed(chat.id);
-    }
-  });
-
   return {
     subscribe,
     onActivity,
@@ -135,6 +102,5 @@ export const botsNotifications = (context: BotsContext, status: BotsStatus) => {
     settled,
     record,
     settle,
-    announceJobAnswer,
   };
 };

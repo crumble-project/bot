@@ -2,12 +2,10 @@ import { Context, Effect, Layer, Ref } from "effect";
 import type { Scope } from "effect";
 import { makeScopedList } from "./scoped-registry";
 
-export type BotNeed = "blocked" | "question" | "working";
+export type BotNeed = "blocked";
 
 const STRENGTH: Record<BotNeed, number> = {
-  blocked: 3,
-  question: 2,
-  working: 1,
+  blocked: 1,
 };
 
 export type NeedSource = (

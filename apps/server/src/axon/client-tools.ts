@@ -69,6 +69,9 @@ export type AxonDelivery = {
 
 export type AxonToolHost = {
   readonly conversationId: ConversationId;
+  // The turn's input came from the owner. Owner-only tools need it; event,
+  // automation, and other turns run without them.
+  readonly owner?: boolean | undefined;
   readonly env?: ExecutionEnv | undefined;
   readonly deliver?: ((delivery: AxonDelivery) => Promise<void>) | undefined;
 };
@@ -97,7 +100,7 @@ const ALLOWED: ReadonlyMap<string, { readOnly: boolean }> = new Map([
 // declared read-only: it answers a question while the bot's turn runs, so it
 // only reads. read_file reads the bot's own profile files, such as its
 // memory, not the workspace; no aside tool reaches the workspace, the
-// desktop, other bots, jobs, or schedules.
+// desktop, other bots, or schedules.
 export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
   "read_file",
   HISTORY_SEARCH_TOOL_NAME,
@@ -108,6 +111,12 @@ export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
 
 const NEEDS_ENV: ReadonlySet<string> = new Set([
   SEND_FILE_TOOL,
+  COMPUTER_USE_TOOL_NAME,
+]);
+
+// Tools that act as the owner, offered only on the owner's own turns: an
+// event or automation turn carries text from outside the chat.
+export const OWNER_ONLY_TOOLS: ReadonlySet<string> = new Set([
   COMPUTER_USE_TOOL_NAME,
 ]);
 
@@ -143,6 +152,7 @@ function policy(tool: ToolRegistration, host: AxonToolHost) {
     AXON_BUILTINS.has(tool.name) ||
     (tool.callers !== undefined && !tool.callers.includes("model")) ||
     (NEEDS_ENV.has(tool.name) && host.env === undefined) ||
+    (OWNER_ONLY_TOOLS.has(tool.name) && host.owner !== true) ||
     (DELIVERED.has(tool.name) && host.deliver === undefined)
   ) {
     return undefined;

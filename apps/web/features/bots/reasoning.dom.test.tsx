@@ -184,10 +184,6 @@ test("failed reasoning preview can be retried without losing the bot draft", asy
           return Response.json([]);
         }
 
-        if (path === "/v1/capabilities") {
-          return Response.json({ coding: false, desktop: false, jobKinds: [] });
-        }
-
         return Response.json([]);
       },
       { preconnect: globalThis.fetch.preconnect },

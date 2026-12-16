@@ -73,10 +73,9 @@ function Home() {
       <Transcript />
 
       <p>
-        When a task needs real tools, a bot starts a{" "}
-        <a href={`${docs}/concepts/workspaces`}>coding job</a> or a desktop job
-        in its own Linux workspace. Before it clicks Pay or Send, it checks that
-        you asked. You can watch its desktop or take control.
+        A bot runs commands and uses desktop apps in its own{" "}
+        <a href={`${docs}/concepts/workspaces`}>Linux workspace</a>. You can
+        watch its desktop or take control.
       </p>
 
       <p>

@@ -101,8 +101,8 @@ function UsageSections({
         </p>
         <p className="text-sm text-muted-foreground">
           {formatCost(all.cost) && `${formatTokens(all.tokens)}. `}
-          Every bot&apos;s chat and jobs, since each started. Providers that
-          bill by subscription, such as Claude Code, report no cost.
+          Every bot&apos;s work, since each started. Providers that bill by
+          subscription, such as Claude Code, report no cost.
         </p>
       </div>
       {byProvider(usage.models).map(([id, models]) => (

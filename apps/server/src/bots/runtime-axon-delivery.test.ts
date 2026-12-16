@@ -11,6 +11,8 @@ import { join } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
+import { defineExtension } from "@earendil-works/pi-durable";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { afterEach, expect, test } from "bun:test";
 import { Effect } from "effect";
@@ -18,6 +20,7 @@ import { scriptedGuest } from "../../test/fixtures/scripted-guest";
 import { LOCAL_AXON_BIN } from "../../test/support/local-axon-guest";
 import { agentRuntime, closeAgentRuntimes } from "../../test/support/runtime";
 import { Store } from "../../test/support/store";
+import { computerUseTool } from "../bot-desktop/computer-use";
 import type { DesktopFills } from "../bot-desktop/computer-use-login";
 import { desktopScreenshotExtension } from "../bot-desktop/desktop-screenshot";
 import type { ScreenshotWorkspaces } from "../bot-desktop/desktop-screenshot";
@@ -25,11 +28,13 @@ import { agentInput } from "../contract/agents";
 import type { Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
 import {
+  COMPUTER_USE_TOOL_NAME,
   DESKTOP_SCREENSHOT_TOOL_NAME,
   SEND_FILE_TOOL,
 } from "../contract/tools";
 import { Library } from "../files/library";
 import { sendFileExtension } from "../files/send-file";
+import type { InputOrigin } from "../transcript/origins";
 import type { RuntimeCallbacks } from "./runtime";
 
 const axonTest = existsSync(LOCAL_AXON_BIN) ? test : test.skip;
@@ -80,6 +85,7 @@ function setup(options: {
   replies: Array<JsonValue>;
   workspace?: boolean;
   desktopRunning?: boolean;
+  computerUse?: ExecutionEnv;
 }) {
   const directory = mkdtempSync(join(tmpdir(), "crumble-axon-delivery-"));
   directories.push(directory);
@@ -99,7 +105,7 @@ function setup(options: {
     delegates: [],
   });
   const agent: Agent = {
-    ...agentInput.omit({ desktopModel: true }).parse({ name: "Ada" }),
+    ...agentInput.parse({ name: "Ada" }),
     avatar: defaultAvatarDefinition("ada"),
     memory: "",
     id: created.id,
@@ -117,10 +123,12 @@ function setup(options: {
       return library.upload(ref, input);
     },
   };
-  const env = new NodeExecutionEnv({
-    cwd: workspace,
-    shellEnv: { HOME: workspace },
-  });
+  const env =
+    options.computerUse ??
+    new NodeExecutionEnv({
+      cwd: workspace,
+      shellEnv: { HOME: workspace },
+    });
   const workspaces = desktop(options.desktopRunning ?? true);
   const settings = new Map<string, JsonValue>();
   const models = createModels();
@@ -132,6 +140,14 @@ function setup(options: {
     extensions: (current) => [
       sendFileExtension(current.id, counted),
       desktopScreenshotExtension(current.id, workspaces, noFills),
+      ...(options.computerUse
+        ? [
+            defineExtension({
+              name: "desktop-tools",
+              tools: [computerUseTool()],
+            }),
+          ]
+        : []),
     ],
     ...(options.workspace !== false && { env: () => env }),
     axon: {
@@ -301,5 +317,46 @@ axonTest(
       "The bot desktop is not running",
     );
     expect(messages.at(-1)?.content).toBe("The desktop isn't running.");
+  },
+);
+
+axonTest(
+  "computer_use runs on the owner's Axon turns only, never on an event's or an automation's",
+  async () => {
+    const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
+    const f = setup({
+      computerUse: guest.shell as ExecutionEnv,
+      replies: [
+        call("c1", COMPUTER_USE_TOOL_NAME, { tool: "list_windows" }),
+        text("Done."),
+      ],
+    });
+    const runtime = f.open();
+    const conversation = await runtime.openChat(f.agent);
+    const turn = async (requestId: string, origin: InputOrigin) => {
+      const submissionId = await runtime.submit(
+        f.agent,
+        conversation,
+        "List the desktop windows.",
+        requestId,
+        { origin },
+      );
+
+      expect((await runtime.wait(submissionId, f.agent)).status).toBe("done");
+    };
+
+    await turn("request-event", {
+      kind: "event",
+      name: "Inbox",
+      source: "mail",
+    });
+    await turn("request-task", { kind: "task", name: "Morning check" });
+    expect(guest.calls).toEqual([]);
+    expect(
+      sessionLog(f.dataDir, f.agent.id).split("Tool computer_use not found"),
+    ).toHaveLength(3);
+
+    await turn("request-owner", { kind: "owner" });
+    expect(guest.calls.map((each) => each.tool)).toEqual(["list_windows"]);
   },
 );

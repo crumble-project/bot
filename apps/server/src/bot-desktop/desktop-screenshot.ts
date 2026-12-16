@@ -35,7 +35,7 @@ export const NO_DESKTOP_IMAGE =
   "This server has no bot desktop image, so there is no screen to capture.";
 
 export const DESKTOP_NOT_RUNNING =
-  "The bot desktop is not running, so there is no screen to capture. This tool never starts it; a desktop job does.";
+  "The bot desktop is not running, so there is no screen to capture. This tool never starts it; computer_use does.";
 
 export const PASSWORD_MAY_SHOW =
   "REFUSED: a password was typed into the Chromium running on the bot desktop, and a screenshot could show it. Screenshots return once Chromium restarts.";

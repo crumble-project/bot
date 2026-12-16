@@ -14,7 +14,7 @@ import type { ProfileFile } from "./profile-folder";
 import { asc, eq, ne, or } from "drizzle-orm";
 import { Context, Effect, Layer, Schema } from "effect";
 import { z } from "zod";
-import { agentInput, modelRef } from "../contract/agents";
+import { agentInput } from "../contract/agents";
 import type { Agent, AgentInput } from "../contract/agents";
 import { ProductDatabase } from "../shared/product-database";
 import { required } from "../shared/required";
@@ -64,7 +64,6 @@ const columns = (input: AgentPatch & AgentInput) => ({
   tools: JSON.stringify(input.tools),
   mcpServers: JSON.stringify(input.mcpServers),
   inference: JSON.stringify(input.inference ?? {}),
-  desktopModel: input.desktopModel ? JSON.stringify(input.desktopModel) : null,
 });
 
 export class AgentRepository extends Context.Service<
@@ -171,9 +170,6 @@ export class AgentRepository extends Context.Service<
             inference: agentInput.shape.inference.parse(
               JSON.parse(row.inference),
             ),
-            ...(row.desktopModel && {
-              desktopModel: modelRef.parse(JSON.parse(row.desktopModel)),
-            }),
             createdAt: row.createdAt,
             updatedAt: row.updatedAt,
           };

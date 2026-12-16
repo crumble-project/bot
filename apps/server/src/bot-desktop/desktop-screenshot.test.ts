@@ -182,9 +182,7 @@ bunTest("a failed capture says why", async () => {
 });
 
 const makeAgent = (): Agent => ({
-  ...agentInput
-    .omit({ desktopModel: true })
-    .parse({ name: "Test", tools: ["desktop"] }),
+  ...agentInput.parse({ name: "Test", tools: ["desktop"] }),
   avatar: defaultAvatarDefinition("test"),
   memory: "",
   id: crypto.randomUUID(),

@@ -46,7 +46,7 @@
           },
           "origin": {
             "type": "string",
-            "description": "What the bot answered: owner (a message from the owner), task (a scheduled task), script (a script task's result), bot (another bot's request), or coding or desktop (a job's report; jobName names the job). Clients may receive other values later."
+            "description": "What the bot answered: owner (a message from the owner), task (a scheduled task), script (a script task's result), or bot (another bot's request). Clients may receive other values later."
           },
           "preview": {
             "type": "string"
@@ -57,10 +57,6 @@
           "executionId": {
             "type": "string"
           },
-          "jobName": {
-            "type": "string",
-            "description": "The job whose report the bot answered, for origin coding or desktop. A desktop job's report often asks for the owner; clients may open the bot desktop."
-          },
           "waitingFor": {
             "type": "string",
             "enum": [
@@ -68,7 +64,7 @@
               "credential",
               "login"
             ],
-            "description": "Set when the bot waits for the owner's answer: approval (a desktop job action held by an intent check, or a call request), credential, or login (a request the owner saves or declines). Clients may receive other values later."
+            "description": "Set when the bot waits for the owner's answer: approval (an action held by an intent check, or a call request), credential, or login (a request the owner saves or declines). Clients may receive other values later."
           }
         },
         "required": [
@@ -162,7 +158,7 @@
               "question",
               "blocked"
             ],
-            "description": "What the bot is doing, or what it needs from the owner. blocked: a bot, credential, or login request or a held action waits for the owner. question: a job question or a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later."
+            "description": "What the bot is doing, or what it needs from the owner. blocked: a bot, credential, or login request or a held action waits for the owner. question: a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later."
           }
         },
         "required": [
@@ -202,19 +198,11 @@
           "desktop": {
             "type": "boolean",
             "description": "Whether this server supports bot desktops."
-          },
-          "jobKinds": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The kinds of background job bots can be given on this server, such as `coding` and `desktop`."
           }
         },
         "required": [
           "coding",
-          "desktop",
-          "jobKinds"
+          "desktop"
         ]
       },
       "Error": {
@@ -340,19 +328,12 @@
             "type": "integer",
             "minimum": 512,
             "maximum": 262144
-          },
-          "questionGraceMinutes": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 1440,
-            "description": "How long a coding job waiting on the owner's answer keeps its workspace running."
           }
         },
         "required": [
           "signUpOpen",
           "workspaceCpus",
-          "workspaceMemoryMib",
-          "questionGraceMinutes"
+          "workspaceMemoryMib"
         ]
       },
       "GitHubApp": {
@@ -515,7 +496,7 @@
                   "question",
                   "blocked"
                 ],
-                "description": "What the bot is doing, or what it needs from the owner. blocked: a bot, credential, or login request or a held action waits for the owner. question: a job question or a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later."
+                "description": "What the bot is doing, or what it needs from the owner. blocked: a bot, credential, or login request or a held action waits for the owner. question: a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later."
               }
             },
             "required": [
@@ -702,22 +683,6 @@
               }
             }
           },
-          "desktopModel": {
-            "type": "object",
-            "properties": {
-              "provider": {
-                "type": "string"
-              },
-              "model": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider",
-              "model"
-            ],
-            "description": "The model for this bot's desktop jobs; unset, they use the bot's own model."
-          },
           "createdAt": {
             "type": "string"
           },
@@ -844,7 +809,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "The entry's kind. Events include bot-message, job-question, held-action, job-failure, reset, and compaction. Clients may receive other values later."
+            "description": "The entry's kind. Events include bot-message, held-action, reset, and compaction, and in older chats job-question and job-failure. Clients may receive other values later."
           },
           "replyTo": {
             "type": "string"
@@ -885,7 +850,7 @@
               "kind",
               "job"
             ],
-            "description": "On a `job-question` event: the job that asked the owner the question in `content`. Whether it still waits is the job's `question` in its listing."
+            "description": "Legacy. On a `job-question` event from an older chat: the job that asked the owner the question in `content`."
           },
           "files": {
             "type": "array",
@@ -1222,311 +1187,6 @@
           "oldestEntryId"
         ]
       },
-      "CodingJobs": {
-        "type": "object",
-        "properties": {
-          "jobs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CodingJob"
-            },
-            "description": "Oldest job first."
-          }
-        },
-        "required": [
-          "jobs"
-        ]
-      },
-      "CodingJob": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "conversationId": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "working",
-              "idle"
-            ]
-          },
-          "model": {
-            "type": "object",
-            "properties": {
-              "provider": {
-                "type": "string"
-              },
-              "model": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider",
-              "model"
-            ],
-            "description": "The model the job runs with. Absent when the job has none of its own and uses the server's default."
-          },
-          "usage": {
-            "description": "Pi Durable usage document of the job's own conversation: tokens and cost per model and tool. Absent before its first request."
-          },
-          "question": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              },
-              "askedAt": {
-                "type": "number"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Answers the owner can pick; any other text is an answer too."
-              },
-              "multiple": {
-                "type": "boolean",
-                "description": "Whether several options can be picked; the answer lists each."
-              }
-            },
-            "required": [
-              "id",
-              "text",
-              "askedAt"
-            ],
-            "description": "The question the job asked the owner and waits on. Answer it with the job's `answer` route."
-          }
-        },
-        "required": [
-          "name",
-          "conversationId",
-          "status"
-        ]
-      },
-      "JobHistoryPage": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/TranscriptPage"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "items": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/JobHistoryItem"
-                }
-              }
-            },
-            "required": [
-              "items"
-            ]
-          }
-        ]
-      },
-      "JobHistoryItem": {
-        "oneOf": [
-          {
-            "$ref": "#/components/schemas/JobTaskItem"
-          },
-          {
-            "$ref": "#/components/schemas/JobReplyItem"
-          },
-          {
-            "$ref": "#/components/schemas/JobStepItem"
-          }
-        ],
-        "discriminator": {
-          "propertyName": "kind",
-          "mapping": {
-            "task": "#/components/schemas/JobTaskItem",
-            "reply": "#/components/schemas/JobReplyItem",
-            "step": "#/components/schemas/JobStepItem"
-          }
-        }
-      },
-      "JobTaskItem": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "task"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "text"
-        ]
-      },
-      "JobReplyItem": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "reply"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "text": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "text"
-        ]
-      },
-      "JobStepItem": {
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "step"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "tool": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
-          "icon": {
-            "type": "string",
-            "enum": [
-              "terminal",
-              "file",
-              "pencil",
-              "pointer",
-              "tool"
-            ]
-          },
-          "subject": {
-            "type": "string"
-          },
-          "result": {
-            "$ref": "#/components/schemas/TranscriptMessage"
-          }
-        },
-        "required": [
-          "kind",
-          "id",
-          "tool",
-          "label",
-          "icon"
-        ]
-      },
-      "DesktopJobs": {
-        "type": "object",
-        "properties": {
-          "jobs": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DesktopJob"
-            },
-            "description": "Oldest job first."
-          }
-        },
-        "required": [
-          "jobs"
-        ]
-      },
-      "DesktopJob": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "conversationId": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "working",
-              "idle"
-            ]
-          },
-          "model": {
-            "type": "object",
-            "properties": {
-              "provider": {
-                "type": "string"
-              },
-              "model": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "provider",
-              "model"
-            ],
-            "description": "The model the job runs with. Absent when the job has none of its own and uses the server's default."
-          },
-          "usage": {
-            "description": "Pi Durable usage document of the job's own conversation: tokens and cost per model and tool. Absent before its first request."
-          },
-          "question": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "text": {
-                "type": "string"
-              },
-              "askedAt": {
-                "type": "number"
-              },
-              "options": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Answers the owner can pick; any other text is an answer too."
-              },
-              "multiple": {
-                "type": "boolean",
-                "description": "Whether several options can be picked; the answer lists each."
-              }
-            },
-            "required": [
-              "id",
-              "text",
-              "askedAt"
-            ],
-            "description": "The question the job asked the owner and waits on. Answer it with the job's `answer` route."
-          }
-        },
-        "required": [
-          "name",
-          "conversationId",
-          "status"
-        ]
-      },
       "DesktopControl": {
         "type": "object",
         "properties": {
@@ -1536,11 +1196,11 @@
               "bot",
               "owner"
             ],
-            "description": "Who operates the bot desktop. While the owner holds control, the bot's desktop job pauses and only the owner's viewer input reaches the bot desktop."
+            "description": "Who operates the bot desktop. While the owner holds control, the bot's computer use waits and only the owner's viewer input reaches the bot desktop."
           },
           "changes": {
             "type": "integer",
-            "description": "How often control changed hands. A desktop job refuses actions it planned before a change."
+            "description": "How often control changed hands. The bot's computer use refuses actions it planned before a change."
           },
           "updatedAt": {
             "type": "string"
@@ -2024,29 +1684,6 @@
                     "maximum": 1000000
                   }
                 }
-              },
-              "desktopModel": {
-                "type": [
-                  "object",
-                  "null"
-                ],
-                "properties": {
-                  "provider": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 80,
-                    "pattern": "^[a-z0-9-]+$"
-                  },
-                  "model": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 200
-                  }
-                },
-                "required": [
-                  "provider",
-                  "model"
-                ]
               }
             },
             "required": [
@@ -3031,7 +2668,6 @@
                     "type": "string",
                     "enum": [
                       "providers",
-                      "jobKinds",
                       "webSearchProviders",
                       "chatAdapters"
                     ]
@@ -4316,12 +3952,6 @@
                     "type": "integer",
                     "minimum": 512,
                     "maximum": 262144
-                  },
-                  "questionGraceMinutes": {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 1440,
-                    "description": "How long a coding job waiting on the owner's answer keeps its workspace running."
                   }
                 }
               }
@@ -8517,29 +8147,6 @@
                         "maximum": 1000000
                       }
                     }
-                  },
-                  "desktopModel": {
-                    "type": [
-                      "object",
-                      "null"
-                    ],
-                    "properties": {
-                      "provider": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80,
-                        "pattern": "^[a-z0-9-]+$"
-                      },
-                      "model": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
-                      }
-                    },
-                    "required": [
-                      "provider",
-                      "model"
-                    ]
                   }
                 },
                 "required": [
@@ -9384,29 +8991,6 @@
                       }
                     }
                   },
-                  "desktopModel": {
-                    "type": [
-                      "object",
-                      "null"
-                    ],
-                    "properties": {
-                      "provider": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 80,
-                        "pattern": "^[a-z0-9-]+$"
-                      },
-                      "model": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 200
-                      }
-                    },
-                    "required": [
-                      "provider",
-                      "model"
-                    ]
-                  },
                   "expectedProfileRevision": {
                     "type": "string",
                     "pattern": "^[0-9a-f]{64}$"
@@ -9918,641 +9502,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TranscriptPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/agents/{id}/coding-jobs": {
-      "get": {
-        "operationId": "listCodingJobs",
-        "description": "List the bot's coding jobs, oldest first, each working or idle. Empty for a bot without a workspace.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CodingJobs"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/agents/{id}/coding-jobs/{name}/answer": {
-      "post": {
-        "operationId": "answerCodingJob",
-        "description": "Compatibility endpoint. Coding jobs don't ask questions; returns 503 without accepting an answer.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "name",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "questionId": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "text": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 32000
-                  }
-                },
-                "required": [
-                  "questionId",
-                  "text"
-                ]
-              }
-            }
-          }
-        },
-        "responses": {
-          "204": {
-            "description": "Success, no response body"
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/agents/{id}/coding-jobs/{name}/cancel": {
-      "post": {
-        "operationId": "cancelCodingJob",
-        "description": "Stop a coding job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "name",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success, no response body"
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/agents/{id}/coding-jobs/{name}/history": {
-      "get": {
-        "operationId": "getCodingJobHistory",
-        "description": "The steps of a coding job's own conversation: its tasks, replies, and tool calls.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "name",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200
-            },
-            "required": false,
-            "name": "limit",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            },
-            "required": false,
-            "name": "before",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobHistoryPage"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/agents/{id}/desktop-jobs": {
-      "get": {
-        "operationId": "listDesktopJobs",
-        "description": "List the bot's desktop jobs, oldest first, each working or idle. Empty for a bot without a bot desktop.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DesktopJobs"
                 }
               }
             }
@@ -11167,267 +10116,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DesktopViewer"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/agents/{id}/desktop-jobs/{name}/cancel": {
-      "post": {
-        "operationId": "cancelDesktopJob",
-        "description": "Stop a desktop job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "name",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Success, no response body"
-          },
-          "400": {
-            "description": "Invalid request or operation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Missing, expired, or invalid account session",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Resource not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "405": {
-            "description": "Resource is read-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflicting request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Request body exceeds the size limit",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal server error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/v1/agents/{id}/desktop-jobs/{name}/history": {
-      "get": {
-        "operationId": "getDesktopJobHistory",
-        "description": "The steps of a desktop job's own conversation: its tasks, replies, and tool calls.",
-        "security": [
-          {
-            "BearerAuth": []
-          },
-          {
-            "SessionCookie": []
-          }
-        ],
-        "parameters": [
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string"
-            },
-            "required": true,
-            "name": "name",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200
-            },
-            "required": false,
-            "name": "limit",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 200
-            },
-            "required": false,
-            "name": "before",
-            "in": "query"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/JobHistoryPage"
                 }
               }
             }
@@ -13045,29 +11733,6 @@
                             "maximum": 1000000
                           }
                         }
-                      },
-                      "desktopModel": {
-                        "type": [
-                          "object",
-                          "null"
-                        ],
-                        "properties": {
-                          "provider": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 80,
-                            "pattern": "^[a-z0-9-]+$"
-                          },
-                          "model": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 200
-                          }
-                        },
-                        "required": [
-                          "provider",
-                          "model"
-                        ]
                       }
                     },
                     "required": [
@@ -13868,7 +12533,7 @@
     "/v1/agents/{id}/logins": {
       "get": {
         "operationId": "listAgentLogins",
-        "description": "The logins the bot's desktop jobs can fill into web pages, and its requests for logins the owner has not answered. Values are never returned.",
+        "description": "Saved logins for this bot and login requests the owner has not answered. Values are never returned.",
         "security": [
           {
             "BearerAuth": []
@@ -15885,7 +14550,7 @@
     "/v1/usage": {
       "get": {
         "operationId": "getUsage",
-        "description": "Tokens and cost of each model and tool across all of the account's bots: their chats, jobs, and other conversations, since each started. Most tokens first. A deleted bot's usage is gone with it.",
+        "description": "Tokens and cost of each model and tool across all of the account's bots: their chats and other conversations, since each started. Most tokens first. A deleted bot's usage is gone with it.",
         "security": [
           {
             "BearerAuth": []

@@ -377,12 +377,12 @@ async function screenshotBlocked(state: ComputerUseState, context: Context) {
 export const computerUseParameters = Type.Object({
   tool: Type.String({
     description:
-      "Native cua-driver tool name (e.g. list_windows, get_window_state, get_desktop_state, click, double_click, right_click, drag, scroll, type_text, press_key, hotkey, set_value, launch_app, list_apps, bring_to_front, browser_navigate, browser_click, browser_type, browser_pointer, get_browser_state, verify_state), or 'list_tools', 'describe', or 'fill_login'.",
+      "Native cua-driver tool name (e.g. list_windows, get_window_state, get_desktop_state, click, double_click, right_click, drag, scroll, type_text, press_key, hotkey, set_value, launch_app, list_apps, bring_to_front, browser_navigate, browser_click, browser_type, browser_pointer, get_browser_state, verify_state), or 'list_tools' or 'describe'.",
   }),
   args: Type.Optional(
     Type.Record(Type.String(), Type.Unknown(), {
       description:
-        "JSON arguments object passed to the tool. For 'describe', pass { tool: '<name>' }. For 'fill_login', pass { login, field, ref, target_id?, tab_id? }.",
+        "JSON arguments object passed to the tool. For 'describe', pass { tool: '<name>' }.",
     }),
   ),
   screenshot: Type.Optional(
@@ -535,32 +535,19 @@ const COMPUTER_USE_DESCRIPTION =
   "Nothing checks your actions before they happen: before anything that buys, pays, sends, submits, or deletes and that the owner did not ask for in so many words, stop and get the owner's go-ahead.";
 
 const FILL_LOGIN_DESCRIPTION =
-  " Use `tool='fill_login'` with `args={ login, field, ref }` to fill saved credentials into an https Chromium page without seeing the secret.";
+  " Use `tool='fill_login'` with `args={ login, field, ref, target_id?, tab_id? }` to fill saved credentials into an https Chromium page without seeing the secret.";
 
 export type DesktopTurn = { refused: string } | { release: () => void };
 
 export type DesktopAccess = {
-  jobs: () => Promise<
-    ReadonlyArray<{ name: string; conversationId: string; status: string }>
-  >;
   keepAwake: () => () => void;
   start: (context: Context) => Promise<void>;
 };
 
 export async function beginDesktopTurn(
   access: DesktopAccess,
-  caller: string,
   context: Context,
 ): Promise<DesktopTurn> {
-  const job = (await access.jobs()).find(
-    (each) => each.status === "working" && each.conversationId !== caller,
-  );
-
-  if (job) {
-    return {
-      refused: `The desktop job ${job.name} is working on the bot desktop. Wait for its report or stop it first.`,
-    };
-  }
   const release = access.keepAwake();
 
   try {
@@ -573,18 +560,79 @@ export async function beginDesktopTurn(
   return { release };
 }
 
+/**
+ * Waits for its turn at the desktop and returns the release. A rejection
+ * means the wait was aborted.
+ */
+export type DesktopLock = (context: Context) => Promise<() => void>;
+
+/**
+ * One desktop per bot, so one computer_use call at a time per bot across all
+ * of its conversations: a call's driver steps (a fill, a session restart, a
+ * screenshot) never interleave with another's. Keyed by bot; an entry lives
+ * only while a call holds or waits for it.
+ */
+export function desktopLocks() {
+  const tails = new Map<string, Promise<void>>();
+
+  return (key: string): DesktopLock =>
+    async (context) => {
+      const previous = tails.get(key) ?? Promise.resolve();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const tail = previous.then(() => held);
+
+      tails.set(key, tail);
+      void tail.then(() => {
+        if (tails.get(key) === tail) {
+          tails.delete(key);
+        }
+      });
+
+      const signal = context.abortSignal;
+      let onAbort: (() => void) | undefined;
+
+      try {
+        await Promise.race([
+          previous,
+          new Promise<never>((_, reject) => {
+            onAbort = () =>
+              reject(signal?.reason ?? new Error("computer_use was aborted"));
+
+            if (signal?.aborted) {
+              onAbort();
+            } else {
+              signal?.addEventListener("abort", onAbort, { once: true });
+            }
+          }),
+        ]);
+      } catch (error) {
+        release();
+        throw error;
+      } finally {
+        if (onAbort) {
+          signal?.removeEventListener("abort", onAbort);
+        }
+      }
+
+      return release;
+    };
+}
+
 export function computerUseTool({
   gateFor,
   logins,
   fills,
   begin,
+  lock,
 }: {
   gateFor?: ((conversationId: string) => ControlGate) | undefined;
   logins?: LoginFill | undefined;
   fills?: DesktopFills | undefined;
-  begin?:
-    | ((conversationId: string, context: Context) => Promise<DesktopTurn>)
-    | undefined;
+  begin?: ((context: Context) => Promise<DesktopTurn>) | undefined;
+  lock?: DesktopLock | undefined;
 } = {}) {
   const instances = new Map<string, ReturnType<typeof createComputerUse>>();
 
@@ -623,31 +671,36 @@ export function computerUseTool({
         instances.set(key, computer);
       }
 
-      const turn = begin
-        ? await begin(key, callContext).catch((error: unknown): DesktopTurn => {
-            if (callContext.abortSignal?.aborted) {
-              throw error;
-            }
-
-            return {
-              refused: `The bot desktop could not start: ${errorText(error)}`,
-            };
-          })
-        : undefined;
-
-      if (turn && "refused" in turn) {
-        return {
-          output: [{ type: "text" as const, text: turn.refused }],
-          isError: true,
-        };
-      }
-
+      const unlock = await lock?.(callContext);
       let result: ComputerUseResult;
 
       try {
-        result = await computer.run(args, callContext);
+        const turn = begin
+          ? await begin(callContext).catch((error: unknown): DesktopTurn => {
+              if (callContext.abortSignal?.aborted) {
+                throw error;
+              }
+
+              return {
+                refused: `The bot desktop could not start: ${errorText(error)}`,
+              };
+            })
+          : undefined;
+
+        if (turn && "refused" in turn) {
+          return {
+            output: [{ type: "text" as const, text: turn.refused }],
+            isError: true,
+          };
+        }
+
+        try {
+          result = await computer.run(args, callContext);
+        } finally {
+          turn?.release();
+        }
       } finally {
-        turn?.release();
+        unlock?.();
       }
 
       return {

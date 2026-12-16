@@ -1,17 +1,12 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { z } from "@hono/zod-openapi";
 import type { BotInput } from "@crumble/server/contract/api-contract";
-import type {
-  agentPreviewResponse,
-  capabilitiesResponse,
-} from "@crumble/server/contract/api-responses";
+import type { agentPreviewResponse } from "@crumble/server/contract/api-responses";
 import { api, queryClient } from "@/lib/api";
 
 export type Bot = z.infer<typeof agentPreviewResponse>;
 
 export type { BotInput };
-
-export type Capabilities = z.infer<typeof capabilitiesResponse>;
 
 export const agentPath = (id: string) =>
   `/v1/agents/${encodeURIComponent(id)}` as const;

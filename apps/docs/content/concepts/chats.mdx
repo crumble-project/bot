@@ -56,8 +56,7 @@ Choosing a file uploads the original to the server. It reaches the workspace onl
 
 Sending saves each attachment in the bot's workspace under
 `/workspace/attachments/<id>/<safe name>`. Each attachment has its own ID;
-its filename is sanitized so it stays inside that directory. The bot and its
-jobs read these files with ordinary workspace tools. There is no separate
+its filename is sanitized so it stays inside that directory. The bot reads these files with ordinary workspace tools. There is no separate
 file library, file-description tool, or upload-only page.
 
 If the workspace is asleep, sending wakes it before saving the attachments.

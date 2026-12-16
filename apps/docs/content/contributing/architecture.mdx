@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-> Bot chat runs only on Pi, in-process. No Axon binary or runtime selector is required. Coding jobs and desktop jobs also run in-process on Pi, as background conversations in the bot's store.
+> Bot chat runs on Pi, in-process, by default. Bots listed in `CRUMBLE_AXON_AGENTS` run their chat turns on [Axon](/self-hosting/configuration#run-bots-on-axon) instead, and their chat is still written to the bot's Pi store. There are no coding jobs or desktop jobs: bots work in their workspace directly from the chat.
 
 The server (`apps/server`) is one Bun process that serves the `/v1` API and the
 web app (`apps/web`). Inside it, each account runs in its own private runtime
@@ -48,7 +48,7 @@ CRUMBLE_DATA_DIR/
 ## Boundaries
 
 Server code lives in feature folders under `apps/server/src/`, such as
-`bots/`, `jobs/`, `workspaces/`, and `credentials/`.
+`bots/`, `workspaces/`, and `credentials/`.
 
 ### Accounts
 
@@ -75,7 +75,7 @@ The profile folder holds identity, memory, and the avatar definition. Skills are
 | ------------------- | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Profile folder      | `profiles/BOT_ID/`       | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. |
 | Product SQLite      | `store.sqlite`           | Bot settings, memory changes in `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                 |
-| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, coding job conversations, and post-turn reviews.                                                       |
+| Pi Durable, per bot | `agents/<bot id>.sqlite` | Conversation entries, working context, tool calls, compaction, post-turn reviews, and conversations of earlier jobs.                                                  |
 
 Skills live in `~/.agents/skills` and `/usr/local/share/crumble/skills` inside the workspace. Here, `~` is the guest tool user's home. An own skill takes precedence over a default with the same name.
 They use ordinary workspace file tools, not managed skill APIs or a change ledger.

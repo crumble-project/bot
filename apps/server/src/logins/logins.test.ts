@@ -418,7 +418,7 @@ test("saving a requested login answers the request with one notice", async () =>
   await bot.run(bot.logins.save(bot.agentId, "github", githubFields));
 
   expect(notices.map((notice) => notice.text)).toEqual([
-    "The owner saved login github for github.com. Desktop jobs can fill it with fill_login.",
+    "The owner saved login github for github.com. Nothing can fill logins on the bot desktop yet: when a page needs this sign-in, ask the owner to take control of the desktop and sign in.",
   ]);
   expect(notices[0]!.requestId).toStartWith("login:github:");
   expect(await bot.run(bot.logins.requests(bot.agentId))).toEqual([]);

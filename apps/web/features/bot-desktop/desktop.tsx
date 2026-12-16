@@ -151,8 +151,7 @@ export function BotDesktop({ botId }: { botId: string }) {
       <ViewerPane viewer={viewer} />
       {owner && (
         <p className="border-t px-4 py-2 text-xs text-muted-foreground">
-          The bot&apos;s desktop job waits while you have control. Hand back
-          when you&apos;re done.
+          The bot waits while you have control. Hand back when you&apos;re done.
         </p>
       )}
     </div>

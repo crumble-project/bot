@@ -13,7 +13,6 @@ import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { testAPI, type TestServices } from "../../test/support/api";
 import { contractApp } from "../contract/api-contract";
-import { jobReportRequest } from "../shared/request-ids";
 import type { secretInput } from "../contract/secrets";
 import type { z } from "zod";
 import { registerMcpServerRoutes } from "../integrations/mcp-servers-api";
@@ -185,70 +184,7 @@ const req = (app: any, path: string, init: TestRequestInit = {}) =>
   });
 
 describe("HTTP API for bots, chats, and activity", () => {
-  test("coding jobs are listed with what the bot's runtime reports", async () => {
-    const { app, store, runtime } = setup();
-    const agent = store.createAgent(agentInput("Ada"));
-    const job = { name: "fix-login", conversationId: "c1", status: "working" };
-    runtime.jobs = async () => [job];
-
-    const response = await req(app, `/v1/agents/${agent.id}/coding-jobs`);
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ jobs: [job] });
-  });
-
-  test("a coding job's history shows its steps", async () => {
-    const { app, store, runtime } = setup();
-    const agent = store.createAgent(agentInput("Ada"));
-    const items = [{ kind: "task", id: "1", text: "Repair the login form." }];
-    runtime.jobHistory = async (
-      _agent: RuntimeAgent,
-      _kind: string,
-      name: string,
-    ) => ({
-      messages: [],
-      items: name === "fix-login" ? items : [],
-      hasMore: false,
-      oldestEntryId: null,
-    });
-
-    const response = await req(
-      app,
-      `/v1/agents/${agent.id}/coding-jobs/fix-login/history`,
-    );
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      messages: [],
-      items,
-      hasMore: false,
-      oldestEntryId: null,
-    });
-  });
-
-  test("stopping a coding job stops that job of that bot", async () => {
-    const { app, store, runtime } = setup();
-    const agent = store.createAgent(agentInput("Ada"));
-    const stopped: Array<[string, string]> = [];
-    runtime.stopJob = async (
-      owner: RuntimeAgent,
-      _kind: string,
-      name: string,
-    ) => {
-      stopped.push([owner.id, name]);
-    };
-
-    const response = await req(
-      app,
-      `/v1/agents/${agent.id}/coding-jobs/fix-login/cancel`,
-      { method: "POST" },
-    );
-
-    expect(response.status).toBe(204);
-    expect(stopped).toEqual([[agent.id, "fix-login"]]);
-  });
-
-  test("a coding job's report reaches the bot chat as a message from that job", async () => {
+  test("a legacy coding job report keeps the job as its origin", async () => {
     const { store, runtime, service } = setup();
     const agent = store.createAgent(agentInput("Ada"));
     const submitted: Array<unknown> = [];
@@ -267,7 +203,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     await service.notice(
       agent.id,
       "[coding job fix-login reported]\nFixed.",
-      jobReportRequest("coding", "fix-login", 7),
+      "coding-report:fix-login:7",
     );
 
     expect(submitted).toEqual([
@@ -278,103 +214,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     ]);
   });
 
-  test("desktop jobs are listed and stopped separately from coding jobs", async () => {
-    const { app, store, runtime } = setup();
-    const agent = store.createAgent(agentInput("Ada"));
-    const job = { name: "book", conversationId: "c2", status: "working" };
-    const stopped: Array<[string, string]> = [];
-    runtime.jobs = async (_agent: RuntimeAgent, kind: string) =>
-      kind === "desktop" ? [job] : [];
-    runtime.stopJob = async (
-      _agent: RuntimeAgent,
-      kind: string,
-      name: string,
-    ) => {
-      stopped.push([kind, name]);
-    };
-
-    const desktop = await req(app, `/v1/agents/${agent.id}/desktop-jobs`);
-    const coding = await req(app, `/v1/agents/${agent.id}/coding-jobs`);
-    const stop = await req(
-      app,
-      `/v1/agents/${agent.id}/desktop-jobs/book/cancel`,
-      { method: "POST" },
-    );
-
-    expect(await desktop.json()).toEqual({ jobs: [job] });
-    expect(await coding.json()).toEqual({ jobs: [] });
-    expect(stop.status).toBe(204);
-    expect(stopped).toEqual([["desktop", "book"]]);
-  });
-
-  test("answering a job reports unavailable instead of accepting an answer", async () => {
-    const { app, store } = setup();
-    const agent = store.createAgent(agentInput("Ada"));
-
-    const response = await req(
-      app,
-      `/v1/agents/${agent.id}/coding-jobs/old/answer`,
-      {
-        method: "POST",
-        body: JSON.stringify({ questionId: "question", text: "answer" }),
-      },
-    );
-
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({
-      error: expect.stringMatching(/unavailable/i),
-    });
-  });
-  test.each(["coding", "desktop"])(
-    "%s job history rejects unknown bots",
-    async (kind) => {
-      const { app } = setup();
-      const response = await req(
-        app,
-        `/v1/agents/${crypto.randomUUID()}/${kind}-jobs/old/history`,
-      );
-
-      expect(response.status).toBe(404);
-    },
-  );
-
-  test("answering a job rejects an unknown bot before reporting unavailable", async () => {
-    const { app } = setup();
-    const response = await req(
-      app,
-      `/v1/agents/${crypto.randomUUID()}/coding-jobs/old/answer`,
-      {
-        method: "POST",
-        body: JSON.stringify({ questionId: "question", text: "answer" }),
-      },
-    );
-
-    expect(response.status).toBe(404);
-  });
-
-  test.each([
-    ["GET", "coding-jobs"],
-    ["GET", "desktop-jobs"],
-    ["GET", "coding-jobs/old/history"],
-    ["GET", "desktop-jobs/old/history"],
-    ["POST", "coding-jobs/old/answer"],
-    ["POST", "coding-jobs/old/cancel"],
-    ["POST", "desktop-jobs/old/cancel"],
-  ])("job endpoint %s %s requires authentication", async (method, path) => {
-    const { app, store } = setup();
-    const agent = store.createAgent(agentInput("Ada"));
-    const response = await app.request(`/v1/agents/${agent.id}/${path}`, {
-      method,
-      headers: { "content-type": "application/json" },
-      ...(method === "POST"
-        ? { body: JSON.stringify({ questionId: "question", text: "answer" }) }
-        : {}),
-    });
-
-    expect(response.status).toBe(401);
-  });
-
-  test("reports each job kind only on a server that can run it", async () => {
+  test("reports workspace and bot desktop support only on a server that has them", async () => {
     const { app, store, runtime } = setup();
     const service = standaloneBots(store, runtime);
 
@@ -396,17 +236,14 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect(await without.json()).toEqual({
       coding: false,
       desktop: false,
-      jobKinds: [],
     });
     expect(await (await req(withCoding, "/v1/capabilities")).json()).toEqual({
       coding: true,
       desktop: false,
-      jobKinds: ["coding"],
     });
     expect(await (await req(withDesktop, "/v1/capabilities")).json()).toEqual({
       coding: true,
       desktop: true,
-      jobKinds: ["coding", "desktop"],
     });
   });
 
@@ -522,7 +359,7 @@ describe("HTTP API for bots, chats, and activity", () => {
     expect((await kept.json()).avatar).toEqual(custom);
   });
 
-  test("agents keep a desktop job model", async () => {
+  test("agents no longer expose a desktop model", async () => {
     const { app } = setup();
 
     const created = await req(app, "/v1/agents", {
@@ -533,30 +370,8 @@ describe("HTTP API for bots, chats, and activity", () => {
       }),
     });
 
-    const agent = await created.json();
-
-    expect(agent.desktopModel).toEqual({
-      provider: "opencode-go",
-      model: "gpt-6-luna",
-    });
-
-    const kept = await req(app, `/v1/agents/${agent.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ name: "Desk 2" }),
-    });
-
-    expect((await kept.json()).desktopModel).toEqual({
-      provider: "opencode-go",
-      model: "gpt-6-luna",
-    });
-
-    const cleared = await req(app, `/v1/agents/${agent.id}`, {
-      method: "PATCH",
-      body: JSON.stringify({ desktopModel: null }),
-    });
-
-    expect(cleared.status).toBe(200);
-    expect((await cleared.json()).desktopModel).toBeUndefined();
+    expect(created.status).toBe(201);
+    expect(await created.json()).not.toHaveProperty("desktopModel");
   });
 
   test("legacy tool updates do not restart the bot's workspace", async () => {
@@ -599,20 +414,6 @@ describe("HTTP API for bots, chats, and activity", () => {
 
     expect(restarted).toEqual([]);
   });
-
-  test.each(["coding", "desktop"])(
-    "%s job listings reject unknown bots",
-    async (kind) => {
-      const { app } = setup();
-
-      const response = await req(
-        app,
-        `/v1/agents/${crypto.randomUUID()}/${kind}-jobs`,
-      );
-
-      expect(response.status).toBe(404);
-    },
-  );
 
   test("requires bearer auth and validates malformed requests", async () => {
     const { app, store } = setup();
@@ -963,7 +764,6 @@ describe("HTTP API for portable bot folders", () => {
       mcpServers: [server.id],
       delegates: [delegate.id],
       inference: { thinkingLevel: "high", temperature: 0.4 },
-      desktopModel: { provider: "soma", model: "desktop-model" },
     });
     const credential = await req(
       app,
@@ -1011,7 +811,6 @@ describe("HTTP API for portable bot folders", () => {
         tools: STANDARD_TOOLS,
         mcpServers: [],
       });
-      expect(imported.desktopModel).toBeUndefined();
       expect(imported.inference).not.toEqual(agent.inference);
       expect(
         await (await req(app, `/v1/agents/${imported.id}/credentials`)).json(),
@@ -1049,7 +848,6 @@ describe("HTTP API for portable bot folders", () => {
         mcpServers: agent.mcpServers,
         delegates: agent.delegates,
         inference: agent.inference,
-        desktopModel: agent.desktopModel,
       });
       expect(
         await (await req(app, `/v1/agents/${agent.id}/credentials`)).json(),
@@ -1682,59 +1480,6 @@ describe("bot desktop control and viewer", () => {
     desktopControl.set(agent.id, "owner");
     await readUntil('"holder":"owner"');
     await reader.cancel();
-  });
-});
-
-describe("job answer notifications", () => {
-  test("the bot's answer to a job report becomes a reply event with the job's origin and name", () => {
-    const { store, runtime } = setup();
-    const service = standaloneBots(store, runtime);
-    const heard: unknown[] = [];
-
-    const agent = store.createAgent({
-      name: "Desk",
-      description: "",
-      instructions: "",
-      provider: "soma",
-      model: "default",
-      tools: ["desktop"],
-      mcpServers: [],
-      delegates: [],
-    });
-
-    service.onActivity((event) => heard.push(event));
-
-    service.announceJobAnswer({
-      agentId: agent.id,
-      kind: "desktop",
-      name: "github-login",
-      entryId: `${agent.id}:7`,
-      preview: "The job needs you to log in to GitHub.",
-      eventId: "desktop-report:42",
-    });
-
-    service.announceJobAnswer({
-      agentId: "00000000-0000-4000-8000-000000000999",
-      kind: "desktop",
-      name: "x",
-      entryId: "1",
-      preview: "x",
-      eventId: "desktop-report:1",
-    });
-
-    expect(heard).toEqual([
-      {
-        type: "reply",
-        executionId: "desktop-report:42",
-        agentId: agent.id,
-        agentName: "Desk",
-        entryId: `${agent.id}:7`,
-        origin: "desktop",
-        jobName: "github-login",
-        preview: "The job needs you to log in to GitHub.",
-        createdAt: expect.any(String),
-      },
-    ]);
   });
 });
 

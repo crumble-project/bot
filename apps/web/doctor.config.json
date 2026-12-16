@@ -8,8 +8,7 @@
           "features/providers/providers.tsx",
           "features/chat/conversation.tsx",
           "features/bot-desktop/desktop.tsx",
-          "features/github-apps/github-apps.tsx",
-          "features/jobs/jobs.tsx"
+          "features/github-apps/github-apps.tsx"
         ],
         "rules": ["react-doctor/query-mutation-missing-invalidation"]
       },

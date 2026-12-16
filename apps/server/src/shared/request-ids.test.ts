@@ -4,8 +4,6 @@ import {
   delegationRequest,
   eventRequest,
   gatewayRequest,
-  jobQuestionRequest,
-  jobReportRequest,
   noticeRequest,
   parseRequestId,
   type ParsedRequest,
@@ -22,13 +20,11 @@ describe("request IDs", () => {
     [scriptRequest("s1", "r1"), "script:s1:r1"],
     [eventRequest("e1", "s1"), "event:e1:s1"],
     [delegationRequest("a1", "t1"), "delegate:a1:t1"],
-    [jobQuestionRequest("a1", "q1"), "job-question:a1:q1"],
     [noticeRequest("credential", "TOKEN", "n1"), "credential:TOKEN:n1"],
     [noticeRequest("login", "github", "n1"), "login:github:n1"],
     [botRequestRequest("b1"), "bot-request:b1"],
     [gatewayRequest("discord", "u1"), "gateway:discord:u1"],
     [reviewRequest("x1"), "review:x1"],
-    [jobReportRequest("coding", "fix-login", 42), "coding-report:fix-login:42"],
   ])("%s keeps its format", (built, stored) => {
     expect(built).toBe(stored);
   });
@@ -48,7 +44,7 @@ describe("request IDs", () => {
       { kind: "delegate", sourceAgentId: "a1", taskId: "tool:1" },
     ],
     [
-      jobQuestionRequest("a1", "q1"),
+      "job-question:a1:q1",
       { kind: "job-question", assigneeId: "a1", questionId: "q1" },
     ],
     [
@@ -66,11 +62,11 @@ describe("request IDs", () => {
     ],
     [reviewRequest("x1"), { kind: "review", executionId: "x1" }],
     [
-      jobReportRequest("coding", "fix-login", 42),
+      "coding-report:fix-login:42",
       { kind: "job-report", job: "coding", name: "fix-login" },
     ],
     [
-      jobReportRequest("desktop", "book", 3),
+      "desktop-report:book:3",
       { kind: "job-report", job: "desktop", name: "book" },
     ],
     ["coding-report:fix-login", { kind: "other" }],

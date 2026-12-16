@@ -19,7 +19,6 @@ import {
   parseEntryRef,
 } from "../shared/entry-ids";
 import { InvalidInput, NotFound } from "../shared/errors";
-import { JOB_KINDS, jobKindTitle } from "../shared/job-kinds";
 import {
   ASSISTANT_ENTRY,
   AXON_REPLY_ENTRY,
@@ -122,6 +121,11 @@ function hasTextBlock(message: TranscriptMessage) {
     : Boolean(message.content.trim());
 }
 
+const LEGACY_JOB_CARDS = [
+  ["coding", "Coding job"],
+  ["desktop", "Desktop job"],
+] as const;
+
 function eventLabel(message: TranscriptMessage): string {
   const reaction = reactionOf(message);
 
@@ -129,11 +133,11 @@ function eventLabel(message: TranscriptMessage): string {
     return `Reacted ${reaction}`;
   }
 
-  for (const kind of Object.values(JOB_KINDS)) {
-    const job = jobCardName(kind.toolName, message);
+  for (const [toolName, title] of LEGACY_JOB_CARDS) {
+    const job = jobCardName(toolName, message);
 
     if (job) {
-      return `${jobKindTitle(kind)} ${job}`;
+      return `${title} ${job}`;
     }
   }
 

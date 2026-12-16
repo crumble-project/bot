@@ -3,6 +3,7 @@ import {
   contentText,
   MESSAGE_ENTRY,
 } from "../transcript/entries";
+import { isOwnerOrigin } from "../transcript/origins";
 import type { InputOrigin } from "../transcript/origins";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { Context as PiContext } from "@earendil-works/chord/context";
@@ -56,7 +57,11 @@ import {
   markAxonUnknown,
 } from "../axon/engine";
 import type { AxonExecution, AxonHost, AxonOptions } from "../axon/engine";
-import { axonDeliver, axonToolset } from "../axon/client-tools";
+import {
+  OWNER_ONLY_TOOLS,
+  axonDeliver,
+  axonToolset,
+} from "../axon/client-tools";
 import type { AxonDelivery, AxonToolset } from "../axon/client-tools";
 import { activityWorking } from "./working";
 import type { Working } from "./working";
@@ -82,17 +87,8 @@ import type {
   TranscriptMessage,
   TranscriptPage,
 } from "../transcript/transcript";
-import {
-  InvalidInput,
-  NotFound,
-  Unavailable,
-  errorText,
-} from "../shared/errors";
-import { listJobs } from "../jobs/jobs";
-import type { JobKindName } from "../shared/job-kinds";
-import { JOB_KINDS, jobKindTitle } from "../shared/job-kinds";
-import { JOB_ONLY_TOOLS } from "../contract/tools";
-import { projectJobPage } from "./job-history";
+import { InvalidInput, Unavailable, errorText } from "../shared/errors";
+import { retireLegacyJobs } from "./legacy-jobs";
 import { readsImages } from "../shared/attachment-rules";
 type BotTool = ReturnType<typeof defineTool>;
 
@@ -484,7 +480,14 @@ export class AgentRuntime {
       BACKGROUND_CONTEXT,
     );
 
-    await harness.root(BACKGROUND_CONTEXT);
+    try {
+      await harness.root(BACKGROUND_CONTEXT);
+      // Scheduling stays paused until the old jobs are stopped, or they would run again.
+      await retireLegacyJobs(harness);
+    } catch (error) {
+      await harness.close(BACKGROUND_CONTEXT).catch(() => {});
+      throw error;
+    }
 
     harness.resume();
 
@@ -527,11 +530,13 @@ export class AgentRuntime {
 
     const localId = localConversationId(agent.id, conversationId);
 
+    // A Pi conversation has one tool set for every input, owner's or not, so
+    // owner-only tools run on Axon, which builds the tool set per turn.
     const tools = [
       ...record.files,
       ...offered
         .flatMap((extension) => extension.tools ?? [])
-        .filter((tool) => !JOB_ONLY_TOOLS.has(tool.name)),
+        .filter((tool) => !OWNER_ONLY_TOOLS.has(tool.name)),
     ];
 
     const conversation = await record.harness.conversation(
@@ -685,6 +690,7 @@ export class AgentRuntime {
 
     if (this.axon?.enabledFor(agent.id)) {
       return this.submitAxon(this.axon, agent, conversation, requestId, {
+        owner: isOwnerOrigin(options.origin),
         content: inputContent(prepared.modelContent, blocks),
         data: {
           ...prepared.data,
@@ -733,6 +739,7 @@ export class AgentRuntime {
     conversation: Conversation,
     requestId: string | undefined,
     input: {
+      owner: boolean;
       content: ReturnType<typeof inputContent>;
       data: Record<string, JsonValue>;
     },
@@ -755,16 +762,19 @@ export class AgentRuntime {
       view.dispose();
     }
 
-    const host = this.axonHost(agent, conversation, requestId);
+    const host = this.axonHost(agent, conversation, requestId, input.owner);
     await host.config();
 
     return engine.submit(host, requestId, input.content, input.data);
   }
 
+  // owner: the turn's input came from the owner. A host without a known
+  // origin, such as one that recovers a turn after a restart, is not.
   private axonHost(
     agent: Agent,
     conversation: Conversation,
     requestId: string,
+    owner = false,
   ): AxonHost {
     const tools = this.callbacks.axonTools;
     const model = { provider: agent.provider, model: agent.model };
@@ -773,6 +783,7 @@ export class AgentRuntime {
       agentId: agent.id,
       conversation,
       model,
+      owner,
       config: (execution) => this.axonConfig(agent, execution),
       tools: () =>
         tools
@@ -781,6 +792,7 @@ export class AgentRuntime {
               agent,
               conversation,
               axonDeliver(conversation, model, requestId),
+              owner,
             ),
     };
   }
@@ -789,6 +801,7 @@ export class AgentRuntime {
     agent: Agent,
     conversation: Conversation,
     deliver: (delivery: AxonDelivery) => Promise<void>,
+    owner: boolean,
   ): Promise<AxonToolset> {
     const record = await this.open(agent);
     const installed = await this.installExtensions(record, agent);
@@ -805,7 +818,7 @@ export class AgentRuntime {
         ...record.files,
         ...installed.flatMap((extension) => extension.tools ?? []),
       ],
-      { conversationId: conversation.id, env, deliver },
+      { conversationId: conversation.id, env, deliver, owner },
     );
   }
 
@@ -1130,66 +1143,6 @@ export class AgentRuntime {
       await stop();
       throw error;
     }
-  }
-
-  async jobs(agent: Agent, kind: JobKindName) {
-    const { harness } = await this.open(agent);
-
-    return (await listJobs(harness, kind)).map((job) => ({
-      ...job,
-      conversationId: formatEntryId(agent.id, Number(job.conversationId)),
-    }));
-  }
-
-  private async job(agent: Agent, kind: JobKindName, name: string) {
-    const { harness } = await this.open(agent);
-
-    const job = (await listJobs(harness, kind)).find(
-      (each) => each.name === name,
-    );
-
-    if (!job) {
-      throw new NotFound({
-        message: `${jobKindTitle(JOB_KINDS[kind])} not found`,
-      });
-    }
-
-    return { harness, job };
-  }
-
-  async jobHistory(
-    agent: Agent,
-    kind: JobKindName,
-    name: string,
-    options: HistoryOptions = {},
-  ) {
-    const { harness, job } = await this.job(agent, kind, name);
-
-    const read = (page: PageOptions) =>
-      this.visible(
-        harness,
-        options,
-        () =>
-          readConversationTranscript(
-            harness,
-            agent.id,
-            job.conversationId,
-            page,
-          ),
-        false,
-      );
-
-    return projectJobPage(await read(options), options.before, (before) =>
-      read({ limit: 200, before }),
-    );
-  }
-
-  async stopJob(agent: Agent, kind: JobKindName, name: string): Promise<void> {
-    const { harness, job } = await this.job(agent, kind, name);
-
-    await (
-      await harness.conversation(job.conversationId, BACKGROUND_CONTEXT)
-    )?.abort(BACKGROUND_CONTEXT);
   }
 
   async abort(agent: Agent, conversationId: string): Promise<void> {

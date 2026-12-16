@@ -76,13 +76,6 @@ async function render(bot?: Bot) {
             effectiveLevel: "off",
           });
         }
-        if (input === "/v1/capabilities") {
-          return Response.json({
-            coding: false,
-            desktop: false,
-            jobKinds: [],
-          });
-        }
         return Response.json([]);
       },
       { preconnect: globalThis.fetch.preconnect },

@@ -44,7 +44,6 @@ import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
 import { workspaceTools } from "../workspaces/workspace-tools";
 import { WorkspacePackages } from "../workspaces/workspace-packages";
-import { jobTools } from "../jobs/job-tools";
 import {
   pluginProviders,
   Plugins,
@@ -57,6 +56,7 @@ import { BotDeletion } from "../bot-ports/bot-deletion";
 import { logged } from "../shared/app-errors";
 import { BotWorkspaces } from "../workspaces/workspace";
 import { desktopKeepAwake } from "../bot-desktop/keep-awake";
+import { desktopTools } from "../bot-desktop/desktop-tools";
 import { desktopScreenshotTools } from "../bot-desktop/desktop-screenshot";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotRequests, botRequestTools } from "../bot-requests/bot-requests";
@@ -232,7 +232,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   const leaves = Layer.mergeAll(
     workspaceTools(packages),
     sendFileTools,
-    jobTools,
+    desktopTools,
     coordinationTools,
     scheduleTools,
     eventPayloadTools,

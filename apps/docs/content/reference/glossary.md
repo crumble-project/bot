@@ -9,7 +9,7 @@ These definitions are copied from the canonical [glossary](https://github.com/cr
 
 ### Bot
 
-An assistant with its own identity, memory, and responsibilities. Enabling workspaces on the server enables coding and desktop jobs for every bot.
+An assistant with its own identity, memory, and responsibilities. Enabling workspaces on the server lets every bot work in its own workspace from its chat.
 
 Avoid: Persona, session.
 
@@ -79,12 +79,6 @@ A change a bot or its review made to its memory, recorded with its source and re
 
 Avoid: Auto-save, self-update.
 
-### Coding job
-
-Background work a bot gives to a separate agent in its workspace. The agent gets the task, standing instructions, and memory, but not the chat history, and reports back through the bot.
-
-Avoid: Subagent, session, sub-chat.
-
 ### Automation
 
 A prompt a bot receives once at a set time, repeatedly on a schedule, or whenever an event arrives at an event source, answered in its bot chat. The owner or a bot can create one.
@@ -93,7 +87,7 @@ Avoid: Task, scheduled task, routine, cron job.
 
 ### Script automation
 
-An automation that runs a shell command in the bot's workspace without first sending a prompt to the bot chat. A bot can create one only for itself, and the command runs without a coding job.
+An automation that runs a shell command in the bot's workspace without first sending a prompt to the bot chat. A bot can create one only for itself, and its result can be sent to the bot chat.
 
 Avoid: Script task, cron job, routine, script job.
 
@@ -111,13 +105,13 @@ Avoid: Webhook, hook, trigger.
 
 ### Workspace attachment
 
-A file the owner sends with a bot chat message, available to the bot and its jobs in its workspace. Its original upload remains separate from the bot's working copy.
+A file the owner sends with a bot chat message, available to the bot in its workspace. Its original upload remains separate from the bot's working copy.
 
 Avoid: Library file, file description.
 
 ### Workspace
 
-A bot's private working environment, where the bot and its jobs share files and run commands. The files persist when the workspace stops.
+A bot's private working environment, where the bot keeps files and runs commands. The files persist when the workspace stops.
 
 Avoid: Sandbox, container, VM (in product language).
 
@@ -129,13 +123,13 @@ Avoid: Installed tools, package manifest, environment.
 
 ### Credential
 
-A secret value the owner gives one bot for a list of hosts. The bot's commands and its jobs use it through a placeholder, so the value never enters the workspace.
+A secret value the owner gives one bot for a list of hosts. The bot's commands use it through a placeholder, so the value never enters the workspace.
 
 Avoid: Secret, API key, environment variable (in product language).
 
 ### GitHub App
 
-A GitHub identity the owner creates in Crumble on one GitHub account and assigns to bots. In that account's repositories, the bots' coding jobs commit, push, and open pull requests as its `slug[bot]` user, through the `GH_TOKEN` credential, or as the owner when the owner signed in through it. A bot uses at most one per account.
+A GitHub identity the owner creates in Crumble on one GitHub account and assigns to bots. In that account's repositories, the bots commit, push, and open pull requests as its `slug[bot]` user, through the `GH_TOKEN` credential, or as the owner when the owner signed in through it. A bot uses at most one per account.
 
 Avoid: GitHub integration, machine user, bot account.
 
@@ -147,7 +141,7 @@ Avoid: Machine user, service account, bot user.
 
 ### Login
 
-A username and password, optionally with a one-time code, saved for one bot and a list of hosts. Desktop jobs currently can't fill saved logins.
+A username and password, optionally with a one-time code, saved for one bot and a list of hosts. Nothing fills saved logins at present.
 
 Avoid: Account, saved password (in product language).
 
@@ -162,12 +156,6 @@ Avoid: Vault provider, secret store.
 A graphical desktop with a browser and apps inside a bot's workspace. Every workspace includes a desktop.
 
 Avoid: Den, bot screen, virtual desktop, computer.
-
-### Desktop job
-
-Background work a bot hands to a separate agent that operates the bot desktop's windows with mouse and keyboard. The job's answer returns to the bot's chat.
-
-Avoid: Den job, computer use session, browser agent.
 
 ### Taking control
 

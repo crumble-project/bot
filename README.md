@@ -2,9 +2,9 @@
 
 Self-hosted AI bots with persistent memory, continuous chats, and isolated workspaces, built on Bun, SQLite, and Pi Durable.
 
-When the server supports workspaces, every bot can use workspace tools in chat and start coding jobs in the background. Each workspace includes a desktop, so every bot can also start desktop jobs.
+When the server supports workspaces, every bot works in its own workspace directly from its chat. Each workspace includes a desktop.
 
-On **Send**, the server copies chat attachments into the bot's workspace at `/workspace/attachments/<id>/<safe name>`. Bots and jobs use ordinary workspace tools; original uploads remain available for transcript downloads. Existing uploads aren't migrated or copied into workspaces.
+On **Send**, the server copies chat attachments into the bot's workspace at `/workspace/attachments/<id>/<safe name>`. Bots use ordinary workspace tools; original uploads remain available for transcript downloads. Existing uploads aren't migrated or copied into workspaces.
 
 Documentation lives at [docs.crumbli.ng](https://docs.crumbli.ng) ([`apps/docs`](apps/docs)).
 

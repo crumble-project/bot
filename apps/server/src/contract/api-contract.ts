@@ -22,21 +22,18 @@ import {
   botRequestResponse,
   capabilitiesResponse,
   chatSnapshotResponse,
-  codingJobsResponse,
   compactResponse,
   credentialResponse,
   credentialUseResponse,
   credentialsResponse,
   describedMcpServerResponse,
   desktopControlResponse,
-  desktopJobsResponse,
   desktopStatusResponse,
   desktopViewerResponse,
   eventSchemas,
   executionResponse,
   healthResponse,
   historyResponse,
-  jobHistoryResponse,
   learnedChangeResponse,
   loginResponse,
   loginUseResponse,
@@ -85,11 +82,6 @@ import {
   githubAccountsResponse,
 } from "./github-apps";
 export type BotInput = z.input<typeof agentInput>;
-
-export const jobAnswerInput = z.object({
-  questionId: z.string().min(1),
-  text: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
-});
 
 const fileHeaders = z.object({
   "x-file-name": z.string().min(1),
@@ -599,54 +591,6 @@ export const routes = {
     request: { params: id, query: historyInput },
     responses: { 200: json(historyResponse) },
   }),
-  codingJobs: define({
-    method: "get",
-    path: "/v1/agents/{id}/coding-jobs",
-    operationId: "listCodingJobs",
-    description:
-      "List the bot's coding jobs, oldest first, each working or idle. Empty for a bot without a workspace.",
-    request: { params: id },
-    responses: { 200: json(codingJobsResponse) },
-  }),
-  answerCodingJob: define({
-    method: "post",
-    path: "/v1/agents/{id}/coding-jobs/{name}/answer",
-    operationId: "answerCodingJob",
-    description:
-      "Compatibility endpoint. Coding jobs don't ask questions; returns 503 without accepting an answer.",
-    request: {
-      params: id.extend({ name: z.string() }),
-      body: body(jobAnswerInput),
-    },
-    responses: { 204: empty },
-  }),
-  cancelCodingJob: define({
-    method: "post",
-    path: "/v1/agents/{id}/coding-jobs/{name}/cancel",
-    operationId: "cancelCodingJob",
-    description:
-      "Stop a coding job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
-    request: { params: id.extend({ name: z.string() }) },
-    responses: { 204: empty },
-  }),
-  codingJobHistory: define({
-    method: "get",
-    path: "/v1/agents/{id}/coding-jobs/{name}/history",
-    operationId: "getCodingJobHistory",
-    description:
-      "The steps of a coding job's own conversation: its tasks, replies, and tool calls.",
-    request: { params: id.extend({ name: z.string() }), query: historyInput },
-    responses: { 200: json(jobHistoryResponse) },
-  }),
-  desktopJobs: define({
-    method: "get",
-    path: "/v1/agents/{id}/desktop-jobs",
-    operationId: "listDesktopJobs",
-    description:
-      "List the bot's desktop jobs, oldest first, each working or idle. Empty for a bot without a bot desktop.",
-    request: { params: id },
-    responses: { 200: json(desktopJobsResponse) },
-  }),
   desktopControl: define({
     method: "get",
     path: "/v1/agents/{id}/desktop/control",
@@ -696,24 +640,6 @@ export const routes = {
       "Issue a single-use viewer link for the bot desktop. The page and its WebSocket live outside /v1 and need no Authorization header: the link is the credential. With passive=true the link is watch-only: it neither boots the bot's machine nor keeps it awake, and its connection ends when the machine stops. 409 when the bot has no bot desktop.",
     request: { params: id, query: desktopViewerInput },
     responses: { 201: json(desktopViewerResponse) },
-  }),
-  cancelDesktopJob: define({
-    method: "post",
-    path: "/v1/agents/{id}/desktop-jobs/{name}/cancel",
-    operationId: "cancelDesktopJob",
-    description:
-      "Stop a desktop job's current work and drop its queued messages. The job stays, and the bot can send it another message.",
-    request: { params: id.extend({ name: z.string() }) },
-    responses: { 204: empty },
-  }),
-  desktopJobHistory: define({
-    method: "get",
-    path: "/v1/agents/{id}/desktop-jobs/{name}/history",
-    operationId: "getDesktopJobHistory",
-    description:
-      "The steps of a desktop job's own conversation: its tasks, replies, and tool calls.",
-    request: { params: id.extend({ name: z.string() }), query: historyInput },
-    responses: { 200: json(jobHistoryResponse) },
   }),
   sendMessage: define({
     method: "post",
@@ -913,7 +839,7 @@ export const routes = {
     path: "/v1/agents/{id}/logins",
     operationId: "listAgentLogins",
     description:
-      "The logins the bot's desktop jobs can fill into web pages, and its requests for logins the owner has not answered. Values are never returned.",
+      "Saved logins for this bot and login requests the owner has not answered. Values are never returned.",
     request: { params: id },
     responses: { 200: json(loginsResponse) },
   }),
@@ -1041,7 +967,7 @@ export const routes = {
     path: "/v1/usage",
     operationId: "getUsage",
     description:
-      "Tokens and cost of each model and tool across all of the account's bots: their chats, jobs, and other conversations, since each started. Most tokens first. A deleted bot's usage is gone with it.",
+      "Tokens and cost of each model and tool across all of the account's bots: their chats and other conversations, since each started. Most tokens first. A deleted bot's usage is gone with it.",
     responses: { 200: json(usageResponse) },
   }),
   previewReasoning: define({

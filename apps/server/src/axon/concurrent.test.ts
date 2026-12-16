@@ -89,7 +89,7 @@ function signal<T = void>() {
 }
 
 const makeAgent = (): Agent => ({
-  ...agentInput.omit({ desktopModel: true }).parse({ name: "Ada" }),
+  ...agentInput.parse({ name: "Ada" }),
   avatar: defaultAvatarDefinition("ada"),
   memory: "",
   id: crypto.randomUUID(),

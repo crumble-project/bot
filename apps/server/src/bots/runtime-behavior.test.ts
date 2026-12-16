@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 const makeAgent = (): Agent => ({
-  ...agentInput.omit({ desktopModel: true }).parse({ name: "Test" }),
+  ...agentInput.parse({ name: "Test" }),
   avatar: defaultAvatarDefinition("test"),
   memory: "",
   id: crypto.randomUUID(),
@@ -514,6 +514,44 @@ test("registered extension tools are offered, executed, recorded and revoked", a
     ).status,
   ).toBe("done");
   expect(removed).toEqual([{ name: "example" }]);
+});
+
+test("a Pi chat never offers computer_use, even on the owner's turn", async () => {
+  const tool = (name: string) =>
+    defineTool({
+      name,
+      description: `${name} tool`,
+      parameters: Type.Object({}),
+      execute: async () => ({ output: [] }),
+    });
+  const { runtime, faux } = setup({
+    extensions: () => [
+      defineExtension({
+        name: "desktop-tools",
+        tools: [tool("computer_use"), tool("example")],
+      }),
+    ],
+  });
+  const a = makeAgent();
+  const conversation = await runtime.openChat(a);
+  let offered = "";
+  faux.setResponses([
+    (context) => {
+      offered = JSON.stringify(context.messages);
+
+      return fauxAssistantMessage("done");
+    },
+  ]);
+
+  await runtime.wait(
+    await runtime.submit(a, conversation, "Open the site.", "owner", {
+      origin: { kind: "owner" },
+    }),
+    a,
+  );
+
+  expect(offered).toContain('"name":"example"');
+  expect(offered).not.toContain("computer_use");
 });
 
 test("hides in-flight assistant text and cancellation settles the submission", async () => {

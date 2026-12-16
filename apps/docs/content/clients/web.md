@@ -17,7 +17,7 @@ If you have an older local account, follow the [account linking procedure](/self
 | **Header**      | The **Activity** and **Settings** icons. On a phone, a **Search** icon too.                                                                                                                                                                                     |
 | **Pinned bots** | Up to nine bots as round portraits, three per row, above the list so they stay in view while you scroll. Right-click a portrait, or press and hold it, then select **Unpin**. Drag one onto another to reorder. Your other browser sessions show the same pins. |
 | **Automations** | Every automation with its schedule, next run, and status, plus a **Runs** tab with recent runs.                                                                                                                                                                 |
-| **Bots**        | Each unpinned bot's chat, with its coding jobs and desktop jobs. Select **+** to create a bot, or **More** > **Pin** on a bot to pin it.                                                                                                                        |
+| **Bots**        | Each unpinned bot's chat. Select **+** to create a bot, or **More** > **Pin** on a bot to pin it.                                                                                                                                                               |
 
 **Activity** lists everything bots did, by day. Filter by kind or bot, and
 revert a learned change to memory.
@@ -43,22 +43,12 @@ page, or settings section, creates a bot, and switches the theme. To search
 inside conversations, ask a bot. It
 [searches its transcripts](/concepts/chats#searching-the-transcript) for you.
 
-## Coding jobs
+## Bot desktop
 
-A [coding job](/concepts/workspaces#coding-jobs) appears as a card in the bot
-chat. Select the card to open the job pane, which shows the job's tasks,
-replies, and tool calls, and updates while the job works. Select **Stop** to
-stop a working job, or download the job's transcript from the pane.
-
-## Desktop jobs
-
-A [desktop job](/concepts/workspaces#desktop-jobs) also appears as a card in
-the bot chat. Its job pane shows the job's steps live, and has a **Stop**
-button while the job works, a button that opens the bot desktop, and the
-transcript download.
-
-On the bot desktop, select **Take control** to operate it yourself. The
-desktop job's actions wait until you select **Hand back**.
+On a server with a bot desktop, the bot's details panel has a **Desktop**
+section. Open the viewer from there to watch the desktop, and select **Take
+control** to operate it yourself. The bot's desktop actions wait until you
+select **Hand back**.
 
 ## Request Cards
 

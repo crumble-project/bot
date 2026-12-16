@@ -101,6 +101,10 @@ export type AxonHost = {
   model: { provider: string; model: string };
   config: (execution?: AxonExecution) => Promise<JsonObject>;
   tools?: () => Promise<AxonToolset | undefined>;
+  // The input came from the owner, so its turn may get owner-only tools. An
+  // input steers only into a turn of the same kind: owner-only tools never
+  // act on an event's text, and an owner's message keeps them.
+  owner?: boolean | undefined;
 };
 
 export type AxonActivity = {
@@ -153,6 +157,7 @@ type Ran = {
 
 type Live = {
   aborted: boolean;
+  owner: boolean;
   prompted?: boolean;
   process?: AxonProcess | undefined;
   operation?: string | undefined;
@@ -866,6 +871,7 @@ export class AxonEngine {
       !operation ||
       live.aborted ||
       live.closed ||
+      live.owner !== (host.owner === true) ||
       !isTextOnly(turn) ||
       this.scheduled.get(host.agentId) !== 1
     ) {
@@ -1332,6 +1338,7 @@ export class AxonEngine {
 
     const live: Live = {
       aborted,
+      owner: host.owner === true,
       steers: [],
       delivered: new Map(),
       calls: new Map(),

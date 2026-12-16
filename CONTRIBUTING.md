@@ -67,7 +67,7 @@ To report a security vulnerability, follow [`SECURITY.md`](SECURITY.md). Don't o
 You need:
 
 - **Bun:** the exact version in [`.bun-version`](.bun-version). Git hooks and CI enforce it.
-- **Bot chat:** runs in-process on Pi. No separate agent binary or runtime selector is required. Coding jobs also run in-process on Pi and need only a workspace. Desktop jobs run the same way and also need the desktop workspace image.
+- **Bot chat:** runs in-process on Pi by default. You can [run selected bots on Axon](https://docs.crumbli.ng/self-hosting/configuration#run-bots-on-axon). Bots use workspace tools directly from chat.
 - **Workspaces (optional):** Apple silicon on macOS or `/dev/kvm` on Linux for Microsandbox workspaces.
 
 To start the server:

@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import type { BotStatus } from "../contract/bot-status";
 import { logged } from "../shared/app-errors";
 import { activeExecution } from "../shared/domain";
-import { chatQuestionOpen, jobQuestionOpen } from "../transcript/chat-question";
+import { chatQuestionOpen } from "../transcript/chat-question";
 import { turnSource } from "../transcript/origins";
 import type { AppError } from "../shared/errors";
 import type { ChatSnapshot } from "./bots";
@@ -63,19 +63,13 @@ export const botsStatus = (context: BotsContext, deps: StatusDeps) => {
       : undefined;
 
     if (!chat || !snapshot) {
-      return {
-        status: need === "question" || need === "working" ? need : "idle",
-        running: false,
-      };
+      return { status: "idle", running: false };
     }
     const { working, error, messages } = snapshot;
     const running = working !== "idle" && working !== "failed";
     const answering = yield* answeringOwner(chat.id);
 
-    if (
-      chatQuestionOpen(messages, answering) ||
-      (need === "question" && jobQuestionOpen(messages, answering))
-    ) {
+    if (chatQuestionOpen(messages, answering)) {
       return { status: "question", running };
     }
 
@@ -88,7 +82,7 @@ export const botsStatus = (context: BotsContext, deps: StatusDeps) => {
     }
 
     return {
-      status: running || need === "working" ? "working" : "idle",
+      status: running ? "working" : "idle",
       running,
     };
   });

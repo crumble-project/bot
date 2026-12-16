@@ -2,8 +2,6 @@ import type { Working } from "./working";
 import type { BotStatus } from "../contract/bot-status";
 import type { BotStatusChange } from "./bots-status";
 import { Context, Effect, Layer } from "effect";
-import type { Job, JobAnswer, JobPage } from "../jobs/job-types";
-import type { JobKindName } from "../shared/job-kinds";
 import type { Agent } from "../contract/agents";
 import type { Execution } from "../shared/domain";
 import type { Conversation } from "../bot-store/conversation-repository";
@@ -19,7 +17,7 @@ import type {
   RuntimeWatch,
   SnapshotOptions,
 } from "./runtime";
-import type { JobAnswerInput, SendOptions } from "./bots-submissions";
+import type { SendOptions } from "./bots-submissions";
 import type { BotMessageEvent, PageOptions } from "../transcript/transcript";
 import type { usageSummary } from "./usage-summary";
 
@@ -73,9 +71,6 @@ export class Bots extends Context.Service<
       Array<{ agent: Agent; lastMessage: string; status: BotStatus }>
     >;
     readonly usage: Effect.Effect<ReturnType<typeof usageSummary>, AppError>;
-    readonly announceJobAnswer: (
-      answer: JobAnswer,
-    ) => Effect.Effect<void, AppError>;
     readonly announce: (
       event: ReplyActivity | PinsActivity,
     ) => Effect.Effect<void>;
@@ -97,26 +92,6 @@ export class Bots extends Context.Service<
       agentId: string,
       options: PageOptions,
     ) => Effect.Effect<Page<"history">, AppError>;
-    readonly jobs: (
-      agentId: string,
-      kind: JobKindName,
-    ) => Effect.Effect<Array<Job>, AppError>;
-    readonly jobHistory: (
-      agentId: string,
-      kind: JobKindName,
-      name: string,
-      options: PageOptions,
-    ) => Effect.Effect<JobPage, AppError>;
-    readonly stopJob: (
-      agentId: string,
-      kind: JobKindName,
-      name: string,
-    ) => Effect.Effect<void, AppError>;
-    readonly answerJob: (
-      agentId: string,
-      kind: string,
-      answer: JobAnswerInput,
-    ) => Effect.Effect<void, AppError>;
     readonly attachment: (
       agentId: string,
       entryId: string,

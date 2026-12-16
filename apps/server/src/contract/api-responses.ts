@@ -73,10 +73,6 @@ export const capabilitiesResponse = z
     desktop: z.boolean().openapi({
       description: "Whether this server supports bot desktops.",
     }),
-    jobKinds: z.array(z.string()).openapi({
-      description:
-        "The kinds of background job bots can be given on this server, such as `coding` and `desktop`.",
-    }),
   })
   .openapi("Capabilities");
 
@@ -104,13 +100,6 @@ export const agentResponse = z
         "Other bots in this account. The server ignores this field in input.",
     }),
     inference: inference.optional(),
-    desktopModel: z
-      .object({ provider: z.string(), model: z.string() })
-      .optional()
-      .openapi({
-        description:
-          "The model for this bot's desktop jobs; unset, they use the bot's own model.",
-      }),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -118,7 +107,7 @@ export const agentResponse = z
 
 const botStatus = z.enum(BOT_STATUSES).openapi({
   description:
-    "What the bot is doing, or what it needs from the owner. blocked: a bot, credential, or login request or a held action waits for the owner. question: a job question or a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later.",
+    "What the bot is doing, or what it needs from the owner. blocked: a bot, credential, or login request or a held action waits for the owner. question: a chat question waits for the owner's answer. failed: the latest turn failed. The first that applies, in this order: blocked, question, failed, thinking, working, idle. Clients may receive other values later.",
 });
 
 export const agentPreviewResponse = agentResponse
@@ -221,7 +210,7 @@ const message = z
     timestamp: z.number().optional(),
     kind: z.string().optional().openapi({
       description:
-        "The entry's kind. Events include bot-message, job-question, held-action, job-failure, reset, and compaction. Clients may receive other values later.",
+        "The entry's kind. Events include bot-message, held-action, reset, and compaction, and in older chats job-question and job-failure. Clients may receive other values later.",
     }),
     replyTo: z.string().optional(),
     replyPreview: z.string().optional(),
@@ -238,7 +227,7 @@ const message = z
       .optional()
       .openapi({
         description:
-          "On a `job-question` event: the job that asked the owner the question in `content`. Whether it still waits is the job's `question` in its listing.",
+          "Legacy. On a `job-question` event from an older chat: the job that asked the owner the question in `content`.",
       }),
     files: z
       .array(
@@ -272,96 +261,15 @@ export const historyResponse = z
   })
   .openapi("TranscriptPage");
 
-export const jobHistoryItem = z
-  .discriminatedUnion("kind", [
-    z
-      .object({ kind: z.literal("task"), id: z.string(), text: z.string() })
-      .openapi("JobTaskItem")
-      .register(z.globalRegistry, { id: "JobTaskItem" }),
-    z
-      .object({ kind: z.literal("reply"), id: z.string(), text: z.string() })
-      .openapi("JobReplyItem")
-      .register(z.globalRegistry, { id: "JobReplyItem" }),
-    z
-      .object({
-        kind: z.literal("step"),
-        id: z.string(),
-        tool: z.string(),
-        label: z.string(),
-        icon: z.enum(["terminal", "file", "pencil", "pointer", "tool"]),
-        subject: z.string().optional(),
-        result: message.optional(),
-      })
-      .openapi("JobStepItem")
-      .register(z.globalRegistry, { id: "JobStepItem" }),
-  ])
-  .openapi("JobHistoryItem")
-  .register(z.globalRegistry, { id: "JobHistoryItem" });
-
-export const jobHistoryResponse = historyResponse
-  .extend({ items: z.array(jobHistoryItem) })
-  .openapi("JobHistoryPage");
-
-const jobsResponse = (kind: "Coding" | "Desktop") =>
-  z
-    .object({
-      jobs: z
-        .array(
-          z
-            .object({
-              name: z.string(),
-              conversationId: z.string(),
-              status: z.enum(["working", "idle"]),
-              model: z
-                .object({ provider: z.string(), model: z.string() })
-                .optional()
-                .openapi({
-                  description:
-                    "The model the job runs with. Absent when the job has none of its own and uses the server's default.",
-                }),
-              usage: z.unknown().optional().openapi({
-                description:
-                  "Pi Durable usage document of the job's own conversation: tokens and cost per model and tool. Absent before its first request.",
-              }),
-              question: z
-                .object({
-                  id: z.string(),
-                  text: z.string(),
-                  askedAt: z.number(),
-                  options: z.array(z.string()).optional().openapi({
-                    description:
-                      "Answers the owner can pick; any other text is an answer too.",
-                  }),
-                  multiple: z.boolean().optional().openapi({
-                    description:
-                      "Whether several options can be picked; the answer lists each.",
-                  }),
-                })
-                .optional()
-                .openapi({
-                  description:
-                    "The question the job asked the owner and waits on. Answer it with the job's `answer` route.",
-                }),
-            })
-            .openapi(`${kind}Job`),
-        )
-        .openapi({ description: "Oldest job first." }),
-    })
-    .openapi(`${kind}Jobs`);
-
-export const codingJobsResponse = jobsResponse("Coding");
-
-export const desktopJobsResponse = jobsResponse("Desktop");
-
 export const desktopControlResponse = z
   .object({
     holder: z.enum(CONTROL_HOLDERS).openapi({
       description:
-        "Who operates the bot desktop. While the owner holds control, the bot's desktop job pauses and only the owner's viewer input reaches the bot desktop.",
+        "Who operates the bot desktop. While the owner holds control, the bot's computer use waits and only the owner's viewer input reaches the bot desktop.",
     }),
     changes: z.number().int().openapi({
       description:
-        "How often control changed hands. A desktop job refuses actions it planned before a change.",
+        "How often control changed hands. The bot's computer use refuses actions it planned before a change.",
     }),
     updatedAt: z.string(),
   })

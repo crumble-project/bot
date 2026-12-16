@@ -9,8 +9,8 @@ You configure the server with environment variables. Most have sensible
 defaults, and the ones that don't are the ones this page spends time on.
 
 When you run `bun run dev`, workspaces are on. Other startup commands need
-`CRUMBLE_WORKSPACES=1`. Bot chat runs only on Pi, in-process, with no separate binary or runtime selector.
-Coding jobs and desktop jobs also run in-process and need only a workspace.
+`CRUMBLE_WORKSPACES=1`. Bot chat runs on Pi, in-process, unless you [run selected bots on Axon](#run-bots-on-axon).
+Bots work in their workspace directly from the chat; there are no coding jobs or desktop jobs.
 
 Development uses the same workspace template as production, including its bundled default skills.
 To change defaults, rebuild the workspace image and select the rebuilt image.
@@ -178,8 +178,10 @@ Axon works directly in the bot’s workspace. It can read, write, and edit files
 Depending on the bot’s configuration, it can also edit memory, search chat history, search the web,
 inspect events, manage schedules, and call supported MCP tools.
 On a server with a bot desktop, it can operate the bot desktop directly, starting the desktop when needed.
-It waits while you [take control](/concepts/workspaces#taking-control) of the desktop, and it's refused while one of the bot's desktop jobs works.
-It can also show you a screenshot of a running desktop and send workspace files to the chat. Coding jobs and desktop jobs aren’t available on Axon.
+It does so only for your own messages, from the chat or a message gateway: turns that automations, events,
+or other bots start get no desktop control, and neither does a bot on Pi.
+It waits while you [take control](/concepts/workspaces#taking-control) of the desktop.
+It can also show you a screenshot of a running desktop and send workspace files to the chat.
 
 Unsupported cases stop the message with an error instead of answering on Pi:
 
@@ -190,6 +192,26 @@ Unsupported cases stop the message with an error instead of answering on Pi:
 
 To go back to Pi, remove the bot from `CRUMBLE_AXON_AGENTS` and restart the server. Pi continues the chat with the
 Axon replies in its context, including a list of the commands each Axon turn already ran.
+
+## Upgrade from coding and desktop jobs
+
+Coding jobs and desktop jobs are removed for every bot, on Pi and on Axon.
+Bots do the same work in their chat with [workspace tools](/concepts/workspaces).
+
+Before upgrading:
+
+1. Back up the complete data directory.
+2. Let working jobs finish, or select **Stop** in each job's pane, and read the
+   reports you still need.
+3. Upgrade the server.
+
+If the server can’t stop an old job safely, the affected bot stays unavailable.
+Retry the request. If the error persists, check the server logs before restoring the backup.
+
+Work a job hadn't finished doesn't continue after the upgrade, and its report
+never arrives. Ask the bot to do that work again in its chat. Existing data
+stays in the data directory. API clients must stop using the job endpoints; see
+[Removed job endpoints](/reference/api#removed-job-endpoints).
 
 ## Upgrade to workspace attachments
 

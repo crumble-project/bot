@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { IconClock, IconCpu } from "@tabler/icons-react";
+import { IconCpu } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -23,7 +23,7 @@ const MIB_PER_GB = 1024;
 
 const gigabytes = (mib: number) => mib / MIB_PER_GB;
 
-type Editing = "size" | "grace" | undefined;
+type Editing = "size" | undefined;
 
 function NumberField({
   id,
@@ -57,9 +57,7 @@ function useSettingsDraft(settings: ServerSettings) {
     String(gigabytes(settings.workspaceMemoryMib)),
   );
 
-  const [grace, setGrace] = useState(String(settings.questionGraceMinutes));
-
-  return { cpus, setCpus, memory, setMemory, grace, setGrace };
+  return { cpus, setCpus, memory, setMemory };
 }
 
 type SettingsDraft = ReturnType<typeof useSettingsDraft>;
@@ -68,7 +66,7 @@ type EditedSetting = Exclude<Editing, undefined>;
 
 function settingsPatch(
   editing: EditedSetting,
-  { cpus, memory, grace }: SettingsDraft,
+  { cpus, memory }: SettingsDraft,
 ): Partial<ServerSettings> {
   switch (editing) {
     case "size":
@@ -76,14 +74,12 @@ function settingsPatch(
         workspaceCpus: Number(cpus),
         workspaceMemoryMib: Math.round(Number(memory) * MIB_PER_GB),
       };
-    case "grace":
-      return { questionGraceMinutes: Number(grace) };
   }
 }
 
 function SettingsSheetFields({
   editing,
-  draft: { cpus, setCpus, memory, setMemory, grace, setGrace },
+  draft: { cpus, setCpus, memory, setMemory },
 }: {
   editing: EditedSetting;
   draft: SettingsDraft;
@@ -101,21 +97,12 @@ function SettingsSheetFields({
           />
         </>
       )}
-      {editing === "grace" && (
-        <NumberField
-          id="grace"
-          label="Minutes"
-          value={grace}
-          onChange={setGrace}
-        />
-      )}
     </>
   );
 }
 
 const SHEET_TITLES = {
   size: "Workspace size",
-  grace: "Question grace period",
 };
 
 function SettingsSheet({
@@ -153,7 +140,7 @@ function SettingsSheet({
 }
 
 const HELP =
-  "Workspace tools, coding jobs, the bot desktop, and desktop jobs need CRUMBLE_WORKSPACES=1 on the server.";
+  "Workspace tools and the bot desktop need CRUMBLE_WORKSPACES=1 on the server.";
 
 function settingRows(data: ServerSettings) {
   return [
@@ -161,11 +148,6 @@ function settingRows(data: ServerSettings) {
       key: "size" as const,
       icon: IconCpu,
       title: `Workspace size (${data.workspaceCpus} CPUs, ${gigabytes(data.workspaceMemoryMib)} GB)`,
-    },
-    {
-      key: "grace" as const,
-      icon: IconClock,
-      title: `Question grace period (${data.questionGraceMinutes} min)`,
     },
   ];
 }
@@ -176,13 +158,9 @@ export function WorkspaceSettings() {
   const settings = useQuery({ ...serverSettingsQuery, enabled: admin });
   const [editing, setEditing] = useState<Editing>();
 
-  const missing = capabilities.isSuccess
-    ? (["coding", "desktop"] as const).filter(
-        (kind) => capabilities.data[kind] !== true,
-      )
-    : [];
+  const missing = capabilities.isSuccess && capabilities.data.desktop !== true;
 
-  if (!admin && !missing.length) {
+  if (!admin && !missing) {
     return null;
   }
   const data = settings.data;
@@ -191,7 +169,7 @@ export function WorkspaceSettings() {
 
   return (
     <Section title="Workspaces">
-      {missing.length > 0 && (
+      {missing && (
         <SectionEmpty>
           <span className="font-mono text-xs">{HELP}</span>
         </SectionEmpty>

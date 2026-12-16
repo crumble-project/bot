@@ -14,7 +14,6 @@ import type { InputOrigin } from "../transcript/origins";
 import type { RuntimeWatch, SnapshotOptions } from "./runtime";
 import { latestMessagePreview } from "../transcript/transcript";
 import type { PageOptions } from "../transcript/transcript";
-import type { JobKindName } from "../shared/job-kinds";
 import { usageSummary } from "./usage-summary";
 
 export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
@@ -150,23 +149,6 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
       return yield* withAgent(agentId, (owner) =>
         runtime.history(owner, options),
       );
-    }),
-    jobs: Effect.fn("Bots.jobs")(function* (
-      agentId: string,
-      kind: JobKindName,
-    ) {
-      const owner = yield* lookup.agent(agentId);
-
-      return yield* pi(() => runtime.jobs(owner, kind));
-    }),
-    jobHistory: Effect.fn("Bots.jobHistory")(function* (
-      agentId: string,
-      kind: JobKindName,
-      name: string,
-      options: PageOptions,
-    ) {
-      const owner = yield* lookup.agent(agentId);
-      return yield* pi(() => runtime.jobHistory(owner, kind, name, options));
     }),
     attachment: (agentId: string, entryId: string, index: number) =>
       withAgent(agentId, (owner) => runtime.attachment(owner, entryId, index)),

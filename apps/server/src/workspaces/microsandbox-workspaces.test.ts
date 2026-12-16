@@ -496,7 +496,7 @@ except OSError: print('none')"`,
       await Effect.runPromise(second.close());
     }
   }, 180_000);
-  test("the guest has the programs Crumble, desktop jobs, and skills call", async () => {
+  test("the guest has the programs Crumble, computer use, and skills call", async () => {
     const missing = await sh(
       env(),
       `. /run/crumble-desktop.env 2>/dev/null; for c in ${[...GUEST_PROGRAMS, ...DESKTOP_PROGRAMS].join(" ")}; do command -v "$c" >/dev/null || echo "$c"; done`,

@@ -32,10 +32,6 @@ const providerId = z
 
 const modelId = z.string().trim().min(1).max(MAX_MODEL_ID_CHARS);
 
-export const modelRef = z.object({ provider: providerId, model: modelId });
-
-const modelChoice = modelRef.nullable().optional();
-
 export const DEFAULT_BOT_INSTRUCTIONS =
   "You are a thoughtful, capable personal assistant.";
 
@@ -67,7 +63,6 @@ export const agentInput = z.object({
       maxOutputTokens: z.number().int().min(1).max(1_000_000).optional(),
     })
     .optional(),
-  desktopModel: modelChoice,
 });
 
 export const expectedProfileRevision = z
@@ -77,11 +72,10 @@ export const expectedProfileRevision = z
 
 export type AgentInput = z.infer<typeof agentInput>;
 
-export type Agent = Omit<AgentInput, "avatar" | "desktopModel" | "memory"> & {
+export type Agent = Omit<AgentInput, "avatar" | "memory"> & {
   avatar: z.infer<typeof avatarDefinitionSchema>;
   profileRevision?: string | undefined;
   memory: string;
-  desktopModel?: NonNullable<AgentInput["desktopModel"]>;
   id: string;
   createdAt: string;
   updatedAt: string;

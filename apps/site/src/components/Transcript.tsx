@@ -932,7 +932,7 @@ function Terminal({
     <div className={cx(wide, windowFrame)}>
       <div className={titleBar}>
         <Lights />
-        <span>Juniper’s workspace · coding job</span>
+        <span>Juniper’s workspace · terminal</span>
       </div>
       <div className={terminal}>
         {lines.slice(0, shown).map((line) => (

@@ -35,9 +35,6 @@
         "executionId": {
           "type": "string"
         },
-        "jobName": {
-          "type": "string"
-        },
         "waitingFor": {
           "type": "string",
           "enum": [

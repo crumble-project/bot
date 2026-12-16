@@ -19,8 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, randomId } from "@/lib/utils";
-import { capabilitiesQuery } from "./api";
-import type { BotInput, Capabilities } from "./api";
+import type { BotInput } from "./api";
 import { mcpServersQuery } from "@/features/integrations/api";
 import type { McpServer } from "@/features/integrations/api";
 import { modelsQuery, providersQuery } from "@/features/providers/api";
@@ -312,14 +311,8 @@ function useBotModel(
 function initialAccess({
   mcpServers = [],
   webSearchProvider = null,
-  desktopModel,
 }: Partial<BotInput> = {}) {
-  return {
-    mcpServers,
-    webSearchProvider,
-    desktopProvider: desktopModel?.provider ?? "",
-    desktopModel: desktopModel?.model ?? "",
-  };
+  return { mcpServers, webSearchProvider };
 }
 
 function useBotAccess(initial?: BotInput) {
@@ -330,18 +323,11 @@ function useBotAccess(initial?: BotInput) {
     start.webSearchProvider,
   );
 
-  const [desktopProvider, setDesktopProvider] = useState(start.desktopProvider);
-  const [desktopModel, setDesktopModel] = useState(start.desktopModel);
-
   return {
     mcpServers,
     setMcpServers,
     webSearchProvider,
     setWebSearchProvider,
-    desktopProvider,
-    setDesktopProvider,
-    desktopModel,
-    setDesktopModel,
   };
 }
 
@@ -353,52 +339,6 @@ function toggle(list: Array<string>, item: string, on: boolean) {
 
 function isConfigured(providers: Array<Provider>, id: string) {
   return providers.find((each) => each.provider === id)?.configured ?? false;
-}
-
-function DesktopModelFields({
-  providers,
-  access,
-}: {
-  providers: Array<Provider>;
-  access: ReturnType<typeof useBotAccess>;
-}) {
-  const { desktopProvider, setDesktopProvider, desktopModel, setDesktopModel } =
-    access;
-
-  return (
-    <div className="flex flex-col gap-4 bg-muted/30 py-3 pr-3 pl-8">
-      <Field>
-        <FieldLabel htmlFor="desktop-provider">Desktop job provider</FieldLabel>
-        <FieldDescription>
-          The model this bot&apos;s desktop jobs run with. Without one, they use
-          the chat model.
-        </FieldDescription>
-        <ProviderSelect
-          id="desktop-provider"
-          providers={providers}
-          value={desktopProvider}
-          placeholder="Same as the bot"
-          onChange={(next) => {
-            setDesktopProvider(next);
-            setDesktopModel("");
-          }}
-        />
-      </Field>
-      {desktopProvider && (
-        <Field>
-          <FieldLabel htmlFor="desktop-model">Desktop job model</FieldLabel>
-          <ModelField
-            key={desktopProvider}
-            id="desktop-model"
-            provider={desktopProvider}
-            configured={isConfigured(providers, desktopProvider)}
-            value={desktopModel}
-            onChange={setDesktopModel}
-          />
-        </Field>
-      )}
-    </div>
-  );
 }
 
 function IntegrationsSection({
@@ -628,7 +568,7 @@ function botInput(
   const { avatar, name, description, instructions, memory } = details;
 
   const { provider, model, level } = selection;
-  const { mcpServers, desktopProvider, desktopModel } = access;
+  const { mcpServers } = access;
 
   return {
     name: name.trim(),
@@ -641,10 +581,6 @@ function botInput(
     inference: { ...initial?.inference, thinkingLevel: level },
     webSearchProvider: access.webSearchProvider,
     mcpServers: [...mcpServers].sort(),
-    desktopModel:
-      desktopProvider && desktopModel.trim()
-        ? { provider: desktopProvider, model: desktopModel.trim() }
-        : undefined,
   };
 }
 
@@ -808,7 +744,6 @@ function setupProblems(fields: ReturnType<typeof useBotFields>) {
 function BotFieldSections({
   fields: { botId, providers, details, selection, access },
   formId,
-  capabilities,
   servers,
   includeSettingsLinks,
   tab,
@@ -816,7 +751,6 @@ function BotFieldSections({
 }: {
   fields: ReturnType<typeof useBotFields>;
   formId: string;
-  capabilities: Capabilities | undefined;
   servers: Array<McpServer>;
   includeSettingsLinks: boolean;
   tab: BotTab;
@@ -853,9 +787,6 @@ function BotFieldSections({
       >
         <ModelSettings providers={providers} selection={selection} />
         <div className="flex flex-col divide-y rounded-lg border">
-          {capabilities?.desktop && (
-            <DesktopModelFields providers={providers} access={access} />
-          )}
           <WebSearchProviderField formId={formId} access={access} />
           <IntegrationsSection
             botId={botId}
@@ -900,7 +831,6 @@ export function BotFields({
   failed?: boolean;
   includeSettingsLinks?: boolean;
 }) {
-  const capabilities = useQuery(capabilitiesQuery).data;
   const servers = useQuery(mcpServersQuery).data ?? [];
   const [tab, setTab] = useState<BotTab>("profile");
   const [attempted, setAttempted] = useState(false);
@@ -950,7 +880,6 @@ export function BotFields({
       <BotFieldSections
         fields={fields}
         formId={formId}
-        capabilities={capabilities}
         servers={servers}
         includeSettingsLinks={includeSettingsLinks}
         tab={tab}

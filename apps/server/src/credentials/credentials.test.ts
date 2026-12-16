@@ -100,7 +100,7 @@ test("saving a requested credential answers the request with a notice to the bot
   expect(notices).toEqual([
     {
       agentId,
-      text: "The owner saved credential ACME_TOKEN for api.acme.com. Coding jobs see it as $ACME_TOKEN.",
+      text: "The owner saved credential ACME_TOKEN for api.acme.com. Your shell commands see it as $ACME_TOKEN.",
       requestId: expect.stringMatching(/^credential:ACME_TOKEN:/),
     },
   ]);
@@ -289,7 +289,7 @@ test("answering a credential request with a reference starts the bot turn", asyn
   );
 
   expect(notices.map((notice) => notice.text)).toEqual([
-    "The owner saved credential ACME_TOKEN for api.acme.com. Coding jobs see it as $ACME_TOKEN.",
+    "The owner saved credential ACME_TOKEN for api.acme.com. Your shell commands see it as $ACME_TOKEN.",
   ]);
   expect(store.listCredentialRequests(agentId)).toEqual([]);
   stop();
