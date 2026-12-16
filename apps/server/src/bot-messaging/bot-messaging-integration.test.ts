@@ -1,13 +1,7 @@
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createModels, type Message } from "@earendil-works/pi-ai";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-} from "@earendil-works/pi-ai/providers/faux";
 import { AgentRuntime } from "../bots/runtime";
 import { Store } from "../../test/support/store";
 import { standaloneBots } from "../bots/bots-test-support";
@@ -15,8 +9,16 @@ import { coordinationExtension } from "./coordination";
 import { standaloneMessaging } from "./bot-messaging-test-support";
 import { accessOf, noServices } from "../shared/runner";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import {
+  axonTest,
+  callTool,
+  say,
+  scriptedAxon,
+} from "../../test/support/runtime";
+import { until } from "../../test/support/until";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 
-test.each(["ask_bot", "delegate"] as const)(
+axonTest.each(["ask_bot", "delegate"] as const)(
   "a real %s turn exposes only the other bot's answer",
   async (tool) => {
     const dir = mkdtempSync(join(tmpdir(), "bot-messaging-e2e-"));
@@ -24,84 +26,34 @@ test.each(["ask_bot", "delegate"] as const)(
     const targetId = "00000000-0000-4000-8000-000000000112";
 
     try {
-      const sourceFaux = fauxProvider({
-        provider: "faux-source",
-        models: [{ id: "test" }],
-      });
-
-      sourceFaux.setResponses([
-        (context) => {
-          expect(JSON.stringify(context.messages)).toContain(
-            "private source memory",
-          );
-
-          return fauxAssistantMessage(
-            fauxToolCall(
-              tool,
-              tool === "ask_bot"
-                ? {
-                    recipient: "@Bot2",
-                    message: "How do you feel?",
-                  }
-                : {
-                    agentId: targetId,
-                    task: "How do you feel?",
-                  },
-            ),
-            { stopReason: "toolUse" },
-          );
-        },
-        ...(tool === "delegate"
-          ? [
-              (context: { messages: Message[] }) => {
-                const result = context.messages.findLast(
-                  (message) => message.role === "toolResult",
-                );
-                if (!result || !Array.isArray(result.content))
-                  throw new Error("Missing delegation receipt");
-                const text = result.content
-                  .flatMap((block) =>
-                    block.type === "text" ? [block.text] : [],
-                  )
-                  .join("");
-                const receipt = JSON.parse(text);
-                return fauxAssistantMessage(
-                  fauxToolCall("delegation_status", {
-                    executionId: receipt.executionId,
-                    waitSeconds: 1,
-                  }),
-                  { stopReason: "toolUse" },
-                );
-              },
-            ]
-          : []),
-        (context) => {
-          expect(JSON.stringify(context.messages)).toContain("I feel fine.");
-
-          return fauxAssistantMessage("Bot2 says it feels fine.");
-        },
+      // The source bot's process starts first, the target's when the
+      // source's message reaches it.
+      const scripted = scriptedAxon([
+        [
+          callTool(
+            "m1",
+            tool,
+            tool === "ask_bot"
+              ? { recipient: "@Bot2", message: "How do you feel?" }
+              : { agentId: targetId, task: "How do you feel?" },
+          ),
+          say("Bot2 says it feels fine."),
+        ],
+        [say("I feel fine.")],
       ]);
+      const results: Array<string> = [];
+      const spied = (group: BotToolGroup): BotToolGroup => ({
+        ...group,
+        tools: (group.tools ?? []).map((each) => ({
+          ...each,
+          execute: async (args, call, context) => {
+            const result = await each.execute(args, call, context);
+            results.push(JSON.stringify(result.output));
 
-      const targetFaux = fauxProvider({
-        provider: "faux-target",
-        models: [{ id: "test" }],
+            return result;
+          },
+        })),
       });
-
-      let targetCalls = 0;
-      targetFaux.setResponses([
-        (context) => {
-          targetCalls++;
-          expect(JSON.stringify(context.messages)).not.toContain(
-            "private source memory",
-          );
-
-          return fauxAssistantMessage("I feel fine.");
-        },
-      ]);
-
-      const models = createModels();
-      models.setProvider(sourceFaux.provider);
-      models.setProvider(targetFaux.provider);
 
       const store = new Store(dir);
 
@@ -111,7 +63,7 @@ test.each(["ask_bot", "delegate"] as const)(
           description: "",
           instructions: "Ask when needed",
           memory: "private source memory",
-          provider: "faux-source" as any,
+          provider: "faux" as any,
           model: "test",
           tools: ["delegate"],
           mcpServers: [],
@@ -125,7 +77,7 @@ test.each(["ask_bot", "delegate"] as const)(
           name: "Bot2",
           description: "",
           instructions: "Answer honestly",
-          provider: "faux-target" as any,
+          provider: "faux" as any,
           model: "test",
           tools: [],
           mcpServers: [],
@@ -138,9 +90,9 @@ test.each(["ask_bot", "delegate"] as const)(
       const runtime = new AgentRuntime(
         dir,
         runtimeCallbacks({
-          models,
-          extensions: (agent) => [
-            coordinationExtension(agent, standaloneMessaging(service)),
+          axon: scripted.axon,
+          toolGroups: (agent) => [
+            spied(coordinationExtension(agent, standaloneMessaging(service))),
           ],
         }),
       );
@@ -154,9 +106,15 @@ test.each(["ask_bot", "delegate"] as const)(
       );
 
       await runtime.wait(execution.submissionId!, source);
-      expect(targetCalls).toBe(1);
+      await until(() => store.listExecutions(targetId)[0]?.status === "done");
+      expect(scripted.launches).toHaveLength(2);
+      expect(scripted.prompts()[0]).toContain("private source memory");
+      expect(scripted.prompts()[1]).not.toContain("private source memory");
       expect(store.listExecutions(targetId)).toHaveLength(1);
       const targetExecution = store.listExecutions(targetId)[0]!;
+      expect(results[0]).toContain(
+        tool === "ask_bot" ? "I feel fine." : targetExecution.id,
+      );
 
       const sent = {
         executionId: targetExecution.id,
@@ -247,7 +205,10 @@ test.each(["ask_bot", "delegate"] as const)(
         ),
       ).toHaveLength(2);
       await runtime.close();
-      const reopened = new AgentRuntime(dir, runtimeCallbacks({ models }));
+      const reopened = new AgentRuntime(
+        dir,
+        runtimeCallbacks({ axon: scripted.axon }),
+      );
 
       try {
         const persisted = (await reopened.history(source)).messages.filter(

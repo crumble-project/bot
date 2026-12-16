@@ -1,5 +1,4 @@
 import { createModels } from "@earendil-works/pi-ai";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { Store } from "../support/store";
 import { AgentRuntime } from "../../src/bots/runtime";
@@ -16,8 +15,6 @@ const faux = fauxProvider({
   provider: "faux",
   models: [{ id: "crash-model" }],
 });
-
-faux.setResponses([() => new Promise<AssistantMessage>(() => {})]);
 
 const models = createModels();
 
@@ -39,7 +36,19 @@ const agent = store.createAgent(
   "00000000-0000-4000-8000-000000000301",
 );
 
-const runtime = new AgentRuntime(dir, runtimeCallbacks({ models }));
+// The turn never starts, so the process dies with it in flight.
+const runtime = new AgentRuntime(
+  dir,
+  runtimeCallbacks({
+    models,
+    axon: {
+      bin: "axon",
+      settings: { get: async () => undefined, set: async () => {} },
+      scriptedModel: () => ({ replies: [] }),
+      start: () => new Promise(() => {}),
+    },
+  }),
+);
 const service = standaloneBots(store, runtime);
 const conversation = await service.chat(agent.id);
 

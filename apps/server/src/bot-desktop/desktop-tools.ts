@@ -1,4 +1,3 @@
-import { defineExtension } from "@earendil-works/pi-durable";
 import { Effect, Layer, Option } from "effect";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
 import { runnerOf } from "../shared/runner";
@@ -54,7 +53,7 @@ export const desktopTools = Layer.effectDiscard(
     yield* (yield* BotExtensions).register(
       ExtensionPosition.desktop,
       (agent) => [
-        defineExtension({
+        {
           name: DESKTOP_TOOLS,
           tools: [
             computerUseTool({
@@ -74,7 +73,7 @@ export const desktopTools = Layer.effectDiscard(
                 ),
             }),
           ],
-        }),
+        },
       ],
     );
   }),

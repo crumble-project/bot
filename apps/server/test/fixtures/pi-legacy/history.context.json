@@ -1,0 +1,528 @@
+{
+  "head": {
+    "kind": "pi.compaction",
+    "model": [
+      {
+        "role": "user",
+        "content": "Summary of earlier chat",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 29,
+    "conversationId": 1,
+    "head": 13
+  },
+  "entries": [
+    {
+      "kind": "pi.compaction",
+      "model": [
+        {
+          "role": "user",
+          "content": "Summary of earlier chat",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 29,
+      "conversationId": 1,
+      "head": 13
+    },
+    {
+      "kind": "pi.assistant",
+      "model": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "c1",
+              "name": "lookup",
+              "arguments": {
+                "q": "c1"
+              }
+            },
+            {
+              "type": "toolCall",
+              "id": "c2",
+              "name": "lookup",
+              "arguments": {
+                "q": "c2"
+              }
+            }
+          ],
+          "api": "faux",
+          "provider": "faux",
+          "model": "test",
+          "usage": {
+            "input": 3,
+            "output": 4,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 7,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "toolUse",
+          "timestamp": 1760000000007
+        }
+      ],
+      "id": 13,
+      "conversationId": 1
+    },
+    {
+      "kind": "pi.tool-result",
+      "model": [
+        {
+          "role": "toolResult",
+          "toolCallId": "c2",
+          "toolName": "lookup",
+          "content": [
+            {
+              "type": "text",
+              "text": "result c2"
+            }
+          ],
+          "isError": false,
+          "timestamp": 1760000000009
+        },
+        {
+          "role": "toolResult",
+          "toolCallId": "c1",
+          "toolName": "lookup",
+          "content": [
+            {
+              "type": "text",
+              "text": "result c1"
+            }
+          ],
+          "isError": false,
+          "timestamp": 1760000000009
+        }
+      ],
+      "id": 15,
+      "conversationId": 1
+    },
+    {
+      "kind": "pi.assistant",
+      "model": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "A cat."
+            }
+          ],
+          "api": "faux",
+          "provider": "faux",
+          "model": "test",
+          "usage": {
+            "input": 3,
+            "output": 4,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 7,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": 1760000000005
+        }
+      ],
+      "id": 17,
+      "conversationId": 1
+    },
+    {
+      "kind": "crumble.message",
+      "data": {
+        "requestId": "r2",
+        "text": "Thanks",
+        "replyTo": "bot:9"
+      },
+      "model": [
+        {
+          "role": "user",
+          "content": "Thanks",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 19,
+      "conversationId": 1
+    },
+    {
+      "kind": "crumble.message",
+      "data": {
+        "requestId": "r3",
+        "text": "omit me"
+      },
+      "model": [
+        {
+          "role": "user",
+          "content": "omit me",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 21,
+      "conversationId": 1
+    },
+    {
+      "kind": "crumble.message",
+      "data": {
+        "requestId": "r4",
+        "text": "replace me"
+      },
+      "model": [
+        {
+          "role": "user",
+          "content": "replace me",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 23,
+      "conversationId": 1
+    },
+    {
+      "kind": "pi.assistant",
+      "model": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "failed"
+            }
+          ],
+          "api": "faux",
+          "provider": "faux",
+          "model": "test",
+          "usage": {
+            "input": 3,
+            "output": 4,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 7,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "error",
+          "timestamp": 1760000000005
+        }
+      ],
+      "id": 25,
+      "conversationId": 1
+    },
+    {
+      "kind": "pi.edit",
+      "edits": [
+        {
+          "target": 21,
+          "action": "omit"
+        },
+        {
+          "target": 23,
+          "action": "replace",
+          "messages": [
+            {
+              "role": "user",
+              "content": "replaced",
+              "timestamp": 1760000000000
+            }
+          ]
+        }
+      ],
+      "id": 27,
+      "conversationId": 1
+    },
+    {
+      "kind": "crumble.bot-message",
+      "data": {
+        "content": "hi from other bot",
+        "communication": {
+          "kind": "message"
+        }
+      },
+      "id": 31,
+      "conversationId": 1
+    },
+    {
+      "kind": "crumble.message",
+      "data": {
+        "requestId": "r5",
+        "text": "after compaction"
+      },
+      "model": [
+        {
+          "role": "user",
+          "content": "after compaction",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 33,
+      "conversationId": 1
+    }
+  ],
+  "contributions": [
+    [
+      {
+        "role": "user",
+        "content": "Summary of earlier chat",
+        "timestamp": 1760000000000
+      }
+    ],
+    [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "c1",
+            "name": "lookup",
+            "arguments": {
+              "q": "c1"
+            }
+          },
+          {
+            "type": "toolCall",
+            "id": "c2",
+            "name": "lookup",
+            "arguments": {
+              "q": "c2"
+            }
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": 1760000000007
+      }
+    ],
+    [
+      {
+        "role": "toolResult",
+        "toolCallId": "c2",
+        "toolName": "lookup",
+        "content": [
+          {
+            "type": "text",
+            "text": "result c2"
+          }
+        ],
+        "isError": false,
+        "timestamp": 1760000000009
+      },
+      {
+        "role": "toolResult",
+        "toolCallId": "c1",
+        "toolName": "lookup",
+        "content": [
+          {
+            "type": "text",
+            "text": "result c1"
+          }
+        ],
+        "isError": false,
+        "timestamp": 1760000000009
+      }
+    ],
+    [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "A cat."
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    [
+      {
+        "role": "user",
+        "content": "Thanks",
+        "timestamp": 1760000000000
+      }
+    ],
+    [],
+    [
+      {
+        "role": "user",
+        "content": "replaced",
+        "timestamp": 1760000000000
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "role": "user",
+        "content": "after compaction",
+        "timestamp": 1760000000000
+      }
+    ]
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": "Summary of earlier chat",
+      "timestamp": 1760000000000
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "toolCall",
+          "id": "c1",
+          "name": "lookup",
+          "arguments": {
+            "q": "c1"
+          }
+        },
+        {
+          "type": "toolCall",
+          "id": "c2",
+          "name": "lookup",
+          "arguments": {
+            "q": "c2"
+          }
+        }
+      ],
+      "api": "faux",
+      "provider": "faux",
+      "model": "test",
+      "usage": {
+        "input": 3,
+        "output": 4,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "totalTokens": 7,
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+        }
+      },
+      "stopReason": "toolUse",
+      "timestamp": 1760000000007
+    },
+    {
+      "role": "toolResult",
+      "toolCallId": "c1",
+      "toolName": "lookup",
+      "content": [
+        {
+          "type": "text",
+          "text": "result c1"
+        }
+      ],
+      "isError": false,
+      "timestamp": 1760000000009
+    },
+    {
+      "role": "toolResult",
+      "toolCallId": "c2",
+      "toolName": "lookup",
+      "content": [
+        {
+          "type": "text",
+          "text": "result c2"
+        }
+      ],
+      "isError": false,
+      "timestamp": 1760000000009
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "A cat."
+        }
+      ],
+      "api": "faux",
+      "provider": "faux",
+      "model": "test",
+      "usage": {
+        "input": 3,
+        "output": 4,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "totalTokens": 7,
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+        }
+      },
+      "stopReason": "stop",
+      "timestamp": 1760000000005
+    },
+    {
+      "role": "user",
+      "content": "Thanks",
+      "timestamp": 1760000000000
+    },
+    {
+      "role": "user",
+      "content": "replaced",
+      "timestamp": 1760000000000
+    },
+    {
+      "role": "user",
+      "content": "after compaction",
+      "timestamp": 1760000000000
+    }
+  ]
+}

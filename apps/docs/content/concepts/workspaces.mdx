@@ -25,8 +25,7 @@ The server must support workspaces before bots can use them. See
 When workspaces are configured, a bot can read and edit files and run shell
 commands directly in its chat. You see each step as tool activity in the
 transcript. Multi-step work, such as API exploration, debugging, and scripts,
-also runs in the chat turn instead of in a background job. On
-[Axon](/self-hosting/configuration#run-bots-on-axon), a text message you send
+also runs in the chat turn instead of in a background job. A text message you send
 while the bot works can redirect the current turn or get a quick answer to a
 side question.
 Chatting alone never starts the machine; the first workspace operation does.
@@ -79,8 +78,7 @@ saves downloads to `/workspace/Downloads`. Thunar deletes files permanently.
 
 Browser sessions and files persist while the workspace disk does.
 
-A bot that runs on [Axon](/self-hosting/configuration#run-bots-on-axon)
-operates the bot desktop directly from its chat, starting the desktop when
+A bot operates the bot desktop directly from its chat, starting the desktop when
 needed. It does so only when answering your own messages: turns that
 automations, events, or other bots start can't operate the desktop.
 

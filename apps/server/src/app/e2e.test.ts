@@ -1,14 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createModels } from "@earendil-works/pi-ai";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-} from "@earendil-works/pi-ai/providers/faux";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import type { AgentRuntimeService } from "../bots/runtime";
-import { agentRuntime } from "../../test/support/runtime";
+import {
+  agentRuntime,
+  axonTest as test,
+  say,
+  scriptedAxon,
+} from "../../test/support/runtime";
 import { Store } from "../../test/support/store";
 import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
@@ -19,7 +21,7 @@ const token = "e".repeat(40);
 const requestId = "00000000-0000-4000-8000-000000000202";
 
 describe("HTTP/runtime persistence", () => {
-  test("submits through the real faux runtime and reopens the same chat", async () => {
+  test("submits through Axon and reopens the same chat", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bot-e2e-"));
 
     const faux = fauxProvider({
@@ -27,7 +29,7 @@ describe("HTTP/runtime persistence", () => {
       models: [{ id: "test-model" }],
     });
 
-    faux.setResponses([fauxAssistantMessage("persisted hello")]);
+    const { axon } = scriptedAxon([[say("persisted hello")]]);
     const models = createModels();
     models.setProvider(faux.provider);
 
@@ -56,7 +58,7 @@ describe("HTTP/runtime persistence", () => {
         delegates: [],
       });
 
-      const runtime = agentRuntime({ models }, { dataDir: dir });
+      const runtime = agentRuntime({ models, axon }, { dataDir: dir });
       const app = makeApp(store, runtime);
 
       const headers = {
@@ -89,7 +91,7 @@ describe("HTTP/runtime persistence", () => {
 
       const reopenedStore = new Store(dir);
 
-      const reopenedRuntime = agentRuntime({ models }, { dataDir: dir });
+      const reopenedRuntime = agentRuntime({ models, axon }, { dataDir: dir });
 
       const reopenedApp = makeApp(reopenedStore, reopenedRuntime);
 

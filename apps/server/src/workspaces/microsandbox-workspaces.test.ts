@@ -12,8 +12,6 @@ import {
   test,
 } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { createEnvConformance } from "@earendil-works/pi-durable/testing";
 import { Effect } from "effect";
 import {
   Sandbox,
@@ -35,6 +33,7 @@ import {
   WORKSPACE_PATH,
 } from "../../workspace-image/guest";
 import { prebuiltTemplate } from "./template-builder";
+import type { WorkspaceEnv } from "./workspace-env";
 import { rootDiskPath } from "./workspace-template";
 import {
   VM_FIRST_BOOT_MS,
@@ -88,7 +87,7 @@ const backendOptions = () => ({
   templateCacheDir: scratch(),
 });
 
-async function sh(env: ExecutionEnv, command: string) {
+async function sh(env: WorkspaceEnv, command: string) {
   let output = "";
 
   const result = await env.exec(
@@ -102,7 +101,7 @@ async function sh(env: ExecutionEnv, command: string) {
   return { exitCode: result.value.exitCode, output: output.trim() };
 }
 
-async function readText(env: ExecutionEnv, file: string) {
+async function readText(env: WorkspaceEnv, file: string) {
   const result = await env.readTextFile(file, BACKGROUND_CONTEXT);
 
   assert(result.ok, result.ok ? "" : result.error.message);
@@ -248,36 +247,160 @@ describe.skipIf(!VM_TESTS)("Microsandbox VM workspaces", () => {
 
   const env = () => workspaces.env("conformance");
 
-  const cases = createEnvConformance({
-    listFiles: true,
-    assertions: {
-      ok: (value, message) =>
-        assert.ok(value, message ?? "expected a truthy value"),
-      strictEqual: (actual, expected) => assert.strictEqual(actual, expected),
-      deepEqual: (actual, expected) => assert.deepStrictEqual(actual, expected),
-      partialDeepEqual: (actual, expected) =>
-        assert.partialDeepStrictEqual(actual, expected),
-      greaterThan: (actual, expected) =>
-        assert.ok(actual > expected, `${actual} > ${expected}`),
-      rejects: (operation, messageIncludes) =>
-        assert.rejects(operation, (error) =>
-          String(error instanceof Error ? error.message : error).includes(
-            messageIncludes,
-          ),
-        ),
-    },
-    withEnv: async (use) => {
-      await sh(env(), `find ${WORKSPACE_PATH} -mindepth 1 -delete`);
-      await use(env());
-    },
-  });
+  const clean = () => sh(env(), `find ${WORKSPACE_PATH} -mindepth 1 -delete`);
+  const file = (name: string) => `${WORKSPACE_PATH}/${name}`;
 
-  for (const conformance of cases)
-    test(
-      `env conformance: ${conformance.name}`,
-      () => conformance.run(),
-      conformance.timeoutMs ?? 60_000,
+  test("the workspace reads, writes, and appends files, by stream too", async () => {
+    await clean();
+    const bytes = new Uint8Array([0, 1, 2, 255]);
+    const binary = file("dir/data.bin");
+
+    assert(
+      (
+        await env().createDir(
+          file("dir"),
+          { recursive: true },
+          BACKGROUND_CONTEXT,
+        )
+      ).ok,
     );
+    assert((await env().writeFile(binary, bytes, BACKGROUND_CONTEXT)).ok);
+    assert(
+      (await env().appendFile(binary, new Uint8Array([7]), BACKGROUND_CONTEXT))
+        .ok,
+    );
+    assert(
+      (await env().writeFile(file("text.txt"), "héllo", BACKGROUND_CONTEXT)).ok,
+    );
+
+    expect(await readText(env(), file("text.txt"))).toBe("héllo");
+    expect(await env().readBinaryFile(binary, BACKGROUND_CONTEXT)).toEqual({
+      ok: true,
+      value: new Uint8Array([0, 1, 2, 255, 7]),
+    });
+
+    const reader = await env().openBinaryReader(
+      binary,
+      undefined,
+      BACKGROUND_CONTEXT,
+    );
+    assert(reader.ok);
+    const info = await reader.value.info(BACKGROUND_CONTEXT);
+    assert(info.ok);
+    expect(info.value).toMatchObject({ kind: "file", size: 5 });
+    expect(await reader.value.read(1, 3, BACKGROUND_CONTEXT)).toEqual({
+      ok: true,
+      value: new Uint8Array([1, 2, 255]),
+    });
+    expect(await reader.value.read(5, 8, BACKGROUND_CONTEXT)).toEqual({
+      ok: true,
+      value: new Uint8Array(),
+    });
+    await reader.value.close(BACKGROUND_CONTEXT);
+  }, 60_000);
+
+  test("the workspace reports missing files, directories, and symbolic links by code", async () => {
+    await clean();
+    await sh(
+      env(),
+      `mkdir -p ${file("dir/sub")} && echo x > ${file("dir/a.txt")} && ln -s dir/a.txt ${file("link")}`,
+    );
+
+    const missing = await env().readTextFile(
+      file("missing"),
+      BACKGROUND_CONTEXT,
+    );
+    expect(missing.ok ? undefined : missing.error.code).toBe("not_found");
+
+    const directory = await env().openBinaryReader(
+      file("dir"),
+      undefined,
+      BACKGROUND_CONTEXT,
+    );
+    expect(directory.ok ? undefined : directory.error.code).toBe(
+      "is_directory",
+    );
+
+    const link = await env().fileInfo(file("link"), BACKGROUND_CONTEXT);
+    assert(link.ok);
+    expect(link.value.kind).toBe("symlink");
+    expect(
+      (
+        await env().openBinaryReader(
+          file("link"),
+          { noFollow: true },
+          BACKGROUND_CONTEXT,
+        )
+      ).ok,
+    ).toBe(false);
+    expect(await env().canonicalPath(file("link"), BACKGROUND_CONTEXT)).toEqual(
+      {
+        ok: true,
+        value: file("dir/a.txt"),
+      },
+    );
+
+    const listing = await env().openDirReader(file("dir"), BACKGROUND_CONTEXT);
+    assert(listing.ok);
+    const page = await listing.value.next(10, BACKGROUND_CONTEXT);
+    assert(page.ok);
+    expect(page.value.done).toBe(true);
+    expect(
+      page.value.entries.map(({ name, kind }) => [name, kind]).toSorted(),
+    ).toEqual([
+      ["a.txt", "file"],
+      ["sub", "directory"],
+    ]);
+    await listing.value.close(BACKGROUND_CONTEXT);
+  }, 60_000);
+
+  test("a command runs in its working directory with its environment, streams its output, and returns its exit code", async () => {
+    await clean();
+    await sh(env(), `mkdir -p ${file("here")}`);
+    const streams: Array<[string, string]> = [];
+
+    const result = await env().exec(
+      ["/bin/sh", "-c", 'pwd; echo "$GREETING" >&2; exit 3'],
+      {
+        cwd: file("here"),
+        env: { GREETING: "hi" },
+        onOutput: (text, _context, info) => streams.push([info.stream, text]),
+      },
+      BACKGROUND_CONTEXT,
+    );
+
+    expect(result).toEqual({ ok: true, value: { exitCode: 3 } });
+    expect(
+      streams
+        .filter(([stream]) => stream === "stdout")
+        .map(([, text]) => text)
+        .join(""),
+    ).toBe(`${file("here")}\n`);
+    expect(
+      streams
+        .filter(([stream]) => stream === "stderr")
+        .map(([, text]) => text)
+        .join(""),
+    ).toBe("hi\n");
+  }, 60_000);
+
+  test("a command stops at its timeout or when its context aborts", async () => {
+    const timedOut = await env().exec(
+      "sleep 30",
+      { timeout: 1 },
+      BACKGROUND_CONTEXT,
+    );
+    expect(timedOut.ok ? undefined : timedOut.error.code).toBe("timeout");
+
+    const abort = new AbortController();
+    const running = env().exec("sleep 30", undefined, {
+      ...BACKGROUND_CONTEXT,
+      abortSignal: abort.signal,
+    });
+    setTimeout(() => abort.abort(), 500);
+    const aborted = await running;
+    expect(aborted.ok ? undefined : aborted.error.code).toBe("aborted");
+  }, 60_000);
 
   test("every boot allows memory overcommit, and Node is on the path", async () => {
     expect(await sh(env(), "cat /proc/sys/vm/overcommit_memory")).toEqual({

@@ -1,0 +1,933 @@
+[
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "r1",
+      "text": "hello on Pi"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "hello on Pi",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 7,
+    "conversationId": 1
+  },
+  {
+    "kind": "pi.assistant",
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "hi from Pi"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 9,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a0",
+      "text": "axon 0",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 0",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 11,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a0",
+      "text": "reply 0",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 0"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 13,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a1",
+      "text": "axon 1",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 1",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 15,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a1",
+      "text": "reply 1",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 1"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 17,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a2",
+      "text": "axon 2",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 2",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 19,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a2",
+      "text": "reply 2",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 2"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 21,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a3",
+      "text": "axon 3",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 3",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 23,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a3",
+      "text": "reply 3",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 3"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 25,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a4",
+      "text": "axon 4",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 4",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 27,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a4",
+      "text": "reply 4",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 4"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 29,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a5",
+      "text": "axon 5",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 5",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 31,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a5",
+      "text": "reply 5",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 5"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 33,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a6",
+      "text": "axon 6",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 6",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 35,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a6",
+      "text": "reply 6",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 6"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 37,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a7",
+      "text": "axon 7",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 7",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 39,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a7",
+      "text": "reply 7",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 7"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 41,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a8",
+      "text": "axon 8",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 8",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 43,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a8",
+      "text": "reply 8",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 8"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 45,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a9",
+      "text": "axon 9",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 9",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 47,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a9",
+      "text": "reply 9",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 9"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 49,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a10",
+      "text": "axon 10",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 10",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 51,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a10",
+      "text": "reply 10",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 10"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 53,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a11",
+      "text": "axon 11",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon 11",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 55,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a11",
+      "text": "reply 11",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "reply 11"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 57,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "a-last",
+      "text": "axon last",
+      "engine": "axon"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "axon last",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 59,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.axon-reply",
+    "data": {
+      "requestId": "a-last",
+      "text": "last reply",
+      "outcome": "completed",
+      "tools": [],
+      "axonEntryIds": [],
+      "timestamp": 1760000000000
+    },
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "last reply"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 61,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "r2",
+      "text": "back on Pi",
+      "replyTo": "bot:7"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "back on Pi",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 63,
+    "conversationId": 1
+  },
+  {
+    "kind": "pi.edit",
+    "edits": [
+      {
+        "target": 7,
+        "action": "replace",
+        "messages": [
+          {
+            "role": "user",
+            "content": "hello, edited",
+            "timestamp": 1760000000000
+          }
+        ]
+      }
+    ],
+    "id": 65,
+    "conversationId": 1
+  },
+  {
+    "kind": "pi.assistant",
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "welcome back"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    "id": 67,
+    "conversationId": 1
+  },
+  {
+    "kind": "pi.compaction",
+    "model": [
+      {
+        "role": "user",
+        "content": "summary after rollback",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 69,
+    "conversationId": 1,
+    "head": 63
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "r3",
+      "text": "newest",
+      "replyTo": "bot:63"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "newest",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 71,
+    "conversationId": 1
+  }
+]

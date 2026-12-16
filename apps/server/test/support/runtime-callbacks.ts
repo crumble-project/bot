@@ -22,6 +22,6 @@ export const runtimeCallbacks = (
   resolveFiles: (_agentId, ids) =>
     Effect.succeed(ids.map((id) => ({ file: { id, deleted: true as const } }))),
   existingFiles: () => Effect.succeed(new Set()),
-  extensions: () => [],
+  toolGroups: () => [],
   ...overrides,
 });

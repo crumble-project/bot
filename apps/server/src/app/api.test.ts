@@ -1633,7 +1633,6 @@ describe("MCP server tokens from a password manager", () => {
       oauthClient: undefined,
       failure: () => null,
       extensionsForAgent: async () => [],
-      codemodeNamespaces: () => [],
       disconnect: (serverId) =>
         Effect.sync(() => {
           disconnected.push(serverId);

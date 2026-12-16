@@ -1,10 +1,10 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { Effect, Layer } from "effect";
 import { Plugins, pluginWebSearchProviders } from "../plugins/plugins";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
+import { defineBotTool } from "../bot-ports/bot-tools";
 import { isPublicAddress } from "../shared/public-address";
 import {
   defaultProvider,
@@ -85,7 +85,7 @@ const extractPage = Effect.fnUntraced(function* (
 });
 
 const searchTool = (search: WebSearch, bot: string) =>
-  defineTool({
+  defineBotTool({
     name: WEB_SEARCH_TOOL_NAME,
     description:
       "Search the web for current information. Returns titles, links, dates, and short excerpts. Use web_extract to read a result in full. Cite each fact you take from a page right after it with a Markdown link labeled source, such as [source](https://en.wikipedia.org/wiki/Bun_(software)). Give any link you want the owner to open descriptive text instead.",
@@ -100,8 +100,6 @@ const searchTool = (search: WebSearch, bot: string) =>
       after: date,
       before: date,
     }),
-    callers: ["model"],
-    replay: "safe",
     execute: async (input, _api, context) => {
       const results = await Effect.runPromise(
         search({ ...input, limit: input.limit ?? 5 }, bot),
@@ -128,7 +126,7 @@ const searchTool = (search: WebSearch, bot: string) =>
   });
 
 const extractTool = (extract: WebExtract) =>
-  defineTool({
+  defineBotTool({
     name: WEB_EXTRACT_TOOL_NAME,
     description:
       "Read web pages as text. Give the full http or https links, up to 5. Cite each fact you take from a page right after it with a Markdown link labeled source, such as [source](https://en.wikipedia.org/wiki/Bun_(software)). Give any link you want the owner to open descriptive text instead.",
@@ -138,8 +136,6 @@ const extractTool = (extract: WebExtract) =>
         maxItems: 5,
       }),
     }),
-    callers: ["model"],
-    replay: "safe",
     execute: async ({ urls }, _api, context) => {
       const pages = await Effect.runPromise(
         Effect.forEach(urls, (url) => extractPage(url, extract), {
@@ -215,13 +211,13 @@ export const configuredWebSearchTools = Layer.effectDiscard(
         );
 
       return [
-        defineExtension({
+        {
           name: "web-search",
           tools: [
             ...(available.search ? [searchTool(search, agent.id)] : []),
             ...(available.extract ? [extractTool(extract)] : []),
           ],
-        }),
+        },
       ];
     });
   }),

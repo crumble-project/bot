@@ -1,14 +1,17 @@
-import type { UsageState } from "@earendil-works/pi-durable";
+type Usage = { totalTokens: number; cost: { total: number } };
+
+type Bucket = Record<string, Usage>;
+
+// A bot's token and cost totals, keyed by `provider/model` and by tool name.
+export type UsageState = { models: Bucket; tools: Bucket };
 
 type Totals = { tokens: number; cost: number };
-
-type Bucket = UsageState["models"];
 
 const sum = (states: ReadonlyArray<UsageState>, bucket: keyof UsageState) => {
   const totals = new Map<string, Totals>();
 
   for (const state of states) {
-    for (const [key, usage] of Object.entries<Bucket[string]>(state[bucket])) {
+    for (const [key, usage] of Object.entries<Usage>(state[bucket])) {
       const total = totals.get(key) ?? { tokens: 0, cost: 0 };
 
       total.tokens += usage.totalTokens;

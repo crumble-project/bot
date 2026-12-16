@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-> With an [Axon binary](/self-hosting/configuration#run-bots-on-axon) configured, Soma bots use Axon unless excluded. Other bots use Pi. Bots work directly in their workspaces.
+> Bot turns run on [Axon](/self-hosting/configuration#run-bots-on-axon), which replaces Pi Durable for bot chat. New turns need `CRUMBLE_AXON_BIN` and a Soma model; reading history needs neither. Other features may still use Pi SDK packages. Bots work directly in their workspaces.
 
 The server (`apps/server`) is one Bun process that serves the `/v1` API and the
 web app (`apps/web`). Inside it, each account runs in its own private runtime
@@ -20,10 +20,9 @@ flowchart TD
   API --> Services["Effect services<br/>Bots, BotRuntime, Scheduler"]
   Services --> Product["Product SQLite<br/>store.sqlite via Drizzle<br/>bot settings,<br/>schedules, credentials, changes"]
   Services --> Profiles["Profile folders<br/>bot identity, instructions, memory"]
-  Services --> Pi["Pi Durable: Pi chats and migration"]
-  Services --> Axon["Axon: execution with Crumble chat logs"]
-  Axon --> Workspaces
-  Pi --> Workspaces["MachineWorkspaces<br/>Microsandbox microVM,<br/>credential proxy and Xvnc"]
+  Services --> ChatLog["Crumble chat logs<br/>one-way import of Pi stores"]
+  Services --> Axon["Axon: bot turn execution"]
+  Axon --> Workspaces["MachineWorkspaces<br/>Microsandbox microVM,<br/>credential proxy and Xvnc"]
 ```
 
 ## On Disk
@@ -44,8 +43,9 @@ CRUMBLE_DATA_DIR/
         │       ├── MEMORY.md
         │       └── avatar.json
         └── agents/
-            ├── chat-log/BOT_ID.sqlite    Crumble transcript for Axon bots
-            └── BOT_ID.sqlite             Pi store
+            ├── chat-log/BOT_ID.sqlite    Crumble chat log, the transcript of record
+            ├── axon/BOT_ID/              Axon execution state
+            └── BOT_ID.sqlite             original Pi store, read once for import
 ```
 
 ## Boundaries
@@ -72,14 +72,14 @@ map to HTTP status codes at the Hono boundary.
 
 ### Product and conversation stores
 
-The profile folder holds identity, memory, and the avatar definition. Skills are files on the workspace disk, not profile resources. The product database holds host configuration, and each bot’s active engine determines which store holds new messages. Crumble copies missing entries when the engine changes.
+The profile folder holds identity, memory, and the avatar definition. Skills are files on the workspace disk, not profile resources. The product database holds host configuration. The Crumble chat log holds every bot’s transcript. Crumble imports the original Pi store into it once, one-way, and never writes back.
 
-| Store               | File                              | Holds                                                                                                                                                                 |
-| ------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Profile folder      | `profiles/BOT_ID/`                | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. |
-| Product SQLite      | `store.sqlite`                    | Bot settings, memory changes in `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                 |
-| Crumble chat log    | `agents/chat-log/<bot id>.sqlite` | Axon chat entries, request IDs, attachments, and links to Pi entries for migration and rollback.                                                                      |
-| Pi Durable, per bot | `agents/<bot id>.sqlite`          | Conversation entries, working context, tool calls, compaction, post-turn reviews, and conversations of earlier jobs.                                                  |
+| Store             | File                              | Holds                                                                                                                                                                 |
+| ----------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile folder    | `profiles/BOT_ID/`                | `SOUL.md` holds the name, description, and standing instructions. `MEMORY.md` holds the memory note. `avatar.json` holds the avatar definition, colors, and material. |
+| Product SQLite    | `store.sqlite`                    | Bot settings, memory changes in `learned_changes`, schedules, MCP servers, and encrypted credentials.                                                                 |
+| Crumble chat log  | `agents/chat-log/<bot id>.sqlite` | Chat entries, request IDs, attachments, and links to the imported Pi entries.                                                                                         |
+| Original Pi store | `agents/<bot id>.sqlite`          | Pi Durable entries from before the upgrade. Read once for the import; never written afterwards.                                                                       |
 
 Skills live in `~/.agents/skills` and `/usr/local/share/crumble/skills` inside the workspace. Here, `~` is the guest tool user's home. An own skill takes precedence over a default with the same name.
 They use ordinary workspace file tools, not managed skill APIs or a change ledger.
@@ -93,7 +93,7 @@ They use ordinary workspace file tools, not managed skill APIs or a change ledge
 ### Workspaces and the Credential Proxy
 
 `workspaces/`, `credentials/`, and `bot-desktop/`. `MachineWorkspaces` manages
-lazy boot, holds, idle stop, and `pi-env` streams for Microsandbox microVMs
+lazy boot, holds, idle stop, and direct guest commands for Microsandbox microVMs
 (`MicrosandboxWorkspaces`), the only workspace backend.
 
 A per-workspace TLS credential proxy swaps host-bound credential placeholders,

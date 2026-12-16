@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Context, Deferred, Effect, Exit, Layer, Scope } from "effect";
-import { ExecutionError, err, ok } from "@earendil-works/pi-durable/env";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { NodeWorkspaceEnv } from "../../test/support/node-workspace-env";
 import { Store } from "../../test/support/store";
+import { ExecutionError, err, ok } from "../workspaces/workspace-env";
 import { until } from "../../test/support/until";
 import { BotNotices } from "../bot-ports/bot-notices";
 import { Credentials } from "../credentials/credentials";
@@ -27,7 +27,7 @@ afterEach(async () => {
 
 class DirectoryWorkspaces implements Workspaces {
   readonly desktop = false;
-  readonly calls: Parameters<NodeExecutionEnv["exec"]>[] = [];
+  readonly calls: Parameters<NodeWorkspaceEnv["exec"]>[] = [];
   readonly environments: { agentId: string; env: Record<string, string> }[] =
     [];
   readonly writes: { path: string; content: string }[] = [];
@@ -40,7 +40,7 @@ class DirectoryWorkspaces implements Workspaces {
 
   env(agentId: string, shellEnv: Record<string, string> = {}) {
     this.environments.push({ agentId, env: shellEnv });
-    const env = new NodeExecutionEnv({ cwd: this.dir, shellEnv });
+    const env = new NodeWorkspaceEnv({ cwd: this.dir, shellEnv });
     const exec = env.exec.bind(env);
 
     env.writeFile = async (path, content) => {
@@ -573,7 +573,7 @@ test("no workspaces records a failed run and posts its result", async () => {
 test("environment output omissions are counted with the retained tail", async () => {
   const { dir, workspaces, task, start, finished } = open();
   workspaces.env = () => {
-    const env = new NodeExecutionEnv({ cwd: dir });
+    const env = new NodeWorkspaceEnv({ cwd: dir });
     env.exec = async (_command, options, context) => {
       options?.onOutput?.("x".repeat(65537) + "TAIL", context, {
         stream: "stdout",
@@ -596,7 +596,7 @@ test("environment output omissions are counted with the retained tail", async ()
 test("an execution error result records its message", async () => {
   const { dir, workspaces, task, start, finished } = open();
   workspaces.env = () => {
-    const env = new NodeExecutionEnv({ cwd: dir });
+    const env = new NodeWorkspaceEnv({ cwd: dir });
     env.exec = async () =>
       err(new ExecutionError("spawn_error", "shell failed"));
 

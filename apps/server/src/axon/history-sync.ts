@@ -1,5 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord";
-import type { EntryRecord } from "@earendil-works/pi-durable";
+import type { EntryRecord } from "../chat-log/records";
 import { Predicate } from "effect";
 import {
   AXON_REPLY_ENTRY,
@@ -17,7 +17,7 @@ const TOOL_RESULT_CHARS = 2000;
 
 type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 
-export type PiContextEntry = {
+export type ChatContextEntry = {
   id: number;
   kind: string;
   data?: JsonValue | undefined;
@@ -53,19 +53,19 @@ export type CurrentTurn = {
   inAxon?: ReadonlySet<string> | undefined;
 };
 
-// The Pi entries to copy: after the synced cursor, and up to a bound when a
+// The chat entries to copy: after the synced cursor, and up to a bound when a
 // copy that may not have reached Axon is repeated under its own key.
 export type SyncRange = {
   after: number | undefined;
   upTo?: number | undefined;
 };
 
-const inRange = (range: SyncRange) => (entry: PiContextEntry) =>
+const inRange = (range: SyncRange) => (entry: ChatContextEntry) =>
   (range.after === undefined || entry.id > range.after) &&
   (range.upTo === undefined || entry.id <= range.upTo);
 
 function heldByAxon(
-  entries: ReadonlyArray<PiContextEntry>,
+  entries: ReadonlyArray<ChatContextEntry>,
   current: CurrentTurn,
 ) {
   const held = new Set(
@@ -76,7 +76,7 @@ function heldByAxon(
       : [],
   );
 
-  return (entry: PiContextEntry) => {
+  return (entry: ChatContextEntry) => {
     if (!isAxonOrigin(entry)) {
       return false;
     }
@@ -100,7 +100,7 @@ function heldByAxon(
 // Axon inputs a resumed session may hold although no reply says so: the
 // caller asks Axon for them and passes those it holds as inAxon.
 export function unconfirmedAxonInputs(
-  entries: ReadonlyArray<PiContextEntry>,
+  entries: ReadonlyArray<ChatContextEntry>,
   range: SyncRange,
   current: CurrentTurn,
 ): Array<{ id: number; requestId: string }> {
@@ -202,7 +202,7 @@ export type HistorySync = {
 };
 
 export function renderHistory(
-  entries: ReadonlyArray<PiContextEntry>,
+  entries: ReadonlyArray<ChatContextEntry>,
   range: SyncRange,
   current: CurrentTurn,
   limit = MAX_HISTORY_BYTES,

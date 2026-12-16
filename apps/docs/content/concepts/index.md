@@ -25,7 +25,7 @@ Some features need a configured provider, workspace, or integration:
 | **Memory**       | Save facts to its private memory note.                                 | [Memory and Skills](/concepts/memory-and-skills)                                  |
 | **Messaging**    | Ask your other bots questions, or hand work to them.                   | [Messaging Other Bots](/concepts/schedules-and-integrations#messaging-other-bots) |
 | **Coding**       | Edit files and run commands in its workspace.                          | [Workspaces](/concepts/workspaces)                                                |
-| **Bot desktop**  | Watch the desktop; on Axon, the bot operates it directly.              | [Workspaces](/concepts/workspaces)                                                |
+| **Bot desktop**  | Operate the desktop directly while you watch.                          | [Workspaces](/concepts/workspaces)                                                |
 | **Integrations** | Use tools from MCP servers you connect.                                | [MCP Integrations](/concepts/schedules-and-integrations#mcp-integrations)         |
 | **Web search**   | Search the web and read pages.                                         | [Web Search](/concepts/web-search)                                                |
 | **Create bots**  | Propose new bots, which you edit, approve, or decline in the bot chat. | [Request Cards](/clients/web#request-cards)                                       |

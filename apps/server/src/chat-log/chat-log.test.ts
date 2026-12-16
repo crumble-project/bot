@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Cursor, EntryRecord } from "@earendil-works/pi-durable";
+import type { Cursor, EntryRecord } from "./records";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -3,14 +3,15 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { FileError } from "@earendil-works/pi-durable/env";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { APPLY_PACKAGES, PACKAGES_APPLIED } from "../../workspace-image/guest";
 import {
   MAX_PACKAGES,
   WorkspacePackages,
   workspacePackagesExtension,
 } from "./workspace-packages";
+import { FileError } from "./workspace-env";
+import type { WorkspaceEnv } from "./workspace-env";
+import type { ConversationId } from "../chat-log/records";
 
 const cleanups: Array<() => void> = [];
 
@@ -63,17 +64,17 @@ function guest(nixpkgs = ["git", "jq", "python3Packages.requests", "ripgrep"]) {
         : { ok: false, error: new FileError("not_found", file, file) },
   };
 
-  return { env: env as unknown as ExecutionEnv, state };
+  return { env: env as unknown as WorkspaceEnv, state };
 }
 
-function tool(packages: WorkspacePackages, env: ExecutionEnv) {
+function tool(packages: WorkspacePackages, env: WorkspaceEnv) {
   const extension = workspacePackagesExtension("bot", packages);
   const workspacePackages = extension.tools![0]!;
 
   return async (args: { packages?: Array<string> }) => {
     const result = await workspacePackages.execute(
       args,
-      { env } as unknown as Parameters<typeof workspacePackages.execute>[1],
+      { env, conversationId: 1 as ConversationId, callId: "call-1" },
       BACKGROUND_CONTEXT,
     );
     const first = result.output?.[0];

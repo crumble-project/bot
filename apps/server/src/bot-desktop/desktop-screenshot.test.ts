@@ -1,14 +1,14 @@
 import { expect, test as bunTest } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { createModels } from "@earendil-works/pi-ai";
 import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-} from "@earendil-works/pi-ai/providers/faux";
-import { agentRuntime } from "../../test/support/runtime";
+  agentRuntime,
+  axonTest,
+  callTool,
+  say,
+  scriptedAxon,
+} from "../../test/support/runtime";
+import type { ScriptedTurn } from "../../test/support/runtime";
 import { defaultAvatarDefinition } from "../contract/avatar";
-import { latestMessagePreview } from "../transcript/transcript";
 import type { AgentRuntimeService } from "../bots/runtime";
 import { agentInput, type Agent } from "../contract/agents";
 import { scriptedGuest } from "../../test/fixtures/scripted-guest";
@@ -22,6 +22,7 @@ import {
   type ScreenshotWorkspaces,
 } from "./desktop-screenshot";
 import { DESKTOP_SCREENSHOT_TOOL_NAME } from "../contract/tools";
+import { AXON_REPLY_ENTRY } from "../transcript/entries";
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString("base64");
 
@@ -192,42 +193,35 @@ const makeAgent = (): Agent => ({
   updatedAt: "",
 });
 
-function chat(workspaces: ScreenshotWorkspaces) {
-  const faux = fauxProvider({
-    provider: "faux",
-    models: [{ id: "test", input: ["text", "image"] }],
-  });
+function chat(workspaces: ScreenshotWorkspaces, turn: ScriptedTurn) {
+  const scripted = scriptedAxon([turn]);
 
-  const models = createModels();
-  models.setProvider(faux.provider);
-
-  const runtime = agentRuntime({
-    models,
-    extensions: (agent) => [
+  return agentRuntime({
+    axon: scripted.axon,
+    toolGroups: (agent) => [
       desktopScreenshotExtension(agent.id, workspaces, fillsOf()),
     ],
   });
-
-  return { runtime, faux };
 }
 
-bunTest(
+axonTest(
   "the owner gets the screenshot in the chat, and the turn ends with it",
   async () => {
     const { workspaces } = fakeWorkspaces();
-    const { runtime, faux } = chat(workspaces);
+    const runtime = chat(workspaces, [
+      {
+        blocks: [
+          { type: "text", text: "Here is the desktop." },
+          ...callTool("s1", DESKTOP_SCREENSHOT_TOOL_NAME).blocks,
+        ],
+      },
+      // Told to, the model ends its turn without more text, also when Axon
+      // asks once more after the empty reply.
+      say(""),
+      say(""),
+    ]);
     const agent = makeAgent();
     const conversation = await runtime.openChat(agent);
-
-    faux.setResponses([
-      fauxAssistantMessage(
-        [
-          { type: "text", text: "Here is the desktop." },
-          fauxToolCall(DESKTOP_SCREENSHOT_TOOL_NAME, {}),
-        ],
-        { stopReason: "toolUse" },
-      ),
-    ]);
 
     const submission = await runtime.submit(
       agent,
@@ -243,8 +237,13 @@ bunTest(
     expect(shown.toolName).toBe(DESKTOP_SCREENSHOT_TOOL_NAME);
     expect(shown.toolDetails).toEqual({ mimeType: "image/jpeg", size: 4 });
     expect(JSON.stringify(shown.blocks)).not.toContain(JPEG);
-    expect(messages.at(-1)).toBe(shown);
-    expect(latestMessagePreview(messages)).toBe("Desktop screenshot");
+    // Axon writes the turn's text as one reply after its tool results; the
+    // bot wrote nothing after the screenshot.
+    expect(
+      messages
+        .filter((message) => message.kind === AXON_REPLY_ENTRY)
+        .map((message) => message.content),
+    ).toEqual(["Here is the desktop."]);
 
     const service: AgentRuntimeService = runtime;
     const image = await service.attachment(agent, shown.entryId, 0);
@@ -257,20 +256,16 @@ bunTest(
   },
 );
 
-bunTest(
-  "a refused screenshot is an error the bot answers, with no image to read",
+axonTest(
+  "a refused screenshot is an error the bot answers, with no image in the chat",
   async () => {
     const { workspaces } = fakeWorkspaces(false);
-    const { runtime, faux } = chat(workspaces);
+    const runtime = chat(workspaces, [
+      callTool("s1", DESKTOP_SCREENSHOT_TOOL_NAME),
+      say("The desktop isn't running."),
+    ]);
     const agent = makeAgent();
     const conversation = await runtime.openChat(agent);
-
-    faux.setResponses([
-      fauxAssistantMessage([fauxToolCall(DESKTOP_SCREENSHOT_TOOL_NAME, {})], {
-        stopReason: "toolUse",
-      }),
-      fauxAssistantMessage("The desktop isn't running."),
-    ]);
 
     const submission = await runtime.submit(
       agent,
@@ -281,13 +276,10 @@ bunTest(
     expect((await runtime.wait(submission, agent)).status).toBe("done");
 
     const { messages } = await runtime.snapshot(agent, conversation);
-    const refused = messages.find((message) => message.role === "toolResult")!;
 
-    expect(refused.isError).toBe(true);
-    expect(refused.content).toBe(DESKTOP_NOT_RUNNING);
-    expect(messages.at(-1)?.content).toBe("The desktop isn't running.");
-    await expect(runtime.attachment(agent, refused.entryId, 0)).rejects.toThrow(
-      "Attachment not found",
+    expect(messages.filter((message) => message.role === "toolResult")).toEqual(
+      [],
     );
+    expect(messages.at(-1)?.content).toBe("The desktop isn't running.");
   },
 );

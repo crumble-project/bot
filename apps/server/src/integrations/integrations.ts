@@ -18,8 +18,6 @@ import { McpOAuthAuthorizationRequiredError } from "@earendil-works/pi-mcp/oauth
 import { Type } from "@earendil-works/pi-ai";
 import type { JsonValue } from "@earendil-works/chord";
 import { z } from "zod";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { Extension, ToolRegistration } from "@earendil-works/pi-durable";
 import type { Agent } from "../contract/agents";
 import type { MCPServer } from "./mcp-server-repository";
 import { Context, Duration, Effect, Layer } from "effect";
@@ -30,6 +28,8 @@ import { mcpToolPrefix } from "../contract/tools";
 import { runnerOf } from "../shared/runner";
 import { McpServerRepository } from "./mcp-server-repository";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotTool, BotToolGroup } from "../bot-ports/bot-tools";
 import {
   connectionAuth,
   mcpTokenKey,
@@ -37,8 +37,6 @@ import {
   secretStorage,
 } from "./mcp-oauth";
 import type { ClientDocument } from "./mcp-oauth";
-
-import type { CodemodeNamespace } from "@earendil-works/pi-durable/codemode";
 
 export type MCPClient = {
   connect(transport: McpTransport): Promise<InitializeResult | void>;
@@ -170,8 +168,7 @@ export class McpIntegrations extends Context.Service<
   {
     readonly oauthClient: ClientDocument | undefined;
     readonly failure: (serverId: string) => string | null;
-    readonly extensionsForAgent: (agent: Agent) => Promise<Array<Extension>>;
-    readonly codemodeNamespaces: (agent: Agent) => Array<CodemodeNamespace>;
+    readonly extensionsForAgent: (agent: Agent) => Promise<Array<BotToolGroup>>;
     readonly disconnect: (serverId: string) => Effect.Effect<void>;
   }
 >()("crumble/integrations/McpIntegrations") {
@@ -370,7 +367,7 @@ export class McpIntegrations extends Context.Service<
           });
 
         const toolOf = (agent: Agent, server: MCPServer, remote: Tool) =>
-          defineTool({
+          defineBotTool({
             name: `${mcpToolPrefix(server.id)}${remote.name.replaceAll(/[^a-zA-Z0-9_]/g, "_")}`,
             description:
               remote.description ?? `MCP tool ${remote.name} (${server.name})`,
@@ -379,8 +376,7 @@ export class McpIntegrations extends Context.Service<
               type: "object",
               properties: remote.inputSchema["properties"] ?? {},
             }),
-            replay: "unsafe",
-            execute: (args, _api, context) =>
+            execute: (args, _call, context) =>
               untilAborted(
                 callTool(agent, server, remote, args),
                 context.abortSignal,
@@ -388,7 +384,7 @@ export class McpIntegrations extends Context.Service<
           });
 
         const extensions = Effect.fnUntraced(function* (agent: Agent) {
-          const tools: Array<ToolRegistration> = [];
+          const tools: Array<BotTool> = [];
           const connected: Array<string> = [];
           const leftOut: Array<string> = [];
 
@@ -426,13 +422,13 @@ export class McpIntegrations extends Context.Service<
             .join("\n\n");
 
           return [
-            defineExtension({
+            {
               name: `mcp:${agent.id}`,
               tools,
               sections: [
                 { key: "mcp_servers", render: () => summary || undefined },
               ],
-            }),
+            },
           ];
         });
 
@@ -466,20 +462,6 @@ export class McpIntegrations extends Context.Service<
           oauthClient: options.oauthClient,
           failure,
           extensionsForAgent: (agent) => Effect.runPromise(extensions(agent)),
-          codemodeNamespaces: (agent) =>
-            agent.mcpServers.flatMap((serverId) => {
-              const server = Effect.runSync(servers.usable(agent.id, serverId));
-
-              return server
-                ? [
-                    {
-                      name: server.name,
-                      description: `Tools of the ${server.name} MCP server`,
-                      prefix: mcpToolPrefix(server.id),
-                    },
-                  ]
-                : [];
-            }),
           disconnect,
         });
       }),

@@ -1,4 +1,3 @@
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import type { Effect } from "effect";
 import { Context, Layer } from "effect";
 import type { Scope } from "effect";
@@ -10,6 +9,7 @@ import type {
   WorkspaceStreamFailed,
   WorkspaceSyncFailed,
 } from "./workspace-errors";
+import type { WorkspaceEnv } from "./workspace-env";
 
 export type DesktopStream = {
   write(data: Uint8Array): Promise<void>;
@@ -18,7 +18,7 @@ export type DesktopStream = {
 };
 
 export interface Workspaces {
-  env(agentId: string, shellEnv?: Record<string, string>): ExecutionEnv;
+  env(agentId: string, shellEnv?: Record<string, string>): WorkspaceEnv;
   axonGuest(
     agentId: string,
     shellEnv?: Record<string, string>,

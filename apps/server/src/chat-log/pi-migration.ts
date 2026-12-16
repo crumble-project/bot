@@ -1,223 +1,295 @@
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { JsonValue } from "@earendil-works/chord";
-import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
-import { InboxDoc, ROOT_CONVERSATION_ID } from "@earendil-works/pi-durable";
-import type {
-  ContextEdit,
-  Conversation,
-  Cursor,
-  EntryRecord,
-  Harness,
-  InboxItem,
-  JsonObject,
-  SubmissionRecord,
-} from "@earendil-works/pi-durable";
-import { Predicate } from "effect";
-import { markAxonUnknown } from "../axon/engine";
-import { entryIdOf } from "../shared/entry-ids";
+import { Database } from "bun:sqlite";
+import { copyFile, mkdtemp, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
 import { AXON_REPLY_ENTRY, MESSAGE_ENTRY } from "../transcript/entries";
 import { chatLogStore } from "./chat-log";
-import type { ChatLog, ChatLogStore } from "./chat-log";
+import type { ChatLog, ChatLogStore, NewEntry } from "./chat-log";
 
-const PAGE = 500;
+const IMPORTED = "legacy_chat_imported";
 const PI_THROUGH = "pi_through";
-const MARKERS_PENDING = "export_markers_pending";
-
 const EXPORT_PREFIX = "crumble-export:";
-
-export const exportRequest = (logEntryId: number) =>
-  `${EXPORT_PREFIX}${logEntryId}`;
-
-const isExportRequest = (requestId: string | undefined) =>
-  requestId?.startsWith(EXPORT_PREFIX) === true;
+const ROOT = 1;
+const SCHEMA_VERSIONS = new Set([1, 2]);
+const SNAPSHOT_FILES = ["", "-wal", "-journal"];
 
 const INTERRUPTED =
   "[This turn was interrupted when the chat moved to another engine, so its outcome is unknown. Tools may have run. Inspect the current state before repeating any action.]";
 
-export async function importFromPi(
-  log: ChatLog,
-  pi: Harness,
-): Promise<{ imported: number }> {
-  const store = chatLogStore(log);
-  const root = await pi.conversation(ROOT_CONVERSATION_ID, BACKGROUND_CONTEXT);
+const json = z.json();
+type Json = z.infer<typeof json>;
+const jsonObject = z.record(z.string(), json);
+type JsonObject = z.infer<typeof jsonObject>;
 
-  if (!root) {
-    return { imported: 0 };
+const legacyEntry = z
+  .object({
+    id: z.number(),
+    conversationId: z.literal(ROOT),
+    kind: z.string(),
+    head: z.number().optional(),
+    edits: z.array(z.object({ target: z.number() }).catchall(json)).optional(),
+  })
+  .catchall(json);
+type LegacyEntry = z.infer<typeof legacyEntry>;
+
+const legacyConversation = z.object({}).catchall(json);
+
+const exportSubmission = z.object({
+  type: z.literal("write"),
+  status: z.literal("done"),
+  requestId: z.string().startsWith(EXPORT_PREFIX),
+  entry: z.number(),
+});
+
+const submissionInFlight = z.object({
+  id: z.number(),
+  type: z.enum(["input", "write"]),
+  status: z.enum(["queued", "placed"]),
+  requestId: z.string().optional(),
+});
+type SubmissionInFlight = z.infer<typeof submissionInFlight>;
+
+const inbox = z.object({
+  items: z.array(
+    z.object({
+      id: z.number(),
+      mode: z.string(),
+      content: json.optional(),
+      entry: jsonObject.optional(),
+    }),
+  ),
+});
+type InboxItem = z.infer<typeof inbox>["items"][number];
+
+const delta = z.array(z.array(json).min(1));
+
+const parsed = <T>(schema: z.ZodType<T>, text: string, what: string) => {
+  const result = schema.safeParse(JSON.parse(text));
+
+  if (!result.success) {
+    throw new Error(`The legacy chat holds an invalid ${what}`);
   }
-  const through = Number(store.meta(PI_THROUGH) ?? 0);
-  const entries = await piEntriesAfter(root, through);
-  const inspection = await pi.inspect(BACKGROUND_CONTEXT);
-  const inFlight = inspection.submissions.filter(
-    (submission) => submission.conversationId === root.id,
-  );
-  const inbox =
-    (await pi.snapshot(InboxDoc, root.id, BACKGROUND_CONTEXT))?.items ?? [];
-  const drafts = new Map(inbox.map((item) => [item.id, item]));
-  const landed = entries.length ? await landedExports(pi, root, store) : [];
 
-  const imported = store.transaction(() => {
-    let count = 0;
+  return result.data;
+};
 
-    if (store.isEmpty() && log.id !== root.id) {
-      store.setConversationId(root.id);
+export async function importLegacyChat(
+  log: ChatLog,
+  path: string,
+): Promise<void> {
+  const store = chatLogStore(log);
+
+  if (store.meta(IMPORTED) !== undefined || !(await Bun.file(path).exists())) {
+    return;
+  }
+  const dir = await mkdtemp(join(tmpdir(), "crumble-legacy-chat-"));
+
+  try {
+    const legacy = await snapshot(path, join(dir, "legacy.sqlite"));
+
+    try {
+      importSnapshot(log, store, legacy);
+    } finally {
+      legacy.close();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function fileState(file: string) {
+  const info = await stat(file).catch(() => undefined);
+
+  return info ? `${info.size}:${info.mtimeMs}:${info.ino}` : undefined;
+}
+
+async function snapshot(path: string, copy: string) {
+  const states = () =>
+    Promise.all(SNAPSHOT_FILES.map((suffix) => fileState(`${path}${suffix}`)));
+  const before = await states();
+
+  for (const [index, suffix] of SNAPSHOT_FILES.entries()) {
+    if (before[index] !== undefined) {
+      await copyFile(`${path}${suffix}`, `${copy}${suffix}`);
+    }
+  }
+  const after = await states();
+
+  if (after.some((state, index) => state !== before[index])) {
+    throw new Error(
+      `The legacy chat ${path} changed while it was copied; stop whatever writes it and retry`,
+    );
+  }
+  const db = new Database(copy, { strict: true });
+
+  try {
+    const version = db
+      .query<{ version: number }, []>(
+        "SELECT version FROM durable_schema WHERE singleton = 1",
+      )
+      .get()?.version;
+
+    if (version === undefined || !SCHEMA_VERSIONS.has(version)) {
+      throw new Error(
+        `The legacy chat ${path} has an unsupported Pi Durable schema (${version ?? "none"})`,
+      );
     }
 
-    // An export that crashed after Pi wrote an entry but before the log recorded it: link, do not copy back.
-    for (const { id, piId } of landed) {
-      store.markExported(id, piId);
-      store.setMeta(MARKERS_PENDING, "1");
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
+function importSnapshot(log: ChatLog, store: ChatLogStore, legacy: Database) {
+  const root = legacy
+    .query<{ record: string }, [number]>(
+      "SELECT record FROM conversations WHERE id = ?",
+    )
+    .get(ROOT);
+
+  // Without the root conversation the chat can't be told apart from a fork,
+  // so a legacy file that holds anything else is refused, not marked done.
+  if (!root && !isEmpty(legacy)) {
+    throw new Error(
+      "The legacy chat has conversations or entries but no root conversation",
+    );
+  }
+
+  if (
+    root &&
+    parsed(legacyConversation, root.record, "conversation")["parent"] !==
+      undefined
+  ) {
+    throw new Error("The legacy root conversation is a fork");
+  }
+  const exported = exportedEntries(legacy);
+  const inFlight = root ? submissionsInFlight(legacy) : [];
+  const drafts = new Map(inboxItems(legacy).map((item) => [item.id, item]));
+
+  store.transaction(() => {
+    if (store.meta(IMPORTED) !== undefined) {
+      return;
     }
-    const local = new Map<number, number>();
-    const localId = (piId: number, of: number) => {
-      const id = local.get(piId) ?? store.idOfPi(piId);
+    const through = Number(store.meta(PI_THROUGH) ?? 0);
+    const ids = new Map<number, number>();
+    const lookup = (piId: number) =>
+      ids.get(piId) ?? store.idOfPi(piId) ?? exported.get(piId);
+    let imported = 0;
 
-      if (id === undefined) {
-        throw new Error(
-          `Pi entry ${of} refers to entry ${piId}, which the chat log does not have`,
-        );
-      }
+    for (const row of root
+      ? legacy
+          .query<{ record: string }, [number, number]>(
+            "SELECT record FROM entries WHERE conversation_id = ? AND id > ? ORDER BY id",
+          )
+          .iterate(ROOT, through)
+      : []) {
+      const entry = parsed(legacyEntry, row.record, "entry");
+      const known = lookup(entry.id);
 
-      return entryIdOf(id);
-    };
-
-    for (const entry of entries) {
-      if (store.idOfPi(entry.id) !== undefined) {
+      if (known !== undefined) {
+        ids.set(entry.id, known);
         continue;
       }
       const max = store.maxId();
       const id = entry.id > max ? entry.id : max + 1;
-      local.set(entry.id, id);
-      const { id: _id, conversationId: _conversation, ...record } = entry;
-      const requestId = inputRequestOf(entry);
+      ids.set(entry.id, id);
+      const record = recordOf(entry, lookup, log.agentId);
+      const requestId =
+        record.kind === MESSAGE_ENTRY ? requestIdOf(record.data) : undefined;
       store.append({
         id,
         piId: entry.id,
         ...(requestId !== undefined &&
           !store.hasRequest(requestId) && { requestId }),
-        record: {
-          ...record,
-          ...(entry.head !== undefined && {
-            head: localId(entry.head, entry.id),
-          }),
-          ...(entry.edits && {
-            edits: entry.edits.map((edit): ContextEdit => ({
-              ...edit,
-              target: localId(edit.target, entry.id),
-            })),
-          }),
-        },
+        record,
       });
-      count++;
+      imported++;
     }
 
     for (const submission of inFlight) {
-      count += importInFlight(store, submission, drafts.get(submission.id));
+      imported += importInFlight(store, submission, drafts.get(submission.id));
     }
-    const newest = entries.at(-1)?.id ?? through;
-    store.setMeta(PI_THROUGH, String(Math.max(newest, through)));
-
-    return count;
+    store.setMeta(
+      IMPORTED,
+      JSON.stringify({ at: new Date().toISOString(), imported }),
+    );
   });
-
-  await stopPiWork(pi, inspection, root.id, (submission) =>
-    isImportedWrite(submission, drafts.get(submission.id)),
-  );
-
-  return { imported };
 }
 
-// Export writes in log order and stops at its first failure, so the entries Pi holds without the log knowing are a
-// prefix of the unexported ones.
-async function landedExports(
-  pi: Harness,
-  root: Conversation,
-  store: ChatLogStore,
+function recordOf(
+  entry: LegacyEntry,
+  lookup: (piId: number) => number | undefined,
+  agentId: string,
 ) {
-  const landed: Array<{ id: number; piId: number }> = [];
+  const localId = (piId: number) => {
+    const id = lookup(piId);
 
-  for (const { id } of store.unexported()) {
-    const submission = await pi.commit(
-      (tx) => tx.submissionByRequest(root.id, exportRequest(id)),
-      BACKGROUND_CONTEXT,
-    );
-
-    if (submission?.type !== "write" || submission.status !== "done") {
-      break;
+    if (id === undefined) {
+      throw new Error(
+        `Legacy entry ${entry.id} refers to entry ${piId}, which the chat log does not have`,
+      );
     }
-    landed.push({ id, piId: submission.entry });
-  }
 
-  return landed;
-}
+    return id;
+  };
+  const {
+    id: _id,
+    conversationId: _conversation,
+    head,
+    edits,
+    ...rest
+  } = entry;
+  const data = objectOrUndefined(rest["data"]);
+  const replyTo = data?.["replyTo"];
+  const prefix = `${agentId}:`;
+  const replied =
+    typeof replyTo === "string" && replyTo.startsWith(prefix)
+      ? Number(replyTo.slice(prefix.length))
+      : Number.NaN;
 
-// The request ID of a Pi-era input, so a client retry on Axon finds the message instead of writing it again.
-const inputRequestOf = (entry: EntryRecord) =>
-  entry.kind === MESSAGE_ENTRY ? requestIdOf(entry) : undefined;
-
-async function piEntriesAfter(root: Conversation, through: number) {
-  const entries: Array<EntryRecord> = [];
-  let cursor: Cursor | undefined;
-
-  do {
-    const page = await root.entries(
-      cursor
-        ? {}
-        : {
-            order: "ascending",
-            minEntryId: entryIdOf(through + 1),
-          },
-      PAGE,
-      cursor,
-      BACKGROUND_CONTEXT,
-    );
-    entries.push(...page.items);
-    cursor = page.next;
-  } while (cursor);
-
-  return entries;
-}
-
-const plainWrite = (entry: JsonObject) =>
-  entry["head"] === undefined &&
-  entry["edits"] === undefined &&
-  typeof entry["kind"] === "string";
-
-function isImportedWrite(
-  submission: SubmissionRecord,
-  draft: InboxItem | undefined,
-) {
-  return (
-    submission.type === "write" &&
-    !isExportRequest(submission.requestId) &&
-    draft?.mode === "write" &&
-    plainWrite(draft.entry)
-  );
+  return entryRecord({
+    ...rest,
+    ...(head !== undefined && { head: localId(head) }),
+    ...(edits && {
+      edits: edits.map((edit) => ({ ...edit, target: localId(edit.target) })),
+    }),
+    ...(data &&
+      Number.isSafeInteger(replied) && {
+        data: { ...data, replyTo: `${prefix}${lookup(replied) ?? replied}` },
+      }),
+  });
 }
 
 function importInFlight(
   store: ChatLogStore,
-  submission: SubmissionRecord,
+  submission: SubmissionInFlight,
   draft: InboxItem | undefined,
 ) {
   const requestId = submission.requestId ?? `pi-submission:${submission.id}`;
 
   if (submission.type === "write") {
-    // An export write still queued in Pi already is a log entry; it settles in Pi and the next export links it.
+    const entry = draft?.mode === "write" ? draft.entry : undefined;
+
     if (
-      !isImportedWrite(submission, draft) ||
-      draft?.mode !== "write" ||
+      !entry ||
+      entry["head"] !== undefined ||
+      entry["edits"] !== undefined ||
+      requestId.startsWith(EXPORT_PREFIX) ||
       store.hasRequest(requestId)
     ) {
       return 0;
     }
-    const { kind, data, model } = draft.entry;
+    const { kind, data, model } = entry;
     store.append({
       requestId,
-      record: {
-        kind: String(kind),
+      record: entryRecord({
+        ...(kind !== undefined && { kind }),
         ...(data !== undefined && { data }),
-        ...(isModel(model) && { model }),
-      },
+        ...(Array.isArray(model) && { model }),
+      }),
     });
 
     return 1;
@@ -230,229 +302,271 @@ function importInFlight(
     draft.mode !== "write" &&
     !store.hasRequest(requestId)
   ) {
+    const kind = draft.entry?.["kind"];
     store.append({
       requestId,
-      record: {
-        kind: draft.entry?.kind ?? MESSAGE_ENTRY,
-        data: { requestId, ...dataObject(draft.entry?.data) },
+      record: entryRecord({
+        kind: typeof kind === "string" ? kind : MESSAGE_ENTRY,
+        data: { requestId, ...objectOrUndefined(draft.entry?.["data"]) },
         model: [
-          {
-            role: "user",
-            content: draft.content,
-            timestamp: now(),
-          },
+          { role: "user", content: draft.content ?? "", timestamp: Date.now() },
         ],
-      },
+      }),
     });
     count++;
   }
+  const reply = `axon-reply:${requestId}`;
 
-  if (!store.hasRequest(replyRequest(requestId))) {
-    store.append({
-      requestId: replyRequest(requestId),
-      record: {
-        kind: AXON_REPLY_ENTRY,
-        data: {
-          text: "",
-          requestId,
-          outcome: "failed",
-          tools: [],
-          axonEntryIds: [],
-          timestamp: now(),
-          error: "unknown",
-        },
-        model: [interruptedMessage()],
-      },
-    });
+  if (!store.hasRequest(reply)) {
+    store.append({ requestId: reply, record: interruptedReply(requestId) });
     count++;
   }
 
   return count;
 }
 
-const now = () => Date.now();
+function interruptedReply(requestId: string) {
+  const timestamp = Date.now();
 
-const isModel = (
-  value: JsonValue | undefined,
-): value is Array<Message> & JsonValue =>
-  Array.isArray(value) &&
-  value.every((message) => Predicate.hasProperty(message, "role"));
-
-const dataObject = (data: JsonValue | undefined) =>
-  Predicate.isObject(data) && !Array.isArray(data) ? data : {};
-
-const replyRequest = (requestId: string) => `axon-reply:${requestId}`;
-
-function interruptedMessage(): AssistantMessage {
-  return {
-    role: "assistant",
-    content: [{ type: "text", text: INTERRUPTED }],
-    api: "crumble",
-    provider: "crumble",
-    model: "chat-log",
-    usage: {
-      input: 0,
-      output: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 0,
-      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  return entryRecord({
+    kind: AXON_REPLY_ENTRY,
+    data: {
+      text: "",
+      requestId,
+      outcome: "failed",
+      tools: [],
+      axonEntryIds: [],
+      timestamp,
+      error: "unknown",
     },
-    stopReason: "stop",
-    timestamp: now(),
-  };
-}
-
-// Marks only; scheduling stays paused. The next resume() runs the abort handlers instead of the turns.
-async function stopPiWork(
-  pi: Harness,
-  inspection: Awaited<ReturnType<Harness["inspect"]>>,
-  rootId: Conversation["id"],
-  withdrawWrite: (submission: SubmissionRecord) => boolean,
-) {
-  for (const submission of inspection.submissions) {
-    if (
-      submission.conversationId === rootId &&
-      submission.status === "queued" &&
-      (submission.type === "input" || withdrawWrite(submission))
-    ) {
-      await pi.abortSubmission(submission.id, BACKGROUND_CONTEXT, rootId);
-    }
-  }
-
-  for (const { record } of inspection.tasks) {
-    if (
-      record.conversationId === rootId &&
-      record.owner === undefined &&
-      !record.background &&
-      !record.abortRequested
-    ) {
-      await pi.abortTask(record.id, BACKGROUND_CONTEXT);
-    }
-  }
-}
-
-// A write admitted while a stopped run is still live stays queued after that run ends, so the stopped runs must end
-// first.
-async function settleStoppedWork(pi: Harness, root: Conversation) {
-  const live = (await pi.inspect(BACKGROUND_CONTEXT)).tasks.filter(
-    ({ record }) => record.conversationId === root.id && !record.background,
-  );
-  const blocked = live.filter(({ state }) => state.kind === "blocked");
-
-  if (blocked.length) {
-    throw new Error(
-      `Pi cannot finish stopped work in the chat (tasks ${blocked.map(({ record }) => record.id).join(", ")})`,
-    );
-  }
-
-  if (live.length) {
-    await root.waitForIdle(BACKGROUND_CONTEXT);
-  }
-}
-
-export async function liveWorkOutsideRoot(pi: Harness) {
-  const conversations = new Set<number>();
-
-  for (const { record } of (await pi.inspect(BACKGROUND_CONTEXT)).tasks) {
-    if (
-      record.conversationId !== ROOT_CONVERSATION_ID &&
-      !record.abortRequested
-    ) {
-      conversations.add(record.conversationId);
-    }
-  }
-
-  return [...conversations];
-}
-
-export function needsExport(log: ChatLog) {
-  const store = chatLogStore(log);
-
-  return store.hasUnexported() || store.meta(MARKERS_PENDING) === "1";
-}
-
-export async function exportToPi(
-  log: ChatLog,
-  pi: Harness,
-  model: { provider: string; model: string },
-): Promise<{ exported: number }> {
-  if (!needsExport(log)) {
-    return { exported: 0 };
-  }
-  const store = chatLogStore(log);
-  const root = await pi.root(BACKGROUND_CONTEXT);
-  await stopPiWork(
-    pi,
-    await pi.inspect(BACKGROUND_CONTEXT),
-    root.id,
-    () => false,
-  );
-  await settleStoppedWork(pi, root);
-  let exported = 0;
-
-  for (const { id, record } of store.unexported()) {
-    const submission = await root.submit(
+    model: [
       {
-        type: "write",
-        requestId: exportRequest(id),
-        entry: {
-          kind: record.kind,
-          ...(record.data !== undefined && { data: record.data }),
-          ...(record.model !== undefined && { model: record.model }),
+        role: "assistant",
+        content: [{ type: "text", text: INTERRUPTED }],
+        api: "crumble",
+        provider: "crumble",
+        model: "chat-log",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
+        stopReason: "stop",
+        timestamp,
       },
-      BACKGROUND_CONTEXT,
-    );
-    const settled = await submission.wait(BACKGROUND_CONTEXT);
-
-    if (settled.status !== "done") {
-      throw new Error(
-        `Pi refused chat log entry ${id}: ${settled.reason ?? "unknown"}`,
-      );
-    }
-    store.transaction(() => {
-      store.markExported(id, settled.entry);
-      store.setMeta(MARKERS_PENDING, "1");
-    });
-    exported++;
-  }
-
-  for (const requestId of unsettledAxonTurns(store)) {
-    await markAxonUnknown(root, `axon:${requestId}`, model);
-  }
-  store.setMeta(MARKERS_PENDING, "0");
-
-  return { exported };
+    ],
+  });
 }
 
-const requestIdOf = (entry: EntryRecord) =>
-  Predicate.hasProperty(entry.data, "requestId") &&
-  typeof entry.data.requestId === "string"
-    ? entry.data.requestId
+function isEmpty(legacy: Database) {
+  return (
+    legacy
+      .query<{ found: number }, []>(
+        "SELECT EXISTS (SELECT 1 FROM conversations) OR EXISTS (SELECT 1 FROM entries) OR EXISTS (SELECT 1 FROM submissions) AS found",
+      )
+      .get()?.found === 0
+  );
+}
+
+function exportedEntries(legacy: Database) {
+  const linked = new Map<number, number>();
+
+  for (const { record } of legacy
+    .query<{ record: string }, [number]>(
+      "SELECT record FROM submissions WHERE conversation_id = ? AND status = 'done' AND request_id LIKE '\"crumble-export:%'",
+    )
+    .all(ROOT)) {
+    const submission = exportSubmission.safeParse(JSON.parse(record));
+    const id = submission.success
+      ? Number(submission.data.requestId.slice(EXPORT_PREFIX.length))
+      : Number.NaN;
+
+    if (submission.success && Number.isSafeInteger(id)) {
+      linked.set(submission.data.entry, id);
+    }
+  }
+
+  return linked;
+}
+
+function submissionsInFlight(legacy: Database) {
+  return legacy
+    .query<{ record: string }, [number]>(
+      "SELECT record FROM submissions WHERE conversation_id = ? AND status IN ('queued', 'placed') ORDER BY id",
+    )
+    .all(ROOT)
+    .map(({ record }) => parsed(submissionInFlight, record, "submission"));
+}
+
+function inboxItems(legacy: Database) {
+  const document = legacy
+    .query<{ id: number }, [string, number]>(
+      "SELECT id FROM documents WHERE kind = ? AND scope_kind = 'conversation' AND owner_id = ? AND retired_at IS NULL ORDER BY created_at DESC LIMIT 1",
+    )
+    .get(JSON.stringify("pi.inbox"), ROOT);
+
+  if (!document) {
+    return [];
+  }
+  const revisions = legacy
+    .query<
+      { seq: number; kind: string; version: number; content: string },
+      [number]
+    >(
+      "SELECT seq, kind, version, content FROM document_revisions WHERE document_id = ? ORDER BY seq",
+    )
+    .all(document.id);
+  const baseAt = revisions.findLastIndex(({ kind }) => kind === "base");
+  const base = revisions[baseAt];
+
+  if (!base) {
+    throw new Error("The legacy chat inbox has no base revision");
+  }
+  let value = parsed(json, base.content, "inbox");
+
+  for (const revision of revisions.slice(baseAt + 1)) {
+    if (revision.version !== base.version) {
+      throw new Error("The legacy chat inbox changes version without a base");
+    }
+    value = applyDelta(value, parsed(delta, revision.content, "inbox change"));
+  }
+  const items = inbox.safeParse(value);
+
+  if (!items.success) {
+    throw new Error("The legacy chat holds an invalid inbox");
+  }
+
+  return items.data.items;
+}
+
+function applyDelta(target: Json, ops: Array<Array<Json>>) {
+  let root = target;
+
+  for (const [code, path = null, ...args] of ops) {
+    if (code === "r") {
+      root = path;
+      continue;
+    }
+
+    if (!Array.isArray(path)) {
+      throw new Error("The legacy chat holds an invalid inbox change");
+    }
+
+    if (code === "p" || code === "m") {
+      const list = walk(root, path);
+
+      if (!Array.isArray(list)) {
+        throw new Error("The legacy chat holds an invalid inbox change");
+      }
+      const [first = null, second = null, third = null] = args;
+
+      if (code === "p") {
+        list.splice(
+          Number(first),
+          Number(second),
+          ...(Array.isArray(third) ? third : []),
+        );
+        continue;
+      }
+      const previous = [...list];
+
+      if (!Array.isArray(first) || first.length !== list.length) {
+        throw new Error("The legacy chat holds an invalid inbox change");
+      }
+      first.forEach((from, index) => {
+        list[index] = previous[Number(from)] ?? null;
+      });
+      continue;
+    }
+    setAt(walk(root, path.slice(0, -1)), path.at(-1), code, args[0] ?? null);
+  }
+
+  return root;
+}
+
+function setAt(
+  parent: Json,
+  key: Json | undefined,
+  code: Json | undefined,
+  arg: Json,
+) {
+  if (Array.isArray(parent) && typeof key === "number") {
+    if (code === "d") {
+      parent.splice(key, 1);
+    } else {
+      parent[key] = changed(parent[key] ?? null, code, arg);
+    }
+
+    return;
+  }
+  const fields = objectOrUndefined(parent);
+
+  if (!fields || typeof key !== "string") {
+    throw new Error("The legacy chat holds an invalid inbox change");
+  }
+
+  if (code === "d") {
+    delete fields[key];
+  } else {
+    fields[key] = changed(fields[key] ?? null, code, arg);
+  }
+}
+
+function changed(current: Json, code: Json | undefined, arg: Json): Json {
+  switch (code) {
+    case "s":
+      return arg;
+    case "a":
+      return `${String(current)}${String(arg)}`;
+    case "t":
+      return String(current).slice(Number(arg));
+    default:
+      throw new Error("The legacy chat holds an invalid inbox change");
+  }
+}
+
+function walk(root: Json, path: Array<Json>) {
+  let value = root;
+
+  for (const key of path) {
+    const fields = objectOrUndefined(value);
+
+    if (Array.isArray(value) && typeof key === "number") {
+      value = value[key] ?? null;
+    } else if (fields && typeof key === "string") {
+      value = fields[key] ?? null;
+    } else {
+      throw new Error("The legacy chat holds an invalid inbox change");
+    }
+  }
+
+  return value;
+}
+
+const isEntryRecord = (
+  value: JsonObject,
+): value is JsonObject & NewEntry["record"] =>
+  typeof value["kind"] === "string" &&
+  (value["model"] === undefined || Array.isArray(value["model"]));
+
+function entryRecord(value: JsonObject) {
+  if (!isEntryRecord(value)) {
+    throw new Error("The legacy chat holds an invalid entry");
+  }
+
+  return value;
+}
+
+const objectOrUndefined = (value: Json | undefined) =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+    ? value
     : undefined;
 
-function unsettledAxonTurns(store: ChatLogStore) {
-  const inputs: Array<string> = [];
-  const replied = new Set<string>();
+const requestIdOf = (data: Json | undefined) => {
+  const requestId = objectOrUndefined(data)?.["requestId"];
 
-  store.scan((entry) => {
-    const requestId = requestIdOf(entry);
-
-    if (!requestId) {
-      return;
-    }
-
-    if (entry.kind === AXON_REPLY_ENTRY) {
-      replied.add(requestId);
-    } else if (
-      entry.kind === MESSAGE_ENTRY &&
-      Predicate.hasProperty(entry.data, "engine") &&
-      entry.data.engine === "axon"
-    ) {
-      inputs.push(requestId);
-    }
-  });
-
-  return inputs.filter((requestId) => !replied.has(requestId));
-}
+  return typeof requestId === "string" ? requestId : undefined;
+};

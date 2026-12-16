@@ -1,13 +1,120 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach } from "bun:test";
+import type { JsonValue } from "@earendil-works/chord";
+import { afterEach, test } from "bun:test";
 import { Predicate } from "effect";
+import type { AxonOptions } from "../../src/axon/engine";
+import { startAxon } from "../../src/axon/rpc";
+import type { AxonLaunch, AxonProcess, JsonObject } from "../../src/axon/rpc";
 import { AgentRuntime } from "../../src/bots/runtime";
 import type { RuntimeCallbacks } from "../../src/bots/runtime";
 import { SOMA_TOKEN_ENV, SOMA_URL_ENV } from "../../src/providers/soma/client";
+import { LOCAL_AXON_BIN } from "./local-axon-guest";
 import { runtimeCallbacks } from "./runtime-callbacks";
 import { startScriptedSomaServer } from "./scripted-soma";
+
+// Tests that run turns need the Axon binary; without it they are skipped.
+export const axonTest = existsSync(LOCAL_AXON_BIN) ? test : test.skip;
+
+export const say = (text: string) => ({
+  blocks: [{ type: "text", text }],
+});
+
+export const callTool = (
+  callId: string,
+  name: string,
+  args: Record<string, JsonValue> = {},
+) => ({ blocks: [{ type: "tool_call", call_id: callId, name, args }] });
+
+export type ScriptedTurn = ReadonlyArray<JsonValue>;
+
+export type AxonRequest = { method: string; params: JsonObject };
+
+// The scripted model of each Axon process, so of each turn, is the next of
+// `turns` (then a plain "ok"). `launches` holds what each process was given,
+// the host prompt included, and `requests` what Crumble asked of it.
+export function scriptedAxon(
+  turns: Array<ScriptedTurn> = [],
+  options: {
+    settings?: Map<string, JsonValue>;
+    onStart?: (axon: AxonProcess) => void | Promise<void>;
+  } = {},
+) {
+  const settings = options.settings ?? new Map<string, JsonValue>();
+  const launches: Array<AxonLaunch> = [];
+  const requests: Array<Array<AxonRequest>> = [];
+  const axon: AxonOptions = {
+    bin: LOCAL_AXON_BIN,
+    settings: {
+      get: async (key) => settings.get(key),
+      set: async (key, value) => {
+        settings.set(key, value);
+      },
+    },
+    scriptedModel: () => ({ replies: [say("ok")] }),
+    start: async (launch) => {
+      const replies = turns.shift() ?? [say("ok")];
+      const scripted: AxonLaunch = {
+        ...launch,
+        config: { ...launch.config, scripted_model: { replies: [...replies] } },
+      };
+      launches.push(scripted);
+      const seen: Array<AxonRequest> = [];
+      requests.push(seen);
+      const process = await startAxon(scripted);
+      await options.onStart?.(process);
+
+      const recorded: AxonProcess = {
+        get sessionId() {
+          return process.sessionId;
+        },
+        get state() {
+          return process.state;
+        },
+        get exited() {
+          return process.exited;
+        },
+        request: (method, params) => {
+          seen.push({ method, params });
+          return process.request(method, params);
+        },
+        onNotification: (listener) => process.onNotification(listener),
+        finished: (operationId) => process.finished(operationId),
+        shutdown: () => process.shutdown(),
+        kill: () => process.kill(),
+      };
+
+      return recorded;
+    },
+  };
+
+  return {
+    axon,
+    turns,
+    settings,
+    launches,
+    requests,
+    // The host prompt of each process, as one string.
+    prompts: () => launches.map((launch) => JSON.stringify(launch.config)),
+    // The client tools offered to each process.
+    offered: () =>
+      requests.map((each) =>
+        each
+          .filter((request) => request.method === "set_tools")
+          .flatMap((request) =>
+            Array.isArray(request.params["tools"])
+              ? request.params["tools"].flatMap((tool: unknown) =>
+                  Predicate.hasProperty(tool, "name") &&
+                  Predicate.isString(tool.name)
+                    ? [tool.name]
+                    : [],
+                )
+              : [],
+          ),
+      ),
+  };
+}
 
 const open = new Set<AgentRuntime>();
 const tempDirs: Array<string> = [];

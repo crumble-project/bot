@@ -2,7 +2,7 @@ import { projectCitations } from "./citations";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import { z } from "zod";
-import type { Cursor, EntryId, EntryRecord } from "@earendil-works/pi-durable";
+import type { Cursor, EntryId, EntryRecord } from "../chat-log/records";
 import type { ChatEntries } from "../chat-log/chat-entries";
 
 import type { MessageFile } from "../files/message-files";

@@ -1,15 +1,15 @@
 import { expect, test } from "bun:test";
 import { renderHistory, unconfirmedAxonInputs } from "./history-sync";
-import type { PiContextEntry } from "./history-sync";
+import type { ChatContextEntry } from "./history-sync";
 
-const user = (id: number, text: string, data?: PiContextEntry["data"]) => ({
+const user = (id: number, text: string, data?: ChatContextEntry["data"]) => ({
   id,
   kind: "crumble.message",
   data,
   messages: [{ role: "user" as const, content: text, timestamp: 0 }],
 });
 
-const assistant = (id: number, text: string): PiContextEntry => ({
+const assistant = (id: number, text: string): ChatContextEntry => ({
   id,
   kind: "pi.assistant",
   messages: [
@@ -41,7 +41,7 @@ const axonReply = (
   text: string,
   requestId: string,
   axonEntryIds: Array<string>,
-): PiContextEntry => ({
+): ChatContextEntry => ({
   id,
   kind: "crumble.axon-reply",
   data: { requestId, axonEntryIds },

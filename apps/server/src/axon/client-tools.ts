@@ -11,30 +11,33 @@ import type {
   AssistantMessage,
   ToolResultMessage,
 } from "@earendil-works/pi-ai";
+import { Predicate } from "effect";
+import type { BotTool, BotToolResult } from "../bot-ports/bot-tools";
+import type { ChatEntries } from "../chat-log/chat-entries";
 import type {
   ConversationId,
   EntryDraft,
   JsonObject,
-  ToolDiagnostic,
-  ToolExecutionApi,
-  ToolExecutionResult,
-  ToolRegistration,
-} from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { Predicate } from "effect";
-import type { ChatEntries } from "../chat-log/chat-entries";
+} from "../chat-log/records";
 import { AXON_TOOL_ENTRY } from "../transcript/entries";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import {
   COMPUTER_USE_TOOL_NAME,
   DESKTOP_SCREENSHOT_TOOL_NAME,
+  DISPLAY_TOOL_NAME,
   EVENT_PAYLOAD_TOOL_NAME,
   HISTORY_READ_TOOL_NAME,
   HISTORY_SEARCH_TOOL_NAME,
+  MARK_QUESTION_TOOL_NAME,
+  REACTION_TOOL_NAME,
   REQUEST_BOT_TOOL_NAME,
+  REQUEST_CREDENTIAL_TOOL_NAME,
+  REQUEST_LOGIN_TOOL_NAME,
   SCHEDULE_TOOL_NAME,
   SEND_FILE_TOOL,
   WEB_EXTRACT_TOOL_NAME,
   WEB_SEARCH_TOOL_NAME,
+  WORKSPACE_PACKAGES_TOOL,
   isMcpTool,
 } from "../contract/tools";
 
@@ -72,28 +75,54 @@ export type AxonToolHost = {
   // The turn's input came from the owner. Owner-only tools need it; event,
   // automation, and other turns run without them.
   readonly owner?: boolean | undefined;
-  readonly env?: ExecutionEnv | undefined;
+  readonly env?: WorkspaceEnv | undefined;
   readonly deliver?: ((delivery: AxonDelivery) => Promise<void>) | undefined;
 };
 
 export const MAX_TEXT_BYTES = 1024 * 1024;
 
-const ALLOWED: ReadonlyMap<string, { readOnly: boolean }> = new Map([
-  ["read_file", { readOnly: true }],
-  ["write_file", { readOnly: false }],
-  ["edit_file", { readOnly: false }],
-  [HISTORY_SEARCH_TOOL_NAME, { readOnly: true }],
-  [HISTORY_READ_TOOL_NAME, { readOnly: true }],
-  [WEB_SEARCH_TOOL_NAME, { readOnly: true }],
-  [WEB_EXTRACT_TOOL_NAME, { readOnly: true }],
-  [EVENT_PAYLOAD_TOOL_NAME, { readOnly: true }],
-  ["list_bots", { readOnly: true }],
-  ["delegation_status", { readOnly: true }],
-  [SCHEDULE_TOOL_NAME, { readOnly: false }],
-  [REQUEST_BOT_TOOL_NAME, { readOnly: false }],
-  [SEND_FILE_TOOL, { readOnly: false }],
-  [DESKTOP_SCREENSHOT_TOOL_NAME, { readOnly: false }],
-  [COMPUTER_USE_TOOL_NAME, { readOnly: false }],
+// How Axon may use each Crumble tool:
+// - readOnly: it changes nothing, so Axon may run it in an aside.
+// - env: it reaches the bot's workspace through the host's env.
+// - owner: it acts as the owner, so only the owner's own turns get it: an
+//   event or automation turn carries text from outside the chat.
+// - delivered: the chat shows its result, so a successful call is saved as a
+//   chat entry, and the tool is offered only when the host can save one.
+type ToolPolicy = {
+  readonly readOnly: boolean;
+  readonly env?: true;
+  readonly owner?: true;
+  readonly delivered?: true;
+};
+
+const READS: ToolPolicy = { readOnly: true };
+const WRITES: ToolPolicy = { readOnly: false };
+const SHOWN: ToolPolicy = { readOnly: false, delivered: true };
+
+const POLICIES: ReadonlyMap<string, ToolPolicy> = new Map([
+  ["read_file", READS],
+  ["write_file", WRITES],
+  ["edit_file", WRITES],
+  [HISTORY_SEARCH_TOOL_NAME, READS],
+  [HISTORY_READ_TOOL_NAME, READS],
+  [WEB_SEARCH_TOOL_NAME, READS],
+  [WEB_EXTRACT_TOOL_NAME, READS],
+  [EVENT_PAYLOAD_TOOL_NAME, READS],
+  ["list_bots", READS],
+  ["delegation_status", READS],
+  ["delegate", WRITES],
+  ["ask_bot", WRITES],
+  [SCHEDULE_TOOL_NAME, WRITES],
+  [REACTION_TOOL_NAME, SHOWN],
+  [DISPLAY_TOOL_NAME, SHOWN],
+  [MARK_QUESTION_TOOL_NAME, SHOWN],
+  [REQUEST_CREDENTIAL_TOOL_NAME, SHOWN],
+  [REQUEST_LOGIN_TOOL_NAME, SHOWN],
+  [REQUEST_BOT_TOOL_NAME, SHOWN],
+  [DESKTOP_SCREENSHOT_TOOL_NAME, SHOWN],
+  [SEND_FILE_TOOL, { ...SHOWN, env: true }],
+  [WORKSPACE_PACKAGES_TOOL, { ...WRITES, env: true }],
+  [COMPUTER_USE_TOOL_NAME, { ...WRITES, env: true, owner: true }],
 ]);
 
 // The tools an aside may use, when the bot was granted them and they are
@@ -109,21 +138,9 @@ export const ASIDE_TOOLS: ReadonlySet<string> = new Set([
   WEB_EXTRACT_TOOL_NAME,
 ]);
 
-const NEEDS_ENV: ReadonlySet<string> = new Set([
-  SEND_FILE_TOOL,
-  COMPUTER_USE_TOOL_NAME,
-]);
-
-// Tools that act as the owner, offered only on the owner's own turns: an
-// event or automation turn carries text from outside the chat.
-export const OWNER_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  COMPUTER_USE_TOOL_NAME,
-]);
-
-const DELIVERED: ReadonlySet<string> = new Set([
-  SEND_FILE_TOOL,
-  DESKTOP_SCREENSHOT_TOOL_NAME,
-]);
+export const OWNER_ONLY_TOOLS: ReadonlySet<string> = new Set(
+  [...POLICIES].flatMap(([name, policy]) => (policy.owner ? [name] : [])),
+);
 
 const AXON_BUILTINS: ReadonlySet<string> = new Set([
   "codemode",
@@ -145,23 +162,27 @@ const IMAGE_EXTENSIONS: ReadonlyMap<string, string> = new Map([
 
 const TRUNCATED = "\n\n[Output truncated at 1 MiB.]";
 
-function policy(tool: ToolRegistration, host: AxonToolHost) {
+function policyOf(tool: BotTool, host: AxonToolHost) {
   if (
     !VALID_NAME.test(tool.name) ||
     tool.name.startsWith("mcp__") ||
-    AXON_BUILTINS.has(tool.name) ||
-    (tool.callers !== undefined && !tool.callers.includes("model")) ||
-    (NEEDS_ENV.has(tool.name) && host.env === undefined) ||
-    (OWNER_ONLY_TOOLS.has(tool.name) && host.owner !== true) ||
-    (DELIVERED.has(tool.name) && host.deliver === undefined)
+    AXON_BUILTINS.has(tool.name)
+  ) {
+    return undefined;
+  }
+  const policy =
+    POLICIES.get(tool.name) ?? (isMcpTool(tool.name) ? WRITES : undefined);
+
+  if (
+    !policy ||
+    (policy.env && host.env === undefined) ||
+    (policy.owner && host.owner !== true) ||
+    (policy.delivered && host.deliver === undefined)
   ) {
     return undefined;
   }
 
-  return (
-    ALLOWED.get(tool.name) ??
-    (isMcpTool(tool.name) ? { readOnly: false } : undefined)
-  );
+  return policy;
 }
 
 function jsonObject(value: unknown): JsonObject | undefined {
@@ -170,7 +191,7 @@ function jsonObject(value: unknown): JsonObject | undefined {
   return Predicate.isObject(copy) && !Array.isArray(copy) ? copy : undefined;
 }
 
-function jsonSchema(tool: ToolRegistration) {
+function jsonSchema(tool: BotTool) {
   try {
     const schema = jsonObject(structuredClone(tool.parameters));
 
@@ -258,90 +279,8 @@ export function axonContent(
   return content;
 }
 
-const unsupported = (member: string) => (): never => {
-  throw new Error(
-    `ToolExecutionApi.${member} is unavailable to tools that run on Axon.`,
-  );
-};
-
-function invocation(host: AxonToolHost) {
-  const decoder = new TextDecoder();
-  const diagnostics: Array<ToolDiagnostic> = [];
-  let text = "";
-  let ended = false;
-
-  const live = () => {
-    if (ended) {
-      throw new Error("The tool call has ended.");
-    }
-  };
-
-  const api: ToolExecutionApi = {
-    get taskId(): never {
-      return unsupported("taskId")();
-    },
-    get callId(): never {
-      return unsupported("callId")();
-    },
-    get registry(): never {
-      return unsupported("registry")();
-    },
-    get models(): never {
-      return unsupported("models")();
-    },
-    conversationId: host.conversationId,
-    env: host.env,
-    outputWindow: undefined,
-    now: () => Date.now(),
-    output: (chunk) => {
-      live();
-      text += Predicate.isString(chunk)
-        ? chunk
-        : decoder.decode(chunk, { stream: true });
-    },
-    retainedOutput: () => ({ text, truncated: false }),
-    diagnostic: (diagnostic) => {
-      live();
-      diagnostics.push(diagnostic);
-    },
-    agent: unsupported("agent"),
-    details: unsupported("details"),
-    commit: unsupported("commit"),
-    memo: unsupported("memo"),
-    createTask: unsupported("createTask"),
-    getTask: unsupported("getTask"),
-    waitForTask: unsupported("waitForTask"),
-    conversation: unsupported("conversation"),
-    executeTool: unsupported("executeTool"),
-    watchDoc: unsupported("watchDoc"),
-    snapshot: unsupported("snapshot"),
-    snapshotAsOf: unsupported("snapshotAsOf"),
-  };
-
-  return {
-    api,
-    text: () => text + decoder.decode(),
-    diagnostics,
-    end: () => {
-      ended = true;
-    },
-  };
-}
-
-function resultContent(
-  result: ToolExecutionResult,
-  current: ReturnType<typeof invocation>,
-) {
-  const output = result.output ?? [
-    { type: "text" as const, text: current.text() },
-  ];
-  const notes = [...current.diagnostics, ...(result.diagnostics ?? [])].map(
-    (diagnostic) => ({
-      type: "text" as const,
-      text: `[${diagnostic.severity}] ${diagnostic.message}`,
-    }),
-  );
-  const content = axonContent([...output, ...notes]).filter(
+function resultContent(result: BotToolResult) {
+  const content = axonContent(result.output ?? []).filter(
     (block) => block.type === "image" || block.text !== "",
   );
 
@@ -353,7 +292,7 @@ function resultContent(
   };
 }
 
-function prepare(tool: ToolRegistration, args: unknown) {
+function prepare(tool: BotTool, args: unknown) {
   try {
     const prepared = jsonObject(
       tool.prepareArguments ? tool.prepareArguments(args) : args,
@@ -468,63 +407,71 @@ export function axonDeliver(
   };
 }
 
+// callId, from Axon, stays the same for one model call of a tool across a
+// resume; a tool uses it as an idempotency key.
 export function axonToolset(
-  tools: ReadonlyArray<ToolRegistration>,
+  tools: ReadonlyArray<BotTool>,
   host: AxonToolHost,
 ): AxonToolset {
   const offered = new Map<
     string,
-    { tool: ToolRegistration; declaration: AxonToolDeclaration }
+    { tool: BotTool; policy: ToolPolicy; declaration: AxonToolDeclaration }
   >();
 
   for (const tool of tools) {
-    const allowed = policy(tool, host);
-    const parameters = allowed && jsonSchema(tool);
+    const policy = policyOf(tool, host);
+    const parameters = policy && jsonSchema(tool);
 
-    if (!allowed || !parameters || offered.has(tool.name)) {
+    if (!policy || !parameters || offered.has(tool.name)) {
       continue;
     }
     offered.set(tool.name, {
       tool,
+      policy,
       declaration: {
         name: tool.name,
         description: tool.description,
         parameters,
-        read_only: allowed.readOnly,
+        read_only: policy.readOnly,
       },
     });
   }
 
   return {
     declarations: [...offered.values()].map((entry) => entry.declaration),
-    async call(name, args, signal, callId) {
-      const tool = offered.get(name)?.tool;
+    async call(name, args, signal, axonCallId) {
+      const entry = offered.get(name);
 
-      if (!tool) {
+      if (!entry) {
         return failure(`Tool ${name} is not available.`);
       }
+      const { tool, policy } = entry;
       const prepared = prepare(tool, args);
 
       if ("error" in prepared) {
         return failure(`Invalid arguments for ${name}: ${prepared.error}`);
       }
       const context = withAbortSignal(signal, BACKGROUND_CONTEXT);
-      const current = invocation(host);
+      const callId = axonCallId ?? randomUUID();
 
       try {
         signal.throwIfAborted();
         const result = await awaitWithContext(
-          tool.execute(prepared.args, current.api, context),
+          tool.execute(
+            prepared.args,
+            { conversationId: host.conversationId, callId, env: host.env },
+            context,
+          ),
           context,
         );
-        const content = resultContent(result, current);
+        const content = resultContent(result);
 
-        if (DELIVERED.has(name) && !content.is_error && host.deliver) {
+        if (policy.delivered && !content.is_error && host.deliver) {
           const delivered = await deliver(host.deliver, {
-            callId: callId ?? randomUUID(),
+            callId,
             name,
             args: jsonObject(prepared.args) ?? {},
-            output: result.output ?? [{ type: "text", text: current.text() }],
+            output: result.output ?? [],
             details: result.details,
           });
 
@@ -538,8 +485,6 @@ export function axonToolset(
         return signal.aborted
           ? failure("The tool call was cancelled.")
           : failure(messageOf(error));
-      } finally {
-        current.end();
       }
     },
   };

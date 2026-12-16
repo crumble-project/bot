@@ -1,14 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createModels, Type } from "@earendil-works/pi-ai";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxToolCall,
-} from "@earendil-works/pi-ai/providers/faux";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { createModels } from "@earendil-works/pi-ai";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { standaloneBots } from "../bots/bots-test-support";
 import { standaloneScheduler } from "../automations/scheduler-test-support";
 import { Store } from "../../test/support/store";
@@ -25,38 +21,16 @@ afterEach(() => {
 });
 
 describe("operational activity", () => {
-  test("serves real durable tool calls and results through the authenticated feed", async () => {
+  test("serves a legacy chat's tool calls and results through the authenticated feed", async () => {
     const dir = mkdtempSync(join(tmpdir(), "bot-activity-api-"));
     dirs.push(dir);
     const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
-    faux.setResponses([
-      fauxAssistantMessage(fauxToolCall("lookup", { value: "x" }), {
-        stopReason: "toolUse",
-      }),
-      fauxAssistantMessage("complete"),
-    ]);
     const models = createModels();
     models.setProvider(faux.provider);
-
-    const lookup = defineTool({
-      name: "lookup",
-      description: "Lookup",
-      parameters: Type.Object({ value: Type.String() }),
-      execute: async () => ({
-        output: [{ type: "text" as const, text: "found" }],
-      }),
-    });
-
     const store = new Store(dir);
-
     const service = standaloneBots(
       store,
-      agentRuntime({
-        models,
-        extensions: () => [
-          defineExtension({ name: "lookup", tools: [lookup] }),
-        ],
-      }),
+      agentRuntime({ models }, { dataDir: dir }),
     );
 
     const scheduler = standaloneScheduler(
@@ -78,14 +52,19 @@ describe("operational activity", () => {
       mcpServers: [],
       delegates: [],
     });
-
-    const execution = await service.sendChat(
-      agent.id,
-      "find x",
-      "00000000-0000-4000-8000-000000000001",
+    // The bot's chat from Pi, which runs a lookup tool twice.
+    const legacy = new Database(join(dir, `${agent.id}.sqlite`), {
+      create: true,
+      strict: true,
+    });
+    legacy.exec(
+      readFileSync(
+        join(import.meta.dir, "../../test/fixtures/pi-legacy/history.pi.sql"),
+        "utf8",
+      ),
     );
-
-    await service.runtime.wait(execution.submissionId!, agent);
+    legacy.close();
+    await service.chat(agent.id);
 
     const response = await app.request("/v1/activity/feed", {
       headers: { authorization: `Bearer ${token}` },
@@ -95,11 +74,13 @@ describe("operational activity", () => {
     const body: any = await response.json();
     expect(body.activities.map((item: any) => item.kind)).toEqual([
       "tool-result",
+      "tool-result",
+      "tool-call",
       "tool-call",
     ]);
     expect(body.activities[0].details).toMatchObject({
       toolName: "lookup",
-      content: "found",
+      content: "result c1",
     });
     await service.close();
   });

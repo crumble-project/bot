@@ -3,9 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import type { ImageContent, TextContent } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { Effect, Layer } from "effect";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { BotWorkspaces } from "../workspaces/workspace";
 import type { Workspaces } from "../workspaces/workspace";
 import { computerUseState, sh } from "./computer-use";
@@ -128,15 +129,13 @@ export function desktopScreenshotExtension(
   agentId: string,
   workspaces: ScreenshotWorkspaces | undefined,
   fills: DesktopFills,
-) {
-  const screenshot = defineTool({
+): BotToolGroup {
+  const screenshot = defineBotTool({
     name: DESKTOP_SCREENSHOT_TOOL_NAME,
     description:
       "Show the owner a screenshot of your bot desktop's whole screen inline in the chat, and see it yourself. Use it when the owner asks to see the desktop or when a picture of it answers better than words. " +
-      "It only captures a desktop that is already running and never starts one. Your turn may end once it is shown, so call it last and write any text before the call.",
+      "It only captures a desktop that is already running and never starts one. Your turn ends once it is shown, so call it last and write any text before the call.",
     parameters: Type.Object({}),
-    callers: ["model"],
-    replay: "safe",
     execute: async (_args, _api, context) => {
       const result = await captureDesktop(workspaces, agentId, fills, context);
 
@@ -148,7 +147,10 @@ export function desktopScreenshotExtension(
       }
 
       const output: Array<TextContent | ImageContent> = [
-        { type: "text", text: "Shown to the owner." },
+        {
+          type: "text",
+          text: "Shown to the owner. End your turn now, without writing more.",
+        },
         { type: "image", data: result.image, mimeType: MIME_TYPE },
       ];
 
@@ -157,11 +159,11 @@ export function desktopScreenshotExtension(
         size: result.size,
       };
 
-      return { output, details, control: { terminate: true as const } };
+      return { output, details };
     },
   });
 
-  return defineExtension({ name: "desktop-screenshot", tools: [screenshot] });
+  return { name: "desktop-screenshot", tools: [screenshot] };
 }
 
 export const desktopScreenshotTools = Layer.effectDiscard(

@@ -12,19 +12,17 @@ import { join, resolve } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai";
-import type { Context as ModelContext } from "@earendil-works/pi-ai";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-} from "@earendil-works/pi-ai/providers/faux";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { afterEach, expect, test } from "bun:test";
 import { agentInput } from "../contract/agents";
 import type { Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
 import { agentRuntime, closeAgentRuntimes } from "../../test/support/runtime";
+import { AXON_NOT_CONFIGURED, notOnSoma } from "../bots/runtime";
 import type { AgentRuntime } from "../bots/runtime";
+import { ASSISTANT_ENTRY, MESSAGE_ENTRY } from "../transcript/entries";
 import { formatEntryId } from "../shared/entry-ids";
-import { AxonEngine, axonFromEnv, axonSessionKey } from "./engine";
+import { axonFromEnv, axonSessionKey } from "./engine";
 import type { AxonOptions } from "./engine";
 import { startAxon } from "./rpc";
 import type { AxonProcess } from "./rpc";
@@ -70,7 +68,6 @@ const makeAgent = (): Agent => ({
 type Setup = {
   dataDir?: string;
   settings?: Map<string, JsonValue>;
-  piAgents?: Set<string>;
   replies?: Array<JsonValue>;
   scripted?: boolean;
   guest?: boolean | Array<string>;
@@ -88,16 +85,13 @@ function setup(options: Setup = {}) {
   }
 
   const settings = options.settings ?? new Map<string, JsonValue>();
-  const piAgents = options.piAgents ?? new Set<string>();
   const script = { replies: options.replies ?? [text("Hello from Axon.")] };
-  const contexts: Array<ModelContext> = [];
   const faux = fauxProvider({ provider: "faux", models: [{ id: "test" }] });
   const models = createModels();
   models.setProvider(faux.provider);
 
   const axon: AxonOptions = {
     bin,
-    piAgents,
     settings: {
       get: async (key) => settings.get(key),
       set: async (key, value) => {
@@ -128,24 +122,57 @@ function setup(options: Setup = {}) {
     { dataDir },
   );
 
-  const piReplies = (...replies: Array<string>) =>
-    faux.setResponses(
-      replies.map((reply) => (context: ModelContext) => {
-        contexts.push(context);
-        return fauxAssistantMessage(reply);
-      }),
-    );
+  return { runtime, faux, settings, script, dataDir };
+}
 
-  return {
-    runtime,
-    faux,
-    settings,
-    piAgents,
-    script,
-    contexts,
-    piReplies,
-    dataDir,
-  };
+// A turn from before the move to Axon, written to the chat as the legacy
+// import writes it.
+async function earlierTurn(
+  runtime: AgentRuntime,
+  agent: Agent,
+  question: string,
+  answer: string,
+) {
+  const chat = await runtime.chat(agent);
+  const requestId = `earlier-${crypto.randomUUID()}`;
+  const write = async (
+    suffix: string,
+    entry: Parameters<typeof chat.submit>[0]["entry"],
+  ) =>
+    (
+      await chat.submit(
+        { type: "write", requestId: `${requestId}${suffix}`, entry },
+        BACKGROUND_CONTEXT,
+      )
+    ).wait(BACKGROUND_CONTEXT);
+
+  await write("", {
+    kind: MESSAGE_ENTRY,
+    data: { requestId, text: question },
+    model: [{ role: "user", content: question, timestamp: 0 }],
+  });
+  await write(":reply", {
+    kind: ASSISTANT_ENTRY,
+    model: [
+      {
+        role: "assistant",
+        content: [{ type: "text", text: answer }],
+        api: "faux",
+        provider: "faux",
+        model: "test",
+        usage: {
+          input: 0,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+          totalTokens: 0,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+        },
+        stopReason: "stop",
+        timestamp: 0,
+      },
+    ],
+  });
 }
 
 async function turn(
@@ -255,105 +282,55 @@ function onToolStart(action: (axon: AxonProcess) => void) {
   };
 }
 
-axonTest(
-  "an opted-in bot answers on Axon and the reply shows in the chat",
-  async () => {
-    const { runtime, faux } = setup();
-    const agent = makeAgent();
-    const conversation = await runtime.openChat(agent);
+axonTest("a bot answers on Axon and the reply shows in the chat", async () => {
+  const { runtime, faux } = setup();
+  const agent = makeAgent();
+  const conversation = await runtime.openChat(agent);
 
-    const { submissionId, settled } = await turn(
-      runtime,
-      agent,
-      conversation,
-      "Say hello",
-    );
-
-    expect(submissionId.startsWith("axon:")).toBe(true);
-    expect(settled.status).toBe("done");
-    expect(faux.state.callCount).toBe(0);
-
-    const messages = (await runtime.snapshot(agent, conversation)).messages;
-    expect(messages.map(({ role, content }) => [role, content])).toEqual([
-      ["user", "Say hello"],
-      ["assistant", "Hello from Axon."],
-    ]);
-    expect(await runtime.response(agent, conversation, submissionId)).toEqual([
-      "Hello from Axon.",
-    ]);
-  },
-);
-
-axonTest("a bot listed to stay on Pi keeps running on Pi", async () => {
-  const { runtime, piAgents, piReplies } = setup();
-  const piAgent = makeAgent();
-  piAgents.add(piAgent.id);
-  piReplies("Hello from Pi.");
-
-  const conversation = await runtime.openChat(piAgent);
   const { submissionId, settled } = await turn(
     runtime,
-    piAgent,
+    agent,
     conversation,
     "Say hello",
   );
 
-  expect(submissionId.startsWith("axon:")).toBe(false);
+  expect(submissionId.startsWith("axon:")).toBe(true);
   expect(settled.status).toBe("done");
-  expect(await assistantTexts(runtime, piAgent, conversation)).toEqual([
-    "Hello from Pi.",
+  expect(faux.state.callCount).toBe(0);
+
+  const messages = (await runtime.snapshot(agent, conversation)).messages;
+  expect(messages.map(({ role, content }) => [role, content])).toEqual([
+    ["user", "Say hello"],
+    ["assistant", "Hello from Axon."],
   ]);
-});
-
-axonTest("old Pi history stays visible and is seeded into Axon", async () => {
-  const { runtime, piAgents, piReplies, dataDir } = setup();
-  const agent = makeAgent();
-  piAgents.add(agent.id);
-  const conversation = await runtime.openChat(agent);
-  piReplies("Tea is in the cupboard.");
-  await turn(runtime, agent, conversation, "Where is the tea kept?");
-
-  piAgents.delete(agent.id);
-  await turn(runtime, agent, conversation, "And the sugar?");
-
-  expect(await assistantTexts(runtime, agent, conversation)).toEqual([
-    "Tea is in the cupboard.",
+  expect(await runtime.response(agent, conversation, submissionId)).toEqual([
     "Hello from Axon.",
   ]);
-  const log = axonFiles(dataDir, agent.id);
-  expect(log).toContain("Where is the tea kept?");
-  expect(log).toContain("Tea is in the cupboard.");
-  expect(log).toContain("crumble.history");
 });
 
 axonTest(
-  "rolling back to Pi keeps Axon turns in context without duplicates",
+  "earlier chat history stays visible and is seeded into Axon",
   async () => {
-    const { runtime, piAgents, piReplies, contexts, script } = setup();
+    const { runtime, dataDir } = setup();
     const agent = makeAgent();
     const conversation = await runtime.openChat(agent);
-    const axonTurn = await turn(runtime, agent, conversation, "Remember: blue");
-    script.replies = [text("Second Axon reply.")];
-    await turn(runtime, agent, conversation, "And green");
-
-    piAgents.add(agent.id);
-    piReplies("Back on Pi.");
-    await turn(runtime, agent, conversation, "What colors?");
-
-    const sent = JSON.stringify(contexts[0]?.messages ?? []);
-    expect(sent).toContain("Remember: blue");
-    expect(sent).toContain("Hello from Axon.");
-    expect(sent).toContain("Second Axon reply.");
-    expect(await assistantTexts(runtime, agent, conversation)).toEqual([
-      "Hello from Axon.",
-      "Second Axon reply.",
-      "Back on Pi.",
-    ]);
-
-    await expect(runtime.wait(axonTurn.submissionId, agent)).rejects.toThrow(
-      /now runs on Pi/,
+    await earlierTurn(
+      runtime,
+      agent,
+      "Where is the tea kept?",
+      "Tea is in the cupboard.",
     );
-    expect(await assistantTexts(runtime, agent, conversation)).toHaveLength(3);
+
+    await turn(runtime, agent, conversation, "And the sugar?");
+
+    expect(await assistantTexts(runtime, agent, conversation)).toEqual([
+      "Tea is in the cupboard.",
+      "Hello from Axon.",
+    ]);
+    const log = axonFiles(dataDir, agent.id);
+    expect(log).toContain("Where is the tea kept?");
+    expect(log).toContain("Tea is in the cupboard.");
+    expect(log).toContain("crumble.history");
   },
 );
 
@@ -487,18 +464,15 @@ axonTest(
 axonTest(
   "a saved session that Axon never wrote starts fresh with the full history",
   async () => {
-    const { runtime, piAgents, piReplies, settings, dataDir } = setup();
+    const { runtime, settings, dataDir } = setup();
     const agent = makeAgent();
-    piAgents.add(agent.id);
     const conversation = await runtime.openChat(agent);
-    piReplies("Pi answer.");
-    await turn(runtime, agent, conversation, "Pi question");
+    await earlierTurn(runtime, agent, "Earlier question", "Earlier answer.");
 
     settings.set(axonSessionKey(agent.id), {
       sessionId: "0199aaaa-0000-7000-8000-000000000000",
       syncedThrough: 999,
     });
-    piAgents.delete(agent.id);
 
     const { settled } = await turn(
       runtime,
@@ -508,7 +482,7 @@ axonTest(
     );
 
     expect(settled.status).toBe("done");
-    expect(axonFiles(dataDir, agent.id)).toContain("Pi question");
+    expect(axonFiles(dataDir, agent.id)).toContain("Earlier question");
     expect(settings.get(axonSessionKey(agent.id))).not.toMatchObject({
       sessionId: "0199aaaa-0000-7000-8000-000000000000",
     });
@@ -516,12 +490,10 @@ axonTest(
 );
 
 axonTest("a saved session that Axon can't resume fails closed", async () => {
-  const { runtime, piAgents, piReplies, settings, dataDir } = setup();
+  const { runtime, settings, dataDir } = setup();
   const agent = makeAgent();
-  piAgents.add(agent.id);
   const conversation = await runtime.openChat(agent);
-  piReplies("Pi answer.");
-  await turn(runtime, agent, conversation, "Pi question");
+  await earlierTurn(runtime, agent, "Earlier question", "Earlier answer.");
 
   const saved = {
     sessionId: "0199aaaa-0000-7000-8000-000000000000",
@@ -534,7 +506,6 @@ axonTest("a saved session that Axon can't resume fails closed", async () => {
     "not a session log\n",
   );
   settings.set(axonSessionKey(agent.id), saved);
-  piAgents.delete(agent.id);
 
   await expect(
     turn(runtime, agent, conversation, "Axon question"),
@@ -542,62 +513,58 @@ axonTest("a saved session that Axon can't resume fails closed", async () => {
 
   expect(settings.get(axonSessionKey(agent.id))).toEqual(saved);
   const messages = (await runtime.snapshot(agent, conversation)).messages;
-  expect(messages.map((message) => message.content)).toContain("Pi question");
-  expect(messages.map((message) => message.content)).toContain("Pi answer.");
-});
-
-axonTest("a bot on a non-Soma provider runs on Pi", async () => {
-  const { runtime, piReplies } = setup({ scripted: false });
-  const agent = makeAgent();
-  const conversation = await runtime.openChat(agent);
-  piReplies("Hello from Pi.");
-
-  const { submissionId } = await turn(runtime, agent, conversation, "Hello");
-
-  expect(submissionId.startsWith("axon:")).toBe(false);
-  expect(await assistantTexts(runtime, agent, conversation)).toEqual([
-    "Hello from Pi.",
-  ]);
-});
-
-test("without CRUMBLE_AXON_BIN no bot runs on Axon, whatever lists are set", () => {
-  expect(
-    axonFromEnv({ CRUMBLE_AXON_AGENTS: "a", CRUMBLE_PI_AGENTS: "b" }),
-  ).toBeUndefined();
-  expect(axonFromEnv({ CRUMBLE_AXON_BIN: "  " })).toBeUndefined();
-});
-
-test("CRUMBLE_AXON_AGENTS limits Axon to the bots it lists, and CRUMBLE_PI_AGENTS wins", () => {
-  const keptOnPi = (env: Record<string, string>) => {
-    const options = axonFromEnv({ CRUMBLE_AXON_BIN: "/bin/axon", ...env });
-
-    if (!options) {
-      throw new Error("Axon is not enabled");
-    }
-    const engine = new AxonEngine("/unused", {
-      ...options,
-      settings: { get: async () => undefined, set: async () => {} },
-    });
-
-    return ["a", "b", "c"].filter((id) => engine.keepsOnPi(id));
-  };
-
-  expect(keptOnPi({})).toEqual([]);
-  expect(keptOnPi({ CRUMBLE_PI_AGENTS: " b " })).toEqual(["b"]);
-  expect(keptOnPi({ CRUMBLE_AXON_AGENTS: "a, b" })).toEqual(["c"]);
-  expect(keptOnPi({ CRUMBLE_AXON_AGENTS: "" })).toEqual(["a", "b", "c"]);
-  expect(keptOnPi({ CRUMBLE_AXON_AGENTS: " , " })).toEqual(["a", "b", "c"]);
-  expect(
-    keptOnPi({ CRUMBLE_AXON_AGENTS: "a,b", CRUMBLE_PI_AGENTS: "b,c" }),
-  ).toEqual(["b", "c"]);
-});
-
-test("an Axon submission fails when Axon is disabled instead of running on Pi", async () => {
-  const disabled = agentRuntime({ models: createModels() });
-
-  await expect(disabled.wait("axon:request-1", makeAgent())).rejects.toThrow(
-    /Axon is not enabled/,
+  expect(messages.map((message) => message.content)).toContain(
+    "Earlier question",
   );
+  expect(messages.map((message) => message.content)).toContain(
+    "Earlier answer.",
+  );
+});
+
+axonTest(
+  "a bot on a non-Soma provider is refused before anything is written",
+  async () => {
+    const { runtime } = setup({ scripted: false });
+    const agent = makeAgent();
+    const conversation = await runtime.openChat(agent);
+    await earlierTurn(runtime, agent, "Earlier question", "Earlier answer.");
+
+    await expect(
+      turn(runtime, agent, conversation, "Hello"),
+    ).rejects.toMatchObject({ _tag: "Unavailable", message: notOnSoma(agent) });
+    expect(await assistantTexts(runtime, agent, conversation)).toEqual([
+      "Earlier answer.",
+    ]);
+    expect(
+      (await runtime.snapshot(agent, conversation)).messages.map(
+        (message) => message.content,
+      ),
+    ).toEqual(["Earlier question", "Earlier answer."]);
+  },
+);
+
+test("without CRUMBLE_AXON_BIN no bot runs on Axon", () => {
+  expect(axonFromEnv({})).toBeUndefined();
+  expect(axonFromEnv({ CRUMBLE_AXON_BIN: "  " })).toBeUndefined();
+  expect(axonFromEnv({ CRUMBLE_AXON_BIN: " /bin/axon " })).toEqual({
+    bin: "/bin/axon",
+    asides: true,
+  });
+});
+
+test("without Axon a bot's turn is refused and nothing is written", async () => {
+  const disabled = agentRuntime({ models: createModels() });
+  const agent = makeAgent();
+  const conversation = await disabled.openChat(agent);
+  const refused = { _tag: "Unavailable", message: AXON_NOT_CONFIGURED };
+
+  await expect(
+    disabled.submit(agent, conversation, "Hello", "request-1"),
+  ).rejects.toMatchObject(refused);
+  await expect(disabled.wait("axon:request-1", agent)).rejects.toMatchObject(
+    refused,
+  );
+  expect((await disabled.snapshot(agent, conversation)).messages).toEqual([]);
 });
 
 axonTest(
@@ -621,29 +588,6 @@ axonTest(
     expect(log).toContain("Hello from Axon.");
   },
 );
-
-axonTest("a Pi message is refused while an Axon turn runs", async () => {
-  const toolStarted = signal();
-  const { runtime, piAgents, faux, piReplies } = setup({
-    guest: true,
-    replies: [bash("c1"), text("never")],
-    onStart: onToolStart(toolStarted.fire),
-  });
-  const agent = makeAgent();
-  const conversation = await runtime.openChat(agent);
-  const running = turn(runtime, agent, conversation, "Run it");
-  await toolStarted.fired;
-
-  piAgents.add(agent.id);
-  piReplies("Pi ran.");
-  await expect(
-    runtime.submit(agent, conversation, "Pi now", "request-pi"),
-  ).rejects.toThrow(/still answering on Axon/);
-
-  await runtime.abort(agent, conversation);
-  expect((await running).settled.status).toBe("unanswered");
-  expect(faux.state.callCount).toBe(0);
-});
 
 axonTest(
   "a retried submit of an aborted queued turn does not run it",
@@ -825,29 +769,5 @@ axonTest(
     const { settled } = await turn(runtime, agent, conversation, "Say hello");
 
     expect(settled.status).toBe("done");
-  },
-);
-
-axonTest(
-  "a rollback with an unsettled Axon turn warns Pi that its outcome is unknown",
-  async () => {
-    const settings = new Map<string, JsonValue>();
-    const crashed = await crashMidTool(settings);
-    const { agent, conversation, submissionId } = crashed;
-    const rolledBack = setup({ dataDir: crashed.dataDir, disabled: true });
-
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await expect(
-        rolledBack.runtime.wait(submissionId, agent),
-      ).rejects.toThrow(/Axon is not enabled/);
-    }
-    rolledBack.piReplies("Checking first.");
-    await turn(rolledBack.runtime, agent, conversation, "Did it run?");
-
-    const sent = JSON.stringify(rolledBack.contexts[0]?.messages ?? []);
-    expect(sent.split("outcome of this request is unknown")).toHaveLength(2);
-    expect(
-      await assistantTexts(rolledBack.runtime, agent, conversation),
-    ).toEqual(["Checking first."]);
   },
 );

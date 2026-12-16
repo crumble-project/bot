@@ -1,0 +1,216 @@
+{
+  "head": {
+    "kind": "pi.compaction",
+    "model": [
+      {
+        "role": "user",
+        "content": "summary after rollback",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 69,
+    "conversationId": 1,
+    "head": 63
+  },
+  "entries": [
+    {
+      "kind": "pi.compaction",
+      "model": [
+        {
+          "role": "user",
+          "content": "summary after rollback",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 69,
+      "conversationId": 1,
+      "head": 63
+    },
+    {
+      "kind": "crumble.message",
+      "data": {
+        "requestId": "r2",
+        "text": "back on Pi",
+        "replyTo": "bot:7"
+      },
+      "model": [
+        {
+          "role": "user",
+          "content": "back on Pi",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 63,
+      "conversationId": 1
+    },
+    {
+      "kind": "pi.edit",
+      "edits": [
+        {
+          "target": 7,
+          "action": "replace",
+          "messages": [
+            {
+              "role": "user",
+              "content": "hello, edited",
+              "timestamp": 1760000000000
+            }
+          ]
+        }
+      ],
+      "id": 65,
+      "conversationId": 1
+    },
+    {
+      "kind": "pi.assistant",
+      "model": [
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "welcome back"
+            }
+          ],
+          "api": "faux",
+          "provider": "faux",
+          "model": "test",
+          "usage": {
+            "input": 3,
+            "output": 4,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "totalTokens": 7,
+            "cost": {
+              "input": 0,
+              "output": 0,
+              "cacheRead": 0,
+              "cacheWrite": 0,
+              "total": 0
+            }
+          },
+          "stopReason": "stop",
+          "timestamp": 1760000000005
+        }
+      ],
+      "id": 67,
+      "conversationId": 1
+    },
+    {
+      "kind": "crumble.message",
+      "data": {
+        "requestId": "r3",
+        "text": "newest",
+        "replyTo": "bot:63"
+      },
+      "model": [
+        {
+          "role": "user",
+          "content": "newest",
+          "timestamp": 1760000000000
+        }
+      ],
+      "id": 71,
+      "conversationId": 1
+    }
+  ],
+  "contributions": [
+    [
+      {
+        "role": "user",
+        "content": "summary after rollback",
+        "timestamp": 1760000000000
+      }
+    ],
+    [
+      {
+        "role": "user",
+        "content": "back on Pi",
+        "timestamp": 1760000000000
+      }
+    ],
+    [],
+    [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "welcome back"
+          }
+        ],
+        "api": "faux",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 3,
+          "output": 4,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "totalTokens": 7,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "stop",
+        "timestamp": 1760000000005
+      }
+    ],
+    [
+      {
+        "role": "user",
+        "content": "newest",
+        "timestamp": 1760000000000
+      }
+    ]
+  ],
+  "messages": [
+    {
+      "role": "user",
+      "content": "summary after rollback",
+      "timestamp": 1760000000000
+    },
+    {
+      "role": "user",
+      "content": "back on Pi",
+      "timestamp": 1760000000000
+    },
+    {
+      "role": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "welcome back"
+        }
+      ],
+      "api": "faux",
+      "provider": "faux",
+      "model": "test",
+      "usage": {
+        "input": 3,
+        "output": 4,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "totalTokens": 7,
+        "cost": {
+          "input": 0,
+          "output": 0,
+          "cacheRead": 0,
+          "cacheWrite": 0,
+          "total": 0
+        }
+      },
+      "stopReason": "stop",
+      "timestamp": 1760000000005
+    },
+    {
+      "role": "user",
+      "content": "newest",
+      "timestamp": 1760000000000
+    }
+  ]
+}

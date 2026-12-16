@@ -3,22 +3,25 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Type } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
-import type { ToolRegistration } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
 import {
   LearnedChangeRepository,
   learnedProfileWriter,
 } from "../bot-store/learned-changes";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotTool } from "../bot-ports/bot-tools";
+import { coordinationExtension } from "../bot-messaging/coordination";
+import type { BotMessaging } from "../bot-messaging/bot-messaging";
 import { profileFileTools } from "../bots/profile-file-tools";
+import { reactionExtension } from "../bots/reaction";
 import { agentInput } from "../contract/agents";
 import { conversationIdOf } from "../shared/entry-ids";
 import { ProductDatabase } from "../shared/product-database";
 import { scriptedGuest } from "../../test/fixtures/scripted-guest";
 import { computerUseTool } from "../bot-desktop/computer-use";
 import type { DesktopTurn } from "../bot-desktop/computer-use";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import { AXON_TOOL_ENTRY } from "../transcript/entries";
 import {
   MAX_TEXT_BYTES,
@@ -36,32 +39,33 @@ afterEach(async () => {
   while (cleanups.length) await cleanups.pop()!();
 });
 
+const parameters = Type.Object({ query: Type.String({ minLength: 1 }) });
+
 const tool = (
   name: string,
-  execute: ToolRegistration["execute"] = async () => ({
+  execute: BotTool<typeof parameters>["execute"] = async () => ({
     output: [{ type: "text", text: name }],
   }),
-  extra: Partial<ToolRegistration> = {},
-): ToolRegistration =>
-  defineTool({
+  extra: Partial<BotTool<typeof parameters>> = {},
+): BotTool =>
+  defineBotTool({
     name,
     description: `${name} tool`,
-    parameters: Type.Object({ query: Type.String({ minLength: 1 }) }),
+    parameters,
     execute,
     ...extra,
-  }) as ToolRegistration;
+  }) as BotTool;
 
-test("declares only allowlisted model tools, as plain JSON Schema with read-only flags", () => {
+test("declares only Crumble tools with a policy, as plain JSON Schema with read-only flags", () => {
   const tools = [
     tool("history_search"),
     tool("schedule"),
-    tool("react"),
     tool("coding"),
     tool("bash"),
     tool("codemode"),
     tool("read_file"),
     tool("read_file", undefined, { description: "duplicate" }),
-    tool("web_search", undefined, { callers: ["tools"] }),
+    tool("web_search"),
     tool("send_file"),
     tool("mcp_12345678_list_issues"),
   ];
@@ -85,6 +89,7 @@ test("declares only allowlisted model tools, as plain JSON Schema with read-only
       description: "read_file tool",
       read_only: true,
     }),
+    expect.objectContaining({ name: "web_search", read_only: true }),
     expect.objectContaining({
       name: "mcp_12345678_list_issues",
       read_only: false,
@@ -98,7 +103,7 @@ test("declares only allowlisted model tools, as plain JSON Schema with read-only
   expect(
     axonToolset(tools, {
       ...host,
-      env: {} as ExecutionEnv,
+      env: {} as WorkspaceEnv,
       deliver: async () => {},
     }).declarations.map((each) => each.name),
   ).toContain("send_file");
@@ -112,17 +117,17 @@ test("offers send_file and desktop_screenshot only when the chat can show their 
     );
   const deliver = async () => {};
 
-  expect(names({ env: {} as ExecutionEnv })).toEqual([]);
+  expect(names({ env: {} as WorkspaceEnv })).toEqual([]);
   expect(names({ deliver })).toEqual([["desktop_screenshot", false]]);
-  expect(names({ env: {} as ExecutionEnv, deliver })).toEqual([
+  expect(names({ env: {} as WorkspaceEnv, deliver })).toEqual([
     ["send_file", false],
     ["desktop_screenshot", false],
   ]);
 });
 
 test("offers computer_use only on the owner's turns with the bot's workspace, as a writing tool", async () => {
-  const tools = [computerUseTool() as ToolRegistration];
-  const env = {} as ExecutionEnv;
+  const tools: Array<BotTool> = [computerUseTool()];
+  const env = {} as WorkspaceEnv;
 
   expect(axonToolset(tools, { ...host, owner: true }).declarations).toEqual([]);
   expect(
@@ -160,9 +165,9 @@ test("computer_use drives the desktop only after it starts each turn", async () 
 
           return next();
         },
-      }) as ToolRegistration,
+      }),
     ],
-    { ...host, env: guest.shell as ExecutionEnv, owner: true },
+    { ...host, env: guest.shell as WorkspaceEnv, owner: true },
   );
   const listWindows = () =>
     toolset.call("computer_use", { tool: "list_windows" }, signal(), "c1");
@@ -204,7 +209,6 @@ test("a delivered tool's successful result goes to the chat once, under its Axon
                 { type: "image", data: "AAAA", mimeType: "image/jpeg" },
               ],
               details: { mimeType: "image/jpeg", size: 3 },
-              control: { terminate: true },
             },
       ),
       tool("history_search"),
@@ -264,7 +268,7 @@ test("a result the chat could not save tells the model not to run the tool again
     ],
     {
       ...host,
-      env: {} as ExecutionEnv,
+      env: {} as WorkspaceEnv,
       deliver: async () => {
         throw new Error("disk full");
       },
@@ -345,7 +349,7 @@ test("writes a delivery as one Pi entry holding a matching tool call and result"
   await expect(deliver(delivery)).rejects.toThrow("the chat did not save it");
 });
 
-test("returns a tool's output, or its running output when the result omits it", async () => {
+test("returns a tool's output, or says it had none", async () => {
   const toolset = axonToolset(
     [
       tool("history_search", async ({ query }) => ({
@@ -354,12 +358,7 @@ test("returns a tool's output, or its running output when the result omits it", 
           { type: "image", data: "AAAA", mimeType: "image/png" },
         ],
       })),
-      tool("history_read", async (_args, api) => {
-        api.output("streamed ");
-        api.output(new TextEncoder().encode("bytes"));
-        api.diagnostic({ severity: "warn", message: "partial" });
-        return {};
-      }),
+      tool("history_read", async () => ({})),
     ],
     host,
   );
@@ -374,15 +373,12 @@ test("returns a tool's output, or its running output when the result omits it", 
     is_error: false,
   });
   expect(await toolset.call("history_read", { query: "x" }, signal())).toEqual({
-    content: [
-      { type: "text", text: "streamed bytes" },
-      { type: "text", text: "[warn] partial" },
-    ],
+    content: [{ type: "text", text: "(no output)" }],
     is_error: false,
   });
 });
 
-test("reports thrown errors, error results, unknown tools, and unsupported api members as errors", async () => {
+test("reports thrown errors, error results, and unknown tools as errors", async () => {
   const toolset = axonToolset(
     [
       tool("history_search", async () => {
@@ -392,10 +388,6 @@ test("reports thrown errors, error results, unknown tools, and unsupported api m
         output: [{ type: "text", text: "no such entry" }],
         isError: true,
       })),
-      tool("web_search", async (_args, api) => {
-        await api.agent(undefined as never);
-        return {};
-      }),
     ],
     host,
   );
@@ -412,15 +404,6 @@ test("reports thrown errors, error results, unknown tools, and unsupported api m
   });
   expect(await toolset.call("react", {}, signal())).toEqual({
     content: [{ type: "text", text: "Tool react is not available." }],
-    is_error: true,
-  });
-  expect(await toolset.call("web_search", { query: "a" }, signal())).toEqual({
-    content: [
-      {
-        type: "text",
-        text: "ToolExecutionApi.agent is unavailable to tools that run on Axon.",
-      },
-    ],
     is_error: true,
   });
 });
@@ -468,7 +451,7 @@ test("cancels a running call when its signal aborts and passes the abort to the 
     [
       tool(
         "web_search",
-        (_args, _api, context) =>
+        (_args, _call, context) =>
           new Promise(() => {
             toolSignal = context.abortSignal;
           }),
@@ -569,4 +552,179 @@ test("edits the bot's memory through the profile file tools", async () => {
   expect(
     await toolset.call("read_file", { path: "SOUL.md", extra: true }, signal()),
   ).toMatchObject({ is_error: true });
+});
+
+test("offers every Crumble tool on an owner's turn, and withholds workspace and owner tools from turns without them", () => {
+  const names = [
+    "read_file",
+    "write_file",
+    "history_search",
+    "web_search",
+    "event_payload",
+    "list_bots",
+    "delegation_status",
+    "delegate",
+    "ask_bot",
+    "schedule",
+    "react",
+    "show",
+    "mark_question",
+    "request_credential",
+    "request_login",
+    "request_bot",
+    "desktop_screenshot",
+    "send_file",
+    "workspace_packages",
+    "computer_use",
+    "mcp_12345678_list_issues",
+  ];
+  const tools = names.map((name) => tool(name));
+  const offered = (extra: Partial<Parameters<typeof axonToolset>[1]>) =>
+    axonToolset(tools, { ...host, ...extra }).declarations.map(
+      ({ name, read_only }) => [name, read_only],
+    );
+  const deliver = async () => {};
+
+  expect(offered({ env: {} as WorkspaceEnv, deliver, owner: true })).toEqual([
+    ["read_file", true],
+    ["write_file", false],
+    ["history_search", true],
+    ["web_search", true],
+    ["event_payload", true],
+    ["list_bots", true],
+    ["delegation_status", true],
+    ["delegate", false],
+    ["ask_bot", false],
+    ["schedule", false],
+    ["react", false],
+    ["show", false],
+    ["mark_question", false],
+    ["request_credential", false],
+    ["request_login", false],
+    ["request_bot", false],
+    ["desktop_screenshot", false],
+    ["send_file", false],
+    ["workspace_packages", false],
+    ["computer_use", false],
+    ["mcp_12345678_list_issues", false],
+  ]);
+  expect(
+    offered({ deliver, owner: true })
+      .map(([name]) => name)
+      .filter((name) =>
+        ["send_file", "workspace_packages", "computer_use"].includes(
+          String(name),
+        ),
+      ),
+  ).toEqual([]);
+  expect(
+    offered({ env: {} as WorkspaceEnv, deliver }).map(([name]) => name),
+  ).not.toContain("computer_use");
+  expect(offered({ env: {} as WorkspaceEnv }).map(([name]) => name)).toEqual(
+    names.filter(
+      (name) =>
+        ![
+          "react",
+          "show",
+          "mark_question",
+          "request_credential",
+          "request_login",
+          "request_bot",
+          "desktop_screenshot",
+          "send_file",
+          "computer_use",
+        ].includes(name),
+    ),
+  );
+});
+
+test("a reaction goes to the chat with its emoji, and tells the model to end its turn", async () => {
+  const delivered: Array<AxonDelivery> = [];
+  const toolset = axonToolset(reactionExtension().tools ?? [], {
+    ...host,
+    deliver: async (delivery) => {
+      delivered.push(delivery);
+    },
+  });
+
+  expect(await toolset.call("react", { emoji: "👍" }, signal(), "c1")).toEqual({
+    content: [
+      {
+        type: "text",
+        text: "Reacted. End your turn now, without writing a reply.",
+      },
+    ],
+    is_error: false,
+  });
+  expect(delivered).toEqual([
+    {
+      callId: "c1",
+      name: "react",
+      args: { emoji: "👍" },
+      output: [
+        {
+          type: "text",
+          text: "Reacted. End your turn now, without writing a reply.",
+        },
+      ],
+      details: { emoji: "👍" },
+    },
+  ]);
+
+  expect(
+    await toolset.call("react", { emoji: "two words" }, signal(), "c2"),
+  ).toMatchObject({ is_error: true });
+  expect(delivered).toHaveLength(1);
+});
+
+test("delegate sends its task once per Axon call, keyed by the call ID", async () => {
+  const sent: Array<{ recipient: string; requestId: string }> = [];
+  const messaging = {
+    send: (_agentId: string, input: { recipient: string; requestId: string }) =>
+      Effect.sync(() => {
+        sent.push({ recipient: input.recipient, requestId: input.requestId });
+
+        return {
+          executionId: `run-${input.requestId}`,
+          agentId: input.recipient,
+          agent: "Helper",
+          status: "queued",
+        };
+      }),
+  } as unknown as BotMessaging["Service"];
+  const agent = { id: "bot-1" } as Parameters<typeof coordinationExtension>[0];
+  const toolset = axonToolset(
+    coordinationExtension(agent, messaging).tools ?? [],
+    host,
+  );
+  const delegate = (callId: string) =>
+    toolset.call(
+      "delegate",
+      { agentId: "bot-2", task: "Summarize the report." },
+      signal(),
+      callId,
+    );
+
+  expect(await delegate("axon-call-7")).toEqual({
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          executionId: "run-axon-call-7",
+          agentId: "bot-2",
+          agent: "Helper",
+          status: "queued",
+        }),
+      },
+    ],
+    is_error: false,
+  });
+  await delegate("axon-call-7");
+  await delegate("axon-call-8");
+
+  expect(sent).toEqual([
+    { recipient: "bot-2", requestId: "axon-call-7" },
+    { recipient: "bot-2", requestId: "axon-call-7" },
+    { recipient: "bot-2", requestId: "axon-call-8" },
+  ]);
 });

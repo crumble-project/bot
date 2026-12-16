@@ -1,7 +1,10 @@
 import { expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { Effect } from "effect";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { existsSync } from "node:fs";
+import { LOCAL_AXON_BIN } from "../../test/support/local-axon-guest";
+import { NodeWorkspaceEnv } from "../../test/support/node-workspace-env";
 import { scriptedSomaServer } from "../../test/support/runtime";
+import { AXON_BIN_ENV } from "../axon/engine";
 import { Store } from "../../test/support/store";
 import { agentInput } from "../contract/agents";
 import { scheduleInput } from "../contract/schedules";
@@ -535,10 +538,12 @@ test.serial(
   },
 );
 
-test.serial(
+(existsSync(LOCAL_AXON_BIN) ? test.serial : test.skip)(
   "an account recovers script runs and dispatches due scripts into the bot chat",
   async () => {
     using soma = scriptedSomaServer();
+    const axonBin = process.env[AXON_BIN_ENV];
+    process.env[AXON_BIN_ENV] = LOCAL_AXON_BIN;
     const dataDir = mkdtempSync(join(tmpdir(), "crumble-account-scripts-"));
     let tenant: Awaited<ReturnType<typeof createTenant>> | undefined;
 
@@ -595,7 +600,7 @@ test.serial(
         ),
         desktop: false,
         env: (_agentId, shellEnv = {}) => {
-          const env = new NodeExecutionEnv({ cwd: dataDir, shellEnv });
+          const env = new NodeWorkspaceEnv({ cwd: dataDir, shellEnv });
           const exec = env.exec.bind(env);
           env.exec = (command, options, context) =>
             exec(command, { ...options, cwd: dataDir }, context);
@@ -672,6 +677,12 @@ test.serial(
     } finally {
       await tenant?.close();
       rmSync(dataDir, { recursive: true, force: true });
+
+      if (axonBin === undefined) {
+        delete process.env[AXON_BIN_ENV];
+      } else {
+        process.env[AXON_BIN_ENV] = axonBin;
+      }
     }
   },
 );

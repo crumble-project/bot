@@ -1,13 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createModels } from "@earendil-works/pi-ai";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-} from "@earendil-works/pi-ai/providers/faux";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { AgentRuntime } from "./runtime";
 import type { Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import { axonTest, say, scriptedAxon } from "../../test/support/runtime";
 
 const agent = (id: string, model = "test-model"): Agent => ({
   id,
@@ -25,79 +26,86 @@ const agent = (id: string, model = "test-model"): Agent => ({
   updatedAt: new Date().toISOString(),
 });
 
+function models() {
+  const each = createModels();
+  each.setProvider(
+    fauxProvider({ provider: "faux", models: [{ id: "test-model" }] }).provider,
+  );
+
+  return each;
+}
+
 describe("AgentRuntime", () => {
-  test("submits through a real durable harness and reopens", async () => {
-    const dir = await Bun.$`mktemp -d`.text();
-
-    const faux = fauxProvider({
-      provider: "faux",
-      models: [{ id: "test-model" }],
+  axonTest("submits through Axon and reopens", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "crumble-runtime-"));
+    const scripted = scriptedAxon([[say("hello")]]);
+    const callbacks = runtimeCallbacks({
+      models: models(),
+      axon: scripted.axon,
     });
-
-    faux.setResponses([fauxAssistantMessage("hello")]);
-    const models = createModels();
-    models.setProvider(faux.provider);
     const a = agent("00000000-0000-4000-8000-000000000001");
-    const rt = new AgentRuntime(dir.trim(), runtimeCallbacks({ models }));
-    const conversation = await rt.openChat(a);
-    const submission = await rt.submit(a, conversation, "hi", "request-1");
-    const settled = await rt.wait(submission, a);
-    expect(settled.status).toBe("done");
-    await rt.close();
-    const reopened = new AgentRuntime(dir.trim(), runtimeCallbacks({ models }));
-    const duplicate = await reopened.submit(a, conversation, "hi", "request-1");
-    expect(duplicate).toBe(submission);
-    const snapshot = await reopened.snapshot(a, conversation);
-    expect(
-      snapshot.messages.map(({ role, content }) => ({ role, content })),
-    ).toEqual([
-      { role: "user", content: "hi" },
-      { role: "assistant", content: "hello" },
-    ]);
-    await reopened.close();
+
+    try {
+      const rt = new AgentRuntime(dir, callbacks);
+      const conversation = await rt.openChat(a);
+      const submission = await rt.submit(a, conversation, "hi", "request-1");
+      const settled = await rt.wait(submission, a);
+      expect(settled.status).toBe("done");
+      await rt.close();
+      const reopened = new AgentRuntime(dir, callbacks);
+      const duplicate = await reopened.submit(
+        a,
+        conversation,
+        "hi",
+        "request-1",
+      );
+      expect(duplicate).toBe(submission);
+      expect((await reopened.wait(duplicate, a)).status).toBe("done");
+      expect(scripted.launches).toHaveLength(1);
+      const snapshot = await reopened.snapshot(a, conversation);
+      expect(
+        snapshot.messages.map(({ role, content }) => ({ role, content })),
+      ).toEqual([
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "hello" },
+      ]);
+      await reopened.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
-  test("gives each bot only its own memory", async () => {
-    const dir = await Bun.$`mktemp -d`.text();
-    const models = createModels();
-
-    const faux = fauxProvider({
-      provider: "faux",
-      models: [{ id: "test-model" }],
-    });
-
+  axonTest("gives each bot only its own memory", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "crumble-runtime-"));
+    const scripted = scriptedAxon();
     const ids = [
       "00000000-0000-4000-8000-000000000002",
       "00000000-0000-4000-8000-000000000003",
     ] as const;
-
-    const remembered: string[][] = [];
-
-    faux.setResponses(
-      ids.map(() => (context) => {
-        const sent = JSON.stringify(context.messages);
-        remembered.push(ids.filter((id) => sent.includes(`memory of ${id}`)));
-
-        return fauxAssistantMessage("ok");
-      }),
-    );
-    models.setProvider(faux.provider);
-
     const rt = new AgentRuntime(
-      dir.trim(),
+      dir,
       runtimeCallbacks({
-        models,
+        models: models(),
+        axon: scripted.axon,
         readProfileFile: () => "unrelated store revision",
       }),
     );
 
-    for (const id of ids) {
-      const bot = { ...agent(id), memory: `memory of ${id}` };
-      const conversation = await rt.openChat(bot);
-      await rt.wait(await rt.submit(bot, conversation, "hi", `r-${id}`), bot);
-    }
+    try {
+      for (const id of ids) {
+        const bot = { ...agent(id), memory: `memory of ${id}` };
+        const conversation = await rt.openChat(bot);
+        await rt.wait(await rt.submit(bot, conversation, "hi", `r-${id}`), bot);
+      }
 
-    expect(remembered).toEqual([[ids[0]], [ids[1]]]);
-    await rt.close();
+      expect(
+        scripted
+          .prompts()
+          .map((sent) => ids.filter((id) => sent.includes(`memory of ${id}`))),
+      ).toEqual([[ids[0]], [ids[1]]]);
+    } finally {
+      await rt.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

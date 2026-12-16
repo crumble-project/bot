@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { NodeWorkspaceEnv } from "../../test/support/node-workspace-env";
 import {
   WORKSPACE_NOTES_FILE,
   WORKSPACE_NOTES_MAX_BYTES,
@@ -23,7 +23,7 @@ async function workspaceWith(notes?: string) {
   if (notes !== undefined)
     await Bun.write(join(dir, WORKSPACE_NOTES_FILE), notes);
 
-  return new NodeExecutionEnv({ cwd: dir });
+  return new NodeWorkspaceEnv({ cwd: dir });
 }
 
 test("a workspace without notes, or with an empty file, has none", async () => {

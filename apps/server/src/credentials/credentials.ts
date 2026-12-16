@@ -1,8 +1,8 @@
 import { GUEST_CA_BUNDLE, GUEST_CA_PATH } from "../../workspace-image/guest";
 import { z } from "zod";
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension } from "@earendil-works/pi-durable";
 import { Context, Effect, Layer, Redacted } from "effect";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { accessOf } from "../shared/runner";
 import type { Access, Runner } from "../shared/runner";
 import {
@@ -327,7 +327,7 @@ const pendingLines = (requests: ReadonlyArray<CredentialRequest>) =>
 export function credentialExtension(
   agentId: string,
   credentials: CredentialsAccess,
-) {
+): BotToolGroup {
   const request = secretRequestTool({
     name: REQUEST_CREDENTIAL_TOOL_NAME,
     description:
@@ -337,7 +337,7 @@ export function credentialExtension(
       credentials.request(agentId, credentialRequestInput.parse(args)),
   });
 
-  return defineExtension({
+  return {
     name: "credentials",
     tools: [request],
     sections: [
@@ -352,5 +352,5 @@ export function credentialExtension(
         },
       },
     ],
-  });
+  };
 }

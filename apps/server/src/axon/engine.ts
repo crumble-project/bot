@@ -5,10 +5,12 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import type {
+  ConversationId,
   Cursor,
   EntryRecord,
-  SettledSubmissionRecord,
-} from "@earendil-works/pi-durable";
+  SettledWrite,
+  SubmissionId,
+} from "../chat-log/records";
 import { Predicate } from "effect";
 import { z } from "zod";
 import type { ChatEntries } from "../chat-log/chat-entries";
@@ -30,7 +32,7 @@ import {
   renderHistory,
   unconfirmedAxonInputs,
 } from "./history-sync";
-import type { CurrentTurn, PiContextEntry } from "./history-sync";
+import type { CurrentTurn, ChatContextEntry } from "./history-sync";
 import { startAxon } from "./rpc";
 import type {
   AxonNotification,
@@ -61,12 +63,20 @@ export type AxonGuestGrant = { command: Array<string>; revoke(): void };
 // execution that answers one message while the turn is blocked on a tool.
 export type AxonExecution = "turn" | "aside";
 
+// How a turn ended: its reply was published, or it was stopped or failed.
+export type SettledTurn =
+  | SettledWrite
+  | {
+      readonly id: SubmissionId;
+      readonly conversationId: ConversationId;
+      readonly type: "write";
+      readonly status: "unanswered";
+      readonly reason: string;
+      readonly detail: string;
+    };
+
 export type AxonOptions = {
   bin: string;
-  // When set, only these bots may run on Axon; empty means none.
-  agents?: ReadonlySet<string> | undefined;
-  // Bots that stay on Pi although they could run on Axon. Wins over `agents`.
-  piAgents?: ReadonlySet<string>;
   settings: AxonSettings;
   guest?: (agentId: string) => Promise<AxonGuestGrant | undefined>;
   scriptedModel?: (
@@ -85,32 +95,13 @@ export type AxonOptions = {
 export const ASIDE_DEADLINE_MS = 60_000;
 
 export const AXON_BIN_ENV = "CRUMBLE_AXON_BIN";
-export const AXON_AGENTS_ENV = "CRUMBLE_AXON_AGENTS";
-export const PI_AGENTS_ENV = "CRUMBLE_PI_AGENTS";
 
-const idsOf = (value: string) =>
-  new Set(
-    value
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean),
-  );
-
-// Without a binary every bot runs on Pi. With one, every bot with a Soma
-// model runs on Axon, unless CRUMBLE_AXON_AGENTS is set (even empty), which
-// limits Axon to the bots it lists. CRUMBLE_PI_AGENTS keeps bots on Pi.
+// Without a binary no bot can run; with one, every bot with a Soma model runs
+// on Axon.
 export function axonFromEnv(env: Record<string, string | undefined>) {
   const bin = env[AXON_BIN_ENV]?.trim();
-  const agents = env[AXON_AGENTS_ENV];
 
-  return bin
-    ? {
-        bin,
-        agents: agents === undefined ? undefined : idsOf(agents),
-        piAgents: idsOf(env[PI_AGENTS_ENV] ?? ""),
-        asides: true,
-      }
-    : undefined;
+  return bin ? { bin, asides: true } : undefined;
 }
 
 export type AxonHost = {
@@ -143,7 +134,7 @@ type StoredContent = NonNullable<EntryRecord["model"]>[number]["content"];
 type Turn = { requestId: string; text: string; images: Array<AxonImage> };
 type Recovered =
   | { type: "turn"; turn: Turn }
-  | { type: "settled"; record: SettledSubmissionRecord };
+  | { type: "settled"; record: SettledTurn };
 type AxonImage = { name: string; data: string };
 
 type Outcome = OperationFinished["outcome"];
@@ -162,14 +153,12 @@ type Conversed = {
 type Steer = {
   turn: Turn;
   sent: Promise<boolean>;
-  resolve(
-    record: SettledSubmissionRecord | Promise<SettledSubmissionRecord>,
-  ): void;
+  resolve(record: SettledTurn | Promise<SettledTurn>): void;
   reject(error: unknown): void;
 };
 
 type Ran = {
-  settled: Promise<SettledSubmissionRecord> | SettledSubmissionRecord;
+  settled: Promise<SettledTurn> | SettledTurn;
   leftovers: Array<Steer>;
 };
 
@@ -211,7 +200,7 @@ const failure = (text: string) => ({
 const savedSession = z.object({
   sessionId: z.string(),
   syncedThrough: z.number().nullable(),
-  // A history copy up to this Pi entry was sent under the key
+  // A history copy up to this chat entry was sent under the key
   // pi-sync:<syncing> and may not have reached Axon.
   syncing: z.number().optional(),
 });
@@ -376,9 +365,9 @@ export async function axonReply(
   return reply ? [reply.text] : [];
 }
 
-async function piContext(
+async function chatContext(
   conversation: ChatEntries,
-): Promise<Array<PiContextEntry>> {
+): Promise<Array<ChatContextEntry>> {
   const view = await conversation.context(BACKGROUND_CONTEXT);
 
   return view.entries.map((entry, index) => ({
@@ -438,51 +427,11 @@ function replyMessage(
   );
 }
 
-const UNKNOWN_OUTCOME =
-  "[The outcome of this request is unknown: it was sent to Axon, which is no longer enabled, before it finished. Tools may have run. Inspect the current state before repeating any action.]";
-
-export async function markAxonUnknown(
-  conversation: ChatEntries,
-  submissionId: string,
-  model: AxonHost["model"],
-) {
-  const requestId = requestOf(submissionId);
-
-  if (
-    (await findEntry(conversation, isReplyTo(requestId))) ||
-    !(await findEntry(conversation, isTurnInput(requestId)))
-  ) {
-    return;
-  }
-
-  const submission = await conversation.submit(
-    {
-      type: "write",
-      requestId: replyRequest(requestId),
-      entry: {
-        kind: AXON_REPLY_ENTRY,
-        data: {
-          text: "",
-          requestId,
-          outcome: "failed",
-          tools: [],
-          axonEntryIds: [],
-          timestamp: Date.now(),
-          error: "unknown",
-        },
-        model: [assistantMessage(model, UNKNOWN_OUTCOME)],
-      },
-    },
-    BACKGROUND_CONTEXT,
-  );
-  await submission.wait(BACKGROUND_CONTEXT);
-}
-
 function settledOf(
   host: AxonHost,
   entry: EntryRecord,
-  submission: SettledSubmissionRecord,
-): SettledSubmissionRecord {
+  submission: SettledWrite,
+): SettledTurn {
   const data = axonReplyData.safeParse(entry.data).data;
 
   if (data?.outcome === "completed") {
@@ -595,8 +544,8 @@ const syncThrough = (entry: z.infer<typeof historyEntry>) =>
 
 // Which of the given requests the session already holds as input, read from
 // the requestId metadata of its user entries, newest first. Inputs written to
-// Pi after a history copy reach Axon after it, so the scan stops at a copy
-// older than every candidate.
+// the chat after a history copy reach Axon after it, so the scan stops at a
+// copy older than every candidate.
 async function inputsInAxon(
   axon: AxonProcess,
   candidates: Array<{ id: number; requestId: string }>,
@@ -727,7 +676,7 @@ async function hasSessionLog(storage: string, sessionId: string) {
 }
 
 export class AxonEngine {
-  private readonly turns = new Map<string, Promise<SettledSubmissionRecord>>();
+  private readonly turns = new Map<string, Promise<SettledTurn>>();
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly live = new Map<string, Live>();
   private readonly epochs = new Map<string, number>();
@@ -745,15 +694,6 @@ export class AxonEngine {
     private readonly dataDir: string,
     private readonly options: AxonOptions,
   ) {}
-
-  keepsOnPi(agentId: string) {
-    const { agents, piAgents } = this.options;
-
-    return (
-      piAgents?.has(agentId) === true ||
-      (agents !== undefined && !agents.has(agentId))
-    );
-  }
 
   busy(agentId: string) {
     return (
@@ -864,13 +804,7 @@ export class AxonEngine {
       },
       BACKGROUND_CONTEXT,
     );
-    const written = await write.wait(BACKGROUND_CONTEXT);
-
-    if (written.status !== "done") {
-      throw new Error(
-        "The message could not be saved to the chat, so Axon did not run it",
-      );
-    }
+    await write.wait(BACKGROUND_CONTEXT);
 
     const id = submissionOf(requestId);
 
@@ -917,7 +851,7 @@ export class AxonEngine {
       promise: published,
       resolve,
       reject,
-    } = Promise.withResolvers<SettledSubmissionRecord>();
+    } = Promise.withResolvers<SettledTurn>();
     void published.catch(() => {});
 
     const sent = live.process
@@ -1099,7 +1033,7 @@ export class AxonEngine {
     host: AxonHost,
     turn: Turn,
     epoch: number,
-  ): Promise<{ settled: Promise<SettledSubmissionRecord> }> {
+  ): Promise<{ settled: Promise<SettledTurn> }> {
     const agentId = host.agentId;
     const answer =
       isTextOnly(turn) && this.blocked(agentId)
@@ -1272,7 +1206,7 @@ export class AxonEngine {
       const answer = await segment(axon, entry, finished);
 
       // No Axon entry IDs: the aside's session is gone, and the bot's
-      // session learns of the answer from Pi on its next turn.
+      // session learns of the answer from the chat on its next turn.
       return answer.outcome === "completed" && answer.text.trim()
         ? { ...answer, entryIds: [] }
         : undefined;
@@ -1318,6 +1252,8 @@ export class AxonEngine {
       return this.run(host, next.turn, epoch !== this.epoch(host.agentId));
     });
     const run = work.then((ran) => ran.settled);
+    // Its waiters see a failure; a turn nobody waits for has no one to tell.
+    void run.catch(() => {});
 
     // Steers left undelivered run before any later queued turn, in the order
     // they were accepted.
@@ -1381,6 +1317,12 @@ export class AxonEngine {
 
     try {
       result = live.aborted ? stopped() : await this.converse(host, turn, live);
+
+      // A shutdown is not a stop: the turn publishes nothing, so it
+      // recovers after the restart.
+      if (this.closed) {
+        throw new Error("Runtime is closed");
+      }
     } catch (error) {
       for (const steer of live.steers) {
         steer.reject(error);
@@ -1697,8 +1639,8 @@ export class AxonEngine {
     }
   }
 
-  // Copies the Pi entries Axon has not seen into its session. The copy is
-  // keyed by the Pi entry it reaches, and a resumed session records that key
+  // Copies the chat entries Axon has not seen into its session. The copy is
+  // keyed by the chat entry it reaches, and a resumed session records that key
   // before sending it, so a crash before the cursor is saved repeats that
   // copy under the same key, which Axon answers as a duplicate.
   private async syncHistory(
@@ -1707,7 +1649,7 @@ export class AxonEngine {
     turn: Turn,
     session: z.infer<typeof savedSession> | undefined,
   ) {
-    const entries = await piContext(host.conversation);
+    const entries = await chatContext(host.conversation);
     let after = session?.syncedThrough ?? undefined;
     const base = { requestId: turn.requestId, resumed: session !== undefined };
     const current: CurrentTurn = {
@@ -1822,7 +1764,11 @@ export class AxonEngine {
     }
   }
 
-  private async publish(host: AxonHost, turn: Turn, result: Conversed) {
+  private async publish(
+    host: AxonHost,
+    turn: Turn,
+    result: Conversed,
+  ): Promise<SettledTurn> {
     const completed = result.outcome === "completed";
 
     const entry = {

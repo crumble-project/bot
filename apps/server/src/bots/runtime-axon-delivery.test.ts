@@ -11,13 +11,11 @@ import { join } from "node:path";
 import type { JsonValue } from "@earendil-works/chord";
 import { createModels } from "@earendil-works/pi-ai";
 import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
-import { defineExtension } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { afterEach, expect, test } from "bun:test";
 import { Effect } from "effect";
 import { scriptedGuest } from "../../test/fixtures/scripted-guest";
 import { LOCAL_AXON_BIN } from "../../test/support/local-axon-guest";
+import { NodeWorkspaceEnv } from "../../test/support/node-workspace-env";
 import { agentRuntime, closeAgentRuntimes } from "../../test/support/runtime";
 import { Store } from "../../test/support/store";
 import { computerUseTool } from "../bot-desktop/computer-use";
@@ -35,6 +33,7 @@ import {
 import { Library } from "../files/library";
 import { sendFileExtension } from "../files/send-file";
 import type { InputOrigin } from "../transcript/origins";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import type { RuntimeCallbacks } from "./runtime";
 
 const axonTest = existsSync(LOCAL_AXON_BIN) ? test : test.skip;
@@ -85,7 +84,7 @@ function setup(options: {
   replies: Array<JsonValue>;
   workspace?: boolean;
   desktopRunning?: boolean;
-  computerUse?: ExecutionEnv;
+  computerUse?: WorkspaceEnv;
 }) {
   const directory = mkdtempSync(join(tmpdir(), "crumble-axon-delivery-"));
   directories.push(directory);
@@ -125,10 +124,7 @@ function setup(options: {
   };
   const env =
     options.computerUse ??
-    new NodeExecutionEnv({
-      cwd: workspace,
-      shellEnv: { HOME: workspace },
-    });
+    new NodeWorkspaceEnv({ cwd: workspace, shellEnv: { HOME: workspace } });
   const workspaces = desktop(options.desktopRunning ?? true);
   const settings = new Map<string, JsonValue>();
   const models = createModels();
@@ -137,16 +133,11 @@ function setup(options: {
   );
   const callbacks: Partial<RuntimeCallbacks> = {
     models,
-    extensions: (current) => [
+    toolGroups: (current) => [
       sendFileExtension(current.id, counted),
       desktopScreenshotExtension(current.id, workspaces, noFills),
       ...(options.computerUse
-        ? [
-            defineExtension({
-              name: "desktop-tools",
-              tools: [computerUseTool()],
-            }),
-          ]
+        ? [{ name: "desktop-tools", tools: [computerUseTool()] }]
         : []),
     ],
     ...(options.workspace !== false && { env: () => env }),
@@ -324,7 +315,7 @@ axonTest(
   async () => {
     const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
     const f = setup({
-      computerUse: guest.shell as ExecutionEnv,
+      computerUse: guest.shell as WorkspaceEnv,
       replies: [
         call("c1", COMPUTER_USE_TOOL_NAME, { tool: "list_windows" }),
         text("Done."),

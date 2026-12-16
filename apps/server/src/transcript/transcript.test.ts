@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { JsonValue } from "@earendil-works/chord";
 import { latestMessagePreview, readTranscript } from "./transcript";
-import type { Cursor } from "@earendil-works/pi-durable";
+import type { Cursor } from "../chat-log/records";
 import type { ChatEntries } from "../chat-log/chat-entries";
 
 type FakeCommunication = {

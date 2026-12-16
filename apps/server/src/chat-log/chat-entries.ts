@@ -6,9 +6,9 @@ import type {
   EntryQuery,
   EntryRecord,
   Page,
-  SettledSubmissionRecord,
+  SettledWrite,
   SubmissionId,
-} from "@earendil-works/pi-durable";
+} from "./records";
 
 export type ChatWrite = {
   type: "write";
@@ -18,11 +18,11 @@ export type ChatWrite = {
 
 export type ChatWritten = {
   readonly id: SubmissionId;
-  wait(context: Context): Promise<SettledSubmissionRecord>;
+  wait(context: Context): Promise<SettledWrite>;
 };
 
-// The part of a conversation that reading a chat and running a turn on Axon
-// need. A Pi conversation has it, and so has the Crumble chat log.
+// The part of a bot's chat log that reading the chat and running a turn on
+// Axon need.
 export interface ChatEntries {
   readonly id: ConversationId;
   entries(

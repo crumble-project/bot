@@ -14,8 +14,8 @@ import type {
   EntryQuery,
   EntryRecord,
   Page,
-  SettledSubmissionRecord,
-} from "@earendil-works/pi-durable";
+  SettledWrite,
+} from "./records";
 import { Predicate } from "effect";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -47,12 +47,6 @@ const HEAD_FILTER = "json_extract(record, '$.head') IS NOT NULL";
 
 type Row = { record: string };
 
-export type LogEntry = {
-  readonly id: number;
-  readonly requestId: string | undefined;
-  readonly record: EntryRecord;
-};
-
 export type NewEntry = {
   readonly requestId?: string | undefined;
   readonly piId?: number | undefined;
@@ -60,20 +54,15 @@ export type NewEntry = {
   readonly id?: number;
 };
 
-// What the Pi migration needs beyond ChatEntries. Kept off the ChatLog interface on purpose.
+// What the legacy chat import needs beyond ChatEntries. Kept off the ChatLog
+// interface on purpose.
 export type ChatLogStore = {
   meta(key: string): string | undefined;
   setMeta(key: string, value: string): void;
-  isEmpty(): boolean;
-  setConversationId(id: ConversationId): void;
   maxId(): number;
   idOfPi(piId: number): number | undefined;
   hasRequest(requestId: string): boolean;
   append(entry: NewEntry): number;
-  unexported(): Array<LogEntry>;
-  markExported(id: number, piId: number): void;
-  hasUnexported(): boolean;
-  scan(visit: (record: EntryRecord) => void): void;
   transaction<T>(run: () => T): T;
 };
 
@@ -106,7 +95,7 @@ function parse(row: Row): EntryRecord {
 }
 
 class SqliteChatLog implements ChatLog {
-  private conversationId: ConversationId;
+  private readonly conversationId: ConversationId;
 
   constructor(
     readonly agentId: string,
@@ -179,14 +168,6 @@ class SqliteChatLog implements ChatLog {
     return {
       meta: (key) => this.meta(key),
       setMeta: (key, value) => this.setMeta(key, value),
-      isEmpty: () => this.maxId() === 0,
-      setConversationId: (id) => {
-        if (this.maxId() !== 0) {
-          throw new Error("The chat log already has entries");
-        }
-        this.setMeta("conversation_id", String(id));
-        this.conversationId = id;
-      },
       maxId: () => this.maxId(),
       idOfPi: (piId) =>
         this.db
@@ -196,35 +177,6 @@ class SqliteChatLog implements ChatLog {
           .get(piId)?.id,
       hasRequest: (requestId) => this.byRequest(requestId) !== undefined,
       append: (entry) => this.append(entry),
-      unexported: () =>
-        this.db
-          .query<Row & { id: number; request_id: string | null }, []>(
-            "SELECT id, request_id, record FROM entries WHERE pi_id IS NULL ORDER BY id",
-          )
-          .all()
-          .map((row) => ({
-            id: row.id,
-            requestId: row.request_id ?? undefined,
-            record: parse(row),
-          })),
-      markExported: (id, piId) => {
-        this.db
-          .query("UPDATE entries SET pi_id = ? WHERE id = ?")
-          .run(piId, id);
-      },
-      hasUnexported: () =>
-        this.db
-          .query<{ found: number }, []>(
-            "SELECT EXISTS (SELECT 1 FROM entries WHERE pi_id IS NULL) AS found",
-          )
-          .get()?.found === 1,
-      scan: (visit) => {
-        for (const row of this.db
-          .query<Row, []>("SELECT record FROM entries ORDER BY id")
-          .iterate()) {
-          visit(parse(row));
-        }
-      },
       transaction: (run) => this.db.transaction(run).immediate(),
     };
   }
@@ -287,7 +239,7 @@ class SqliteChatLog implements ChatLog {
         });
       })
       .immediate();
-    const settled: SettledSubmissionRecord = {
+    const settled: SettledWrite = {
       id: submissionIdOf(id),
       conversationId: this.conversationId,
       requestId: write.requestId,

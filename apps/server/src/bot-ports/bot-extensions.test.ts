@@ -2,11 +2,11 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { defineExtension } from "@earendil-works/pi-durable";
 import { Effect, Exit, Scope } from "effect";
 import { agentInput } from "../contract/agents";
 import { Store } from "../../test/support/store";
 import { BotExtensions } from "./bot-extensions";
+import type { BotToolGroup } from "./bot-tools";
 
 const dir = mkdtempSync(join(tmpdir(), "crumble-extensions-"));
 const store = new Store(dir);
@@ -17,7 +17,7 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-const named = (name: string) => defineExtension({ name });
+const named = (name: string): BotToolGroup => ({ name });
 
 test("extensions come in position order, whatever order features registered in", async () => {
   await Effect.runPromise(

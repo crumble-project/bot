@@ -1,5 +1,4 @@
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension } from "@earendil-works/pi-durable";
 import { Clock, Context, Effect, Layer, Redacted } from "effect";
 import { z } from "zod";
 import type { loginUseResponse } from "../contract/api-responses";
@@ -13,6 +12,7 @@ import {
   useFailure,
 } from "../bot-secrets/bot-secret-lifecycle";
 import type { LoginFill, LoginRead } from "./login-fill";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { accessOf } from "../shared/runner";
 import type { Access, Runner } from "../shared/runner";
 import { PasswordManagers } from "../secrets/password-manager";
@@ -375,7 +375,10 @@ export const loginFill = (
   recordUse: async (name, use) => logins.recordUse(agentId, name, use),
 });
 
-export function loginExtension(agentId: string, logins: LoginsAccess) {
+export function loginExtension(
+  agentId: string,
+  logins: LoginsAccess,
+): BotToolGroup {
   const request = secretRequestTool({
     name: REQUEST_LOGIN_TOOL_NAME,
     description:
@@ -387,7 +390,7 @@ export function loginExtension(agentId: string, logins: LoginsAccess) {
     request: (args) => logins.request(agentId, loginRequestInput.parse(args)),
   });
 
-  return defineExtension({
+  return {
     name: "logins",
     tools: [request],
     sections: [
@@ -419,5 +422,5 @@ export function loginExtension(agentId: string, logins: LoginsAccess) {
         },
       },
     ],
-  });
+  };
 }

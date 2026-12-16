@@ -3,7 +3,7 @@ import type {
   EntryId,
   Id,
   SubmissionId,
-} from "@earendil-works/pi-durable";
+} from "../chat-log/records";
 import { InvalidInput } from "./errors";
 import type { NotFound } from "./errors";
 

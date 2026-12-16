@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ToolRegistration } from "@earendil-works/pi-durable";
+import type { BotToolCall } from "../bot-ports/bot-tools";
+import type { ConversationId } from "../chat-log/records";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import {
   scriptedGuest,
   type GuestReply,
@@ -84,6 +86,12 @@ const loginsOf = (
     ...overrides,
   };
 };
+
+const apiOf = (env: unknown, conversationId: number): BotToolCall => ({
+  env: env as WorkspaceEnv,
+  conversationId: conversationId as ConversationId,
+  callId: `call-${conversationId}`,
+});
 
 test("passes native cua-driver tools through with session and args, and marks refusals as errors", async () => {
   const guest = scriptedGuest({
@@ -552,24 +560,16 @@ test("a desktop start cancelled with the call is not reported as a failed start"
       abort.abort();
       throw new Error("interrupted");
     },
-  }) as ToolRegistration;
+  });
 
   await expect(
-    tool.execute(
-      { tool: "list_windows" },
-      { env: guest.shell, conversationId: 1 } as unknown as Parameters<
-        ToolRegistration["execute"]
-      >[1],
-      { ...BACKGROUND_CONTEXT, abortSignal: abort.signal },
-    ),
+    tool.execute({ tool: "list_windows" }, apiOf(guest.shell, 1), {
+      ...BACKGROUND_CONTEXT,
+      abortSignal: abort.signal,
+    }),
   ).rejects.toThrow("interrupted");
   expect(guest.calls).toEqual([]);
 });
-
-type ToolApi = Parameters<ToolRegistration["execute"]>[1];
-
-const apiOf = (env: unknown, conversationId: number) =>
-  ({ env, conversationId }) as unknown as ToolApi;
 
 test("one bot's computer_use calls from different conversations run one at a time, a multi-step call included", async () => {
   const guest = scriptedGuest({
@@ -591,8 +591,7 @@ test("one bot's computer_use calls from different conversations run one at a tim
     },
   };
   const lockFor = desktopLocks();
-  const tool = (lock = lockFor("bot-1")) =>
-    computerUseTool({ lock }) as ToolRegistration;
+  const tool = (lock = lockFor("bot-1")) => computerUseTool({ lock });
 
   const chat = tool().execute(
     { tool: "click", args: { element_token: "s1:1" } },
@@ -628,7 +627,7 @@ test("one bot's computer_use calls from different conversations run one at a tim
 test("a computer_use call cancelled while it waits for the desktop gives up its place, and the desktop stays usable", async () => {
   const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
   const lock = desktopLocks()("bot-1");
-  const tool = computerUseTool({ lock }) as ToolRegistration;
+  const tool = computerUseTool({ lock });
   const holder = await lock(BACKGROUND_CONTEXT);
   const abort = new AbortController();
 

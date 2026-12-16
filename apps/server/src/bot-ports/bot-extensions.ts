@@ -1,12 +1,12 @@
-import type { Extension } from "@earendil-works/pi-durable";
 import { Context, Effect, Layer, Ref } from "effect";
 import type { Scope } from "effect";
 import type { Agent } from "../contract/agents";
+import type { BotToolGroup } from "./bot-tools";
 import { makeScopedList } from "./scoped-registry";
 
 export type ExtensionSource = (
   agent: Agent,
-) => Array<Extension> | Promise<Array<Extension>>;
+) => Array<BotToolGroup> | Promise<Array<BotToolGroup>>;
 
 export class BotExtensions extends Context.Service<
   BotExtensions,
@@ -15,7 +15,7 @@ export class BotExtensions extends Context.Service<
       position: number,
       source: ExtensionSource,
     ) => Effect.Effect<void, never, Scope.Scope>;
-    readonly forAgent: (agent: Agent) => Promise<Array<Extension>>;
+    readonly forAgent: (agent: Agent) => Promise<Array<BotToolGroup>>;
   }
 >()("crumble/bot-ports/BotExtensions") {
   static readonly layer = Layer.effect(
@@ -57,5 +57,4 @@ export const ExtensionPosition = {
   workspace: 80,
   desktop: 82,
   botRequests: 85,
-  codemode: 90,
 } as const;

@@ -1,4 +1,4 @@
-import type { EntryRecord } from "@earendil-works/pi-durable";
+import type { EntryRecord } from "../chat-log/records";
 import { z } from "zod";
 import { botCommunication } from "../contract/api-responses";
 import { ATTACHMENT_KINDS } from "../shared/attachment-rules";

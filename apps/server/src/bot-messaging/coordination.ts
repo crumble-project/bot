@@ -1,30 +1,17 @@
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { EXECUTION_STATUSES } from "../shared/domain";
 import type { Agent } from "../contract/agents";
 import { Effect, Layer } from "effect";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { BotMessaging } from "./bot-messaging";
 import { toolOutput } from "../shared/tool-output";
 import { MAX_MESSAGE_CHARS, MAX_WAIT_SECONDS } from "../shared/limits";
 
-const receiptSchema = Type.Object({
-  executionId: Type.String(),
-  agentId: Type.String(),
-  agent: Type.String(),
-  status: Type.Union(EXECUTION_STATUSES.map((status) => Type.Literal(status))),
-});
-
-const resultSchema = Type.Object({
-  ...receiptSchema.properties,
-  error: Type.Union([Type.String(), Type.Null()]),
-  response: Type.Array(Type.String()),
-});
-
 type Messaging = BotMessaging["Service"];
 
 const delegateTool = (agent: Agent, messaging: Messaging) =>
-  defineTool({
+  defineBotTool({
     name: "delegate",
     description:
       "Start a bounded task with a permitted bot by ID. Returns a receipt immediately. For a question whose answer you need in this turn, use ask_bot instead.",
@@ -32,9 +19,7 @@ const delegateTool = (agent: Agent, messaging: Messaging) =>
       agentId: Type.String(),
       task: Type.String({ minLength: 1, maxLength: MAX_MESSAGE_CHARS }),
     }),
-    structuredOutputSchema: receiptSchema,
-    replay: "safe",
-    execute: async (args, api, context) =>
+    execute: async (args, call, context) =>
       toolOutput(
         await Effect.runPromise(
           messaging.send(
@@ -42,7 +27,7 @@ const delegateTool = (agent: Agent, messaging: Messaging) =>
             {
               recipient: args.agentId,
               message: args.task,
-              requestId: String(api.taskId),
+              requestId: call.callId,
             },
             context,
           ),
@@ -51,7 +36,7 @@ const delegateTool = (agent: Agent, messaging: Messaging) =>
   });
 
 const delegationStatusTool = (agent: Agent, messaging: Messaging) =>
-  defineTool({
+  defineBotTool({
     name: "delegation_status",
     description: `Read the status and completed answer of a bot message or task you sent. Other chat turns and private memory stay inaccessible. Optionally wait up to ${MAX_WAIT_SECONDS} seconds for the answer; if still pending, report that honestly instead of repeatedly checking.`,
     parameters: Type.Object({
@@ -60,8 +45,6 @@ const delegationStatusTool = (agent: Agent, messaging: Messaging) =>
         Type.Integer({ minimum: 0, maximum: MAX_WAIT_SECONDS }),
       ),
     }),
-    structuredOutputSchema: resultSchema,
-    replay: "safe",
     execute: async (args, _api, context) =>
       toolOutput(
         await Effect.runPromise(
@@ -74,34 +57,24 @@ const delegationStatusTool = (agent: Agent, messaging: Messaging) =>
   });
 
 const listBotsTool = (agent: Agent, messaging: Messaging) =>
-  defineTool({
+  defineBotTool({
     name: "list_bots",
     description:
       "List the bots you may message, with their names, IDs, and descriptions. Use this to identify a bot named or @mentioned by the owner.",
     parameters: Type.Object({}),
-    structuredOutputSchema: Type.Array(
-      Type.Object({
-        id: Type.String(),
-        name: Type.String(),
-        description: Type.String(),
-      }),
-    ),
-    replay: "safe",
     execute: async () =>
       toolOutput(Effect.runSync(messaging.recipients(agent.id))),
   });
 
 const askBotTool = (agent: Agent, messaging: Messaging) =>
-  defineTool({
+  defineBotTool({
     name: "ask_bot",
     description: `Ask another permitted bot a question and wait up to ${MAX_WAIT_SECONDS} seconds for its answer, then relay it to the owner. recipient accepts a bot ID, exact name, or @Name (case insensitive). Send only the question and necessary context. If pending, keep its executionId for delegation_status; never invent an answer.`,
     parameters: Type.Object({
       recipient: Type.String({ minLength: 1, maxLength: 100 }),
       message: Type.String({ minLength: 1, maxLength: MAX_MESSAGE_CHARS }),
     }),
-    structuredOutputSchema: resultSchema,
-    replay: "safe",
-    execute: async (args, api, context) => {
+    execute: async (args, call, context) => {
       context.abortSignal?.throwIfAborted();
 
       const sent = await Effect.runPromise(
@@ -110,7 +83,7 @@ const askBotTool = (agent: Agent, messaging: Messaging) =>
           {
             recipient: args.recipient,
             message: args.message,
-            requestId: String(api.taskId),
+            requestId: call.callId,
           },
           context,
         ),
@@ -127,18 +100,19 @@ const askBotTool = (agent: Agent, messaging: Messaging) =>
     },
   });
 
-export function coordinationExtension(agent: Agent, messaging: Messaging) {
-  const tools = [
-    delegateTool(agent, messaging),
-    delegationStatusTool(agent, messaging),
-    listBotsTool(agent, messaging),
-    askBotTool(agent, messaging),
-  ];
-
-  return defineExtension({
+export function coordinationExtension(
+  agent: Agent,
+  messaging: Messaging,
+): BotToolGroup {
+  return {
     name: "coordination",
-    tools,
-  });
+    tools: [
+      delegateTool(agent, messaging),
+      delegationStatusTool(agent, messaging),
+      listBotsTool(agent, messaging),
+      askBotTool(agent, messaging),
+    ],
+  };
 }
 
 export const coordinationTools = Layer.effectDiscard(

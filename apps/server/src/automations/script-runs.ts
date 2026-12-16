@@ -8,7 +8,7 @@ import {
   OutputBuffer,
   PROGRESS_BYTES_PER_SECOND,
 } from "@earendil-works/chord/output";
-import { ExecutionError, toError } from "@earendil-works/pi-durable/env";
+import { ExecutionError, toError } from "../workspaces/workspace-env";
 import {
   Cause,
   Clock,

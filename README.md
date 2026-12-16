@@ -1,6 +1,8 @@
 # Crumble
 
-Self-hosted AI bots with persistent memory, continuous chats, and isolated workspaces, built on Bun, SQLite, and Pi Durable.
+Self-hosted AI bots with persistent memory, continuous chats, and isolated workspaces, built on Bun, SQLite, and Axon.
+
+New bot turns need the Axon server binary, set with `CRUMBLE_AXON_BIN`, and a Soma model. Install the binary separately. Without them, bot chats stay readable. See [Run bots on Axon](https://docs.crumbli.ng/self-hosting/configuration#run-bots-on-axon).
 
 When the server supports workspaces, every bot works in its own workspace directly from its chat. Each workspace includes a desktop.
 

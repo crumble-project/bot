@@ -1,22 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
-import type {
-  ImageContent,
-  Static,
-  TextContent,
-  Usage,
-} from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { ImageContent, Static, TextContent } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import {
   DESKTOP_CHROME_APPS,
   DESKTOP_ENV_FILE,
 } from "../../workspace-image/guest";
+import { defineBotTool } from "../bot-ports/bot-tools";
 import { COMPUTER_USE_TOOL_NAME } from "../contract/tools";
 import type { LoginFill } from "../logins/login-fill";
 import { errorText } from "../shared/errors";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import type { ControlState } from "./desktop-control";
 import {
   fillLogin,
@@ -55,14 +50,13 @@ const isObserveTool = (tool: string) =>
   tool.startsWith("get_");
 
 export type DesktopShell = Pick<
-  ExecutionEnv,
+  WorkspaceEnv,
   "exec" | "writeFile" | "readBinaryFile"
 >;
 
 export type ComputerUseResult = {
   content: Array<TextContent | ImageContent>;
   isError: boolean;
-  usage?: Usage;
 };
 
 const OWNER_KEPT_CONTROL =
@@ -636,16 +630,14 @@ export function computerUseTool({
 } = {}) {
   const instances = new Map<string, ReturnType<typeof createComputerUse>>();
 
-  return defineTool({
+  return defineBotTool({
     name: COMPUTER_USE_TOOL_NAME,
     description: logins
       ? COMPUTER_USE_DESCRIPTION + FILL_LOGIN_DESCRIPTION
       : COMPUTER_USE_DESCRIPTION,
     parameters: computerUseParameters,
-    callers: ["model"],
-    replay: "unsafe",
-    execute: async (args, api, callContext) => {
-      const env = api.env;
+    execute: async (args, call, callContext) => {
+      const env = call.env;
 
       if (!env) {
         return {
@@ -659,7 +651,7 @@ export function computerUseTool({
         };
       }
 
-      const key = String(api.conversationId);
+      const key = String(call.conversationId);
       let computer = instances.get(key);
 
       if (!computer) {
@@ -703,11 +695,7 @@ export function computerUseTool({
         unlock?.();
       }
 
-      return {
-        output: result.content,
-        isError: result.isError,
-        ...(result.usage && { usage: result.usage }),
-      };
+      return { output: result.content, isError: result.isError };
     },
   });
 }

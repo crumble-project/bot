@@ -1,10 +1,10 @@
 import type { Context } from "@earendil-works/chord";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Schema } from "effect";
 import {
   DEFAULT_SKILLS_PATH,
   PERSISTENT_SKILLS_PATH,
 } from "../../workspace-image/guest";
+import type { WorkspaceEnv } from "./workspace-env";
 
 export const MAX_WORKSPACE_SKILLS = 100;
 export const MAX_SKILL_HEADER_BYTES = 64 * 1024;
@@ -20,7 +20,7 @@ const header = Schema.decodeUnknownSync(
 export const workspaceSkillsLocation = `Skills live in ${PERSISTENT_SKILLS_PATH} (your own, linked from ~/.agents/skills) and ${DEFAULT_SKILLS_PATH} (defaults).`;
 
 export async function readWorkspaceSkills(
-  env: ExecutionEnv,
+  env: WorkspaceEnv,
   context: Context,
   directories: ReadonlyArray<string> = [
     PERSISTENT_SKILLS_PATH,

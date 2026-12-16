@@ -275,15 +275,22 @@ function useBotDetails(
   return { ...details, change };
 }
 
+// Bot chat runs only on Soma, so a new bot starts there.
+const CHAT_PROVIDER = "soma";
+
+function defaultProvider(providers: Array<Provider>) {
+  return providers.some((each) => each.provider === CHAT_PROVIDER)
+    ? CHAT_PROVIDER
+    : (providers.find((each) => each.configured)?.provider ?? "");
+}
+
 function useBotModel(
   initial: BotInput | undefined,
   providers: Array<Provider>,
 ) {
-  const [provider, setProvider] = useState(
-    initial?.provider ??
-      providers.find((each) => each.configured)?.provider ??
-      "",
-  );
+  // Derived until chosen, so the default still applies when providers load after the first render.
+  const [chosenProvider, setProvider] = useState(initial?.provider ?? "");
+  const provider = chosenProvider || defaultProvider(providers);
 
   const [model, setModel] = useState(initial?.model ?? "");
 
@@ -405,6 +412,10 @@ function ProviderField({
   selection: ReturnType<typeof useBotModel>;
 }) {
   const configured = providers.some((each) => each.configured);
+  const offSoma =
+    provider !== "" &&
+    provider !== CHAT_PROVIDER &&
+    providers.some((each) => each.provider === CHAT_PROVIDER);
 
   if (providers.length <= 1) {
     return configured ? null : (
@@ -431,6 +442,12 @@ function ProviderField({
           setModel("");
         }}
       />
+      {offSoma && (
+        <FieldDescription role="alert">
+          Bots chat only through Soma. Choose a Soma model so this bot can
+          reply.
+        </FieldDescription>
+      )}
       {!configured && (
         <FieldDescription>
           No provider is set up yet.{" "}

@@ -1,13 +1,14 @@
 import { posix } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import { getOrThrow } from "@earendil-works/pi-durable/env";
 import { Effect, Layer } from "effect";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { SEND_FILE_TOOL } from "../contract/tools";
 import { MAX_FILE_BYTES } from "../shared/attachment-rules";
 import { BotWorkspaces } from "../workspaces/workspace";
+import { getOrThrow } from "../workspaces/workspace-env";
 import { Library } from "./library";
 import { fileTooLarge, uploadName, uploadMimeType } from "./files-api";
 import { attachmentName } from "./workspace-attachments";
@@ -16,11 +17,11 @@ export function sendFileExtension(
   agentId: string,
   library: Library["Service"],
   maxFileBytes = MAX_FILE_BYTES,
-) {
-  return defineExtension({
+): BotToolGroup {
+  return {
     name: "send-file",
     tools: [
-      defineTool({
+      defineBotTool({
         name: SEND_FILE_TOOL,
         description:
           "Send a workspace file to the owner's Crumble web chat when they ask for it or the file is a result of your work. Provide a file path (archive directories first) and an optional short caption.",
@@ -28,10 +29,8 @@ export function sendFileExtension(
           path: Type.String({ minLength: 1 }),
           caption: Type.Optional(Type.String({ maxLength: 240 })),
         }),
-        callers: ["model"],
-        replay: "unsafe",
-        execute: async (args, api, context) => {
-          const env = api.env;
+        execute: async (args, call, context) => {
+          const env = call.env;
           if (!env) {
             throw new Error(
               "Sending a file requires a workspace. Enable a workspace for this bot and retry.",
@@ -144,7 +143,7 @@ export function sendFileExtension(
         },
       }),
     ],
-  });
+  };
 }
 
 export const sendFileTools = Layer.effectDiscard(

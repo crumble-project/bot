@@ -54,7 +54,7 @@ docker compose up -d --build
 
 ### Bun
 
-Run the server from a checkout with the required Authentik variables and `CRUMBLE_PUBLIC_URL` exported in your shell. Bot chat runs in-process on Pi; no separate agent binary is required.
+Run the server from a checkout with the required Authentik variables and `CRUMBLE_PUBLIC_URL` exported in your shell. New bot turns need the Axon server binary at `CRUMBLE_AXON_BIN` and a Soma model; install the binary separately. See [Run Bots on Axon](/self-hosting/configuration#run-bots-on-axon).
 
 ```bash
 git clone https://github.com/crumble-project/bot.git

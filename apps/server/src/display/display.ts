@@ -1,8 +1,9 @@
 import { Type } from "@earendil-works/pi-ai";
 import type { Static } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { Effect, Layer } from "effect";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { DISPLAY_TOOL_NAME } from "../contract/tools";
 
 const label = Type.String({ minLength: 1, maxLength: 120 });
@@ -64,12 +65,10 @@ const SHOW_DESCRIPTION = `Show the owner a visual inline in your reply. Use it w
 - "table": rows to compare.`;
 
 function showTool() {
-  return defineTool({
+  return defineBotTool({
     name: DISPLAY_TOOL_NAME,
     description: SHOW_DESCRIPTION,
     parameters: Type.Object({ component }),
-    callers: ["model"],
-    replay: "safe",
     execute: async ({ component }, _api, context) => {
       const error = countMismatch(component);
 
@@ -79,19 +78,20 @@ function showTool() {
       context.abortSignal?.throwIfAborted();
 
       return {
-        output: [{ type: "text" as const, text: "Shown to the owner." }],
+        output: [
+          {
+            type: "text" as const,
+            text: "Shown to the owner. End your turn now, without writing more.",
+          },
+        ],
         details: component,
-        control: { terminate: true as const },
       };
     },
   });
 }
 
-export function displayExtension() {
-  return defineExtension({
-    name: "display",
-    tools: [showTool()],
-  });
+export function displayExtension(): BotToolGroup {
+  return { name: "display", tools: [showTool()] };
 }
 
 export const displayTools = Layer.effectDiscard(

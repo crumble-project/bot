@@ -1,7 +1,7 @@
 import { join } from "node:path";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { err } from "@earendil-works/pi-durable/env";
-import type { FileError } from "@earendil-works/pi-durable/env";
+import { err } from "../../src/workspaces/workspace-env";
+import type { FileError } from "../../src/workspaces/workspace-env";
+import { NodeWorkspaceEnv } from "./node-workspace-env";
 
 export function attachmentEnv(
   directory: string,
@@ -11,29 +11,29 @@ export function attachmentEnv(
     path === "/workspace" || path.startsWith("/workspace/")
       ? join(directory, path.slice("/workspace".length))
       : path;
-  return new (class extends NodeExecutionEnv {
+  return new (class extends NodeWorkspaceEnv {
     override canonicalPath(
-      ...[path, context]: Parameters<NodeExecutionEnv["canonicalPath"]>
+      ...[path, context]: Parameters<NodeWorkspaceEnv["canonicalPath"]>
     ) {
       return super.canonicalPath(remap(path), context);
     }
     override fileInfo(
-      ...[path, context]: Parameters<NodeExecutionEnv["fileInfo"]>
+      ...[path, context]: Parameters<NodeWorkspaceEnv["fileInfo"]>
     ) {
       return super.fileInfo(remap(path), context);
     }
     override createDir(
-      ...[path, options, context]: Parameters<NodeExecutionEnv["createDir"]>
+      ...[path, options, context]: Parameters<NodeWorkspaceEnv["createDir"]>
     ) {
       return super.createDir(remap(path), options, context);
     }
     override writeFile(
-      ...[path, data, context]: Parameters<NodeExecutionEnv["writeFile"]>
+      ...[path, data, context]: Parameters<NodeWorkspaceEnv["writeFile"]>
     ) {
       return super.writeFile(remap(path), data, context);
     }
     override async appendFile(
-      ...[path, data, context]: Parameters<NodeExecutionEnv["appendFile"]>
+      ...[path, data, context]: Parameters<NodeWorkspaceEnv["appendFile"]>
     ) {
       const error = appendError?.();
       if (error) {

@@ -1,10 +1,10 @@
 import { posix } from "node:path";
 import type { Context } from "@earendil-works/chord";
-import { getOrThrow } from "@earendil-works/pi-durable/env";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
+import { getOrThrow } from "../workspaces/workspace-env";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 
-export type AttachmentEnvironment = { env: ExecutionEnv; context: Context };
+export type AttachmentEnvironment = { env: WorkspaceEnv; context: Context };
 
 const inside = (root: string, path: string) =>
   path === root || path.startsWith(`${root}/`);

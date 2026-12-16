@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { NodeWorkspaceEnv } from "../../test/support/node-workspace-env";
 import {
   MAX_SKILL_INDEX_CHARS,
   MAX_SKILL_HEADER_BYTES,
@@ -21,7 +21,7 @@ afterEach(() => {
 function workspace() {
   const dir = mkdtempSync(join(tmpdir(), "crumble-workspace-skills-"));
   directories.push(dir);
-  const env = new NodeExecutionEnv({ cwd: dir, shellEnv: { HOME: dir } });
+  const env = new NodeWorkspaceEnv({ cwd: dir, shellEnv: { HOME: dir } });
   return {
     dir,
     env,
@@ -94,13 +94,10 @@ test.each(["stopped", "missing environment"])(
   async (state) => {
     const ws = workspace();
     await ws.write("private", markdown("Private", "Must not be loaded"));
-    const render = chatWorkspaceSection(() => state !== "stopped").render!;
-    const text = await render(
-      {
-        env: state === "stopped" ? ws.env : undefined,
-      } as unknown as Parameters<typeof render>[0],
-      BACKGROUND_CONTEXT,
-    );
+    const text = await chatWorkspaceSection(
+      () => state !== "stopped",
+      () => (state === "stopped" ? ws.env : undefined),
+    ).render();
     expect(text).toContain("skill list is not loaded");
     expect(text).not.toContain("Must not be loaded");
   },
