@@ -5,12 +5,12 @@ sidebar:
   order: 2
 ---
 
-Bots use direct tools and run coding jobs and desktop jobs in [workspaces](/concepts/workspaces).
+Bots use workspace tools directly in their chat, in [workspaces](/concepts/workspaces).
 Each workspace is a Microsandbox microVM on the
 server's own hardware, one per bot, running NixOS with the bot desktop. The
 server needs Apple silicon on macOS, or `/dev/kvm` on Linux.
 
-Without workspaces, bots still chat but can't use workspace tools or start coding jobs or desktop jobs.
+Without workspaces, bots still chat but can't use workspace tools or the bot desktop.
 
 ## Microsandbox
 
@@ -138,10 +138,9 @@ Admins set these for every workspace on the server in **Settings** >
 **Coding**, under **Workspaces**. That section also says when the server lacks
 workspace infrastructure.
 
-| Setting               | Default      | Applies                                                                   |
-| --------------------- | ------------ | ------------------------------------------------------------------------- |
-| Workspace size        | 2 CPUs, 4 GB | When a workspace's machine is next created. A running one keeps its size. |
-| Question grace period | 15 minutes   | No effect. Coding jobs don't ask questions.                               |
+| Setting        | Default      | Applies                                                                   |
+| -------------- | ------------ | ------------------------------------------------------------------------- |
+| Workspace size | 2 CPUs, 4 GB | When a workspace's machine is next created. A running one keeps its size. |
 
 The server writes its own helpers into every workspace when it starts, and
 sets `vm.overcommit_memory` to `1`, so tools that reserve more memory than the

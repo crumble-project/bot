@@ -58,30 +58,6 @@ describe("exported response and parameter schemas", () => {
     }
   });
 
-  test("job history references reusable item schemas", () => {
-    const schemas = openAPIDocument().components?.schemas;
-
-    expect(schemas?.["JobHistoryPage"]).toMatchObject({
-      allOf: expect.arrayContaining([
-        expect.objectContaining({
-          properties: {
-            items: {
-              type: "array",
-              items: { $ref: "#/components/schemas/JobHistoryItem" },
-            },
-          },
-        }),
-      ]),
-    });
-    expect(schemas?.["JobHistoryItem"]).toMatchObject({
-      oneOf: [
-        { $ref: "#/components/schemas/JobTaskItem" },
-        { $ref: "#/components/schemas/JobReplyItem" },
-        { $ref: "#/components/schemas/JobStepItem" },
-      ],
-    });
-  });
-
   test("nullable resource responses accept null", () => {
     const document = openAPIDocument();
     const ajv = new Ajv2020({ strict: false, validateFormats: false });

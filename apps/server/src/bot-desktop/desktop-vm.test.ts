@@ -464,7 +464,7 @@ for (const backend of WORKSPACE_BACKENDS) {
         }
       }, 120_000);
 
-      test("a desktop job waits while the owner has control, and captures first after hand-back", async () => {
+      test("computer use waits while the owner has control, and captures first after hand-back", async () => {
         const gate = {
           untilBot: async () => {
             for (;;) {

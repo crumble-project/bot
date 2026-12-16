@@ -29,8 +29,6 @@ const chat: CardChat = {
   botId: "bot",
   botName: "Ada",
   attachmentPath: () => "/screen",
-  jobStatus: () => {},
-  onOpenJob: () => {},
 };
 
 test("deleted files remain visible in the transcript", () => {

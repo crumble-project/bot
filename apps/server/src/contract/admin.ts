@@ -8,14 +8,6 @@ export const serverSettingsSchema = z
     signUpOpen: z.boolean(),
     workspaceCpus: z.number().int().min(1).max(64),
     workspaceMemoryMib: z.number().int().min(512).max(262_144),
-    questionGraceMinutes: z
-      .number()
-      .int()
-      .min(0)
-      .max(1440)
-      .describe(
-        "How long a coding job waiting on the owner's answer keeps its workspace running.",
-      ),
   })
   .openapi("ServerSettings");
 

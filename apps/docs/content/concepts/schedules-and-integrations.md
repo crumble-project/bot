@@ -42,8 +42,7 @@ A script automation runs a shell command in its bot's
 [workspace](/concepts/workspaces) instead of sending a prompt. Each run wakes the
 workspace if it's asleep and runs in `/workspace` with the bot's
 [credentials](/concepts/credentials). The server must support workspace commands.
-The script doesn't start a coding or desktop job. A bot can create script
-automations only for itself.
+A bot can create script automations only for itself.
 
 | Setting                         | Behavior                                                                            |
 | ------------------------------- | ----------------------------------------------------------------------------------- |
@@ -76,7 +75,7 @@ Delegation goes one level deep. A bot that received delegated work can't pass
 it on, which keeps a chain of bots from handing a task around until nobody
 remembers who asked.
 
-The receiving bot works in its chat using its available tools. A [coding job](/concepts/workspaces#coding-jobs) can't delegate to other bots.
+The receiving bot works in its chat using its available tools.
 
 ## Discord Messages
 

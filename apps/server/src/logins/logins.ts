@@ -1,5 +1,4 @@
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension } from "@earendil-works/pi-durable";
 import { Clock, Context, Effect, Layer, Redacted } from "effect";
 import { z } from "zod";
 import type { loginUseResponse } from "../contract/api-responses";
@@ -13,6 +12,7 @@ import {
   useFailure,
 } from "../bot-secrets/bot-secret-lifecycle";
 import type { LoginFill, LoginRead } from "./login-fill";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { accessOf } from "../shared/runner";
 import type { Access, Runner } from "../shared/runner";
 import { PasswordManagers } from "../secrets/password-manager";
@@ -254,7 +254,7 @@ export class Logins extends Context.Service<
               withFields(agentId, record),
             ),
           notice: (login) =>
-            `The owner saved login ${login.name} for ${hostsText(login.hosts)}. Desktop jobs can fill it with fill_login.`,
+            `The owner saved login ${login.name} for ${hostsText(login.hosts)}. Nothing can fill logins on the bot desktop yet: when a page needs this sign-in, ask the owner to take control of the desktop and sign in.`,
         });
       });
 
@@ -375,23 +375,14 @@ export const loginFill = (
   recordUse: async (name, use) => logins.recordUse(agentId, name, use),
 });
 
-export function jobLoginSection(logins: ReadonlyArray<Login>) {
-  if (!logins.length) {
-    return;
-  }
-
-  return [
-    "Logins the owner gave this bot, with the hosts each works for:",
-    ...hostLines(logins),
-    "To sign in, read the sign-in page, then call computer_use with tool='fill_login' and args { login, field (username, password, or one_time_code), ref }. You never see the values. If no login covers a sign-in page, stop and say so in your answer, naming the host.",
-  ].join("\n");
-}
-
-export function loginExtension(agentId: string, logins: LoginsAccess) {
+export function loginExtension(
+  agentId: string,
+  logins: LoginsAccess,
+): BotToolGroup {
   const request = secretRequestTool({
     name: REQUEST_LOGIN_TOOL_NAME,
     description:
-      "Ask the owner for a login your desktop jobs need to sign in to a website, for example when a desktop job reports a sign-in page no login covers. Name it like github or acme-portal, list the hosts it is for (github.com, *.github.com), say why, and set one_time_code when the site asks for a two-factor code. The owner enters it outside the chat; you never see the values. Desktop jobs can then fill it on those hosts. After calling, tell the owner what you asked for and why, then end your turn: a message arrives when the owner answers.",
+      "Ask the owner to save a login for a website, for example when no saved login covers a sign-in page. Name it like github or acme-portal, list the hosts it is for (github.com, *.github.com), say why, and set one_time_code when the site asks for a two-factor code. The owner enters it outside the chat; you never see the values. Nothing can fill logins on the bot desktop yet: to sign in there, ask the owner to take control of the desktop. After calling, tell the owner what you asked for and why, then end your turn: a message arrives when the owner answers.",
     parameters: Type.Object({
       ...requestParameters,
       one_time_code: Type.Optional(Type.Boolean()),
@@ -399,7 +390,7 @@ export function loginExtension(agentId: string, logins: LoginsAccess) {
     request: (args) => logins.request(agentId, loginRequestInput.parse(args)),
   });
 
-  return defineExtension({
+  return {
     name: "logins",
     tools: [request],
     sections: [
@@ -415,7 +406,11 @@ export function loginExtension(agentId: string, logins: LoginsAccess) {
 
           return [
             ...(granted.length
-              ? ["Logins your desktop jobs have:", ...hostLines(granted)]
+              ? [
+                  "Logins the owner saved for you, with the hosts each works for:",
+                  ...hostLines(granted),
+                  "Nothing can fill them on the bot desktop yet, and you never see the values: to sign in there, ask the owner to take control of the desktop.",
+                ]
               : []),
             ...(requests.length
               ? [
@@ -427,5 +422,5 @@ export function loginExtension(agentId: string, logins: LoginsAccess) {
         },
       },
     ],
-  });
+  };
 }

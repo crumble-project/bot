@@ -1,8 +1,9 @@
 import type { Context } from "@earendil-works/chord";
-import type { PromptSection } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { WORKSPACE_PATH } from "../../workspace-image/guest";
+import type { BotPromptSection } from "../bot-ports/bot-tools";
 import { WORKSPACE_PACKAGES_TOOL } from "../contract/tools";
+import type { WorkspaceEnv } from "./workspace-env";
 import {
   readWorkspaceSkills,
   workspaceSkillsLocation,
@@ -30,7 +31,7 @@ const USE_NOTES =
   "Use them instead of rediscovering, and fix a line that proves wrong.";
 
 export async function readWorkspaceNotes(
-  env: ExecutionEnv,
+  env: WorkspaceEnv,
   context: Context,
 ): Promise<string | undefined> {
   const opened = await env.openBinaryReader(
@@ -83,18 +84,21 @@ const DECLARE = `To keep a tool, declare it with ${WORKSPACE_PACKAGES_TOOL} inst
 
 export const chatWorkspaceSection = (
   running: () => boolean,
-): PromptSection => ({
+  envOf: () => WorkspaceEnv | undefined,
+): BotPromptSection => ({
   key: WORKSPACE_SECTION,
-  render: async (input, context) => {
+  render: async () => {
     const intro = `You work in your workspace, ${WORKSPACE_PATH}, with read, write, edit, and bash. Its files persist between turns. ${SYSTEM} ${DECLARE} ${SERVERS}`;
 
-    if (!input.env || !running()) {
+    const env = running() ? envOf() : undefined;
+
+    if (!env) {
       return `${intro}\nIts notes are in ${NOTES_PATH}: read them before you work there.\n${workspaceSkillsLocation} The skill list is not loaded while the workspace is unavailable.`;
     }
 
-    const notes = await readWorkspaceNotes(input.env, context);
+    const notes = await readWorkspaceNotes(env, BACKGROUND_CONTEXT);
 
-    const skills = await readWorkspaceSkills(input.env, context);
+    const skills = await readWorkspaceSkills(env, BACKGROUND_CONTEXT);
     const workspace = notes
       ? `${intro}\nFacts you learned about this workspace, kept in ${NOTES_PATH}. ${USE_NOTES}\n${notes}\n${UPDATE}`
       : `${intro}\nNo notes yet: keep facts about this workspace in ${NOTES_PATH}. ${UPDATE}`;

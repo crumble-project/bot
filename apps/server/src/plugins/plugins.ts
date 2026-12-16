@@ -75,7 +75,6 @@ export type PluginSetting = {
 export type CrumblePlugin = {
   id: string;
   providers?: Array<ProviderContribution>;
-  jobKinds?: Array<{ kind: string }>;
   webSearchProviders?: Array<WebSearchProvider>;
   settings?: Array<PluginSetting>;
   chatAdapters?: Array<ChatAdapter>;

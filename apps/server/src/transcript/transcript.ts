@@ -2,14 +2,8 @@ import { projectCitations } from "./citations";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import { z } from "zod";
-import type {
-  Conversation,
-  ConversationId,
-  Cursor,
-  EntryId,
-  EntryRecord,
-  Harness,
-} from "@earendil-works/pi-durable";
+import type { Cursor, EntryId, EntryRecord } from "../chat-log/records";
+import type { ChatEntries } from "../chat-log/chat-entries";
 
 import type { MessageFile } from "../files/message-files";
 import {
@@ -19,9 +13,10 @@ import {
   parseEntryRef,
 } from "../shared/entry-ids";
 import { InvalidInput, NotFound } from "../shared/errors";
-import { JOB_KINDS, jobKindTitle } from "../shared/job-kinds";
 import {
   ASSISTANT_ENTRY,
+  AXON_REPLY_ENTRY,
+  axonReplyData,
   attachmentInfo,
   BOT_MESSAGE_ENTRY,
   botMessage,
@@ -120,6 +115,11 @@ function hasTextBlock(message: TranscriptMessage) {
     : Boolean(message.content.trim());
 }
 
+const LEGACY_JOB_CARDS = [
+  ["coding", "Coding job"],
+  ["desktop", "Desktop job"],
+] as const;
+
 function eventLabel(message: TranscriptMessage): string {
   const reaction = reactionOf(message);
 
@@ -127,11 +127,11 @@ function eventLabel(message: TranscriptMessage): string {
     return `Reacted ${reaction}`;
   }
 
-  for (const kind of Object.values(JOB_KINDS)) {
-    const job = jobCardName(kind.toolName, message);
+  for (const [toolName, title] of LEGACY_JOB_CARDS) {
+    const job = jobCardName(toolName, message);
 
     if (job) {
-      return `${jobKindTitle(kind)} ${job}`;
+      return `${title} ${job}`;
     }
   }
 
@@ -210,7 +210,8 @@ export const isOwnerInput = (message: TranscriptMessage) =>
   !isBotOrigin(message.origin);
 
 export const isConversational = (message: TranscriptMessage) =>
-  (message.kind === ASSISTANT_ENTRY && message.role === "assistant") ||
+  ((message.kind === ASSISTANT_ENTRY || message.kind === AXON_REPLY_ENTRY) &&
+    message.role === "assistant") ||
   (message.kind === USER_ENTRY &&
     message.role === "user" &&
     !isBotOrigin(message.origin));
@@ -430,6 +431,40 @@ export function jobQuestionMessages(
   ];
 }
 
+export function axonReplyText(entry: EntryRecord) {
+  const parsed = axonReplyData.safeParse(entry.data);
+
+  return parsed.success &&
+    parsed.data.outcome === "completed" &&
+    parsed.data.text.trim()
+    ? parsed.data
+    : undefined;
+}
+
+function normalizeAxonReply(
+  entryId: string,
+  entry: EntryRecord,
+): Array<TranscriptMessage> {
+  const reply = axonReplyText(entry);
+
+  if (!reply) {
+    return [];
+  }
+
+  return [
+    {
+      id: formatMessageId(entryId, 0),
+      entryId,
+      role: "assistant",
+      content: reply.text,
+      blocks: [{ type: "text", text: reply.text }],
+      stopReason: "stop",
+      timestamp: reply.timestamp ?? entry.model?.[0]?.timestamp,
+      kind: AXON_REPLY_ENTRY,
+    },
+  ];
+}
+
 export type ModelMessage = NonNullable<EntryRecord["model"]>[number];
 
 type ToolMetadata = ReturnType<typeof toolMetadata.parse>;
@@ -602,6 +637,10 @@ function normalize(
     return jobQuestionMessages(entryId, entry.data);
   }
 
+  if (entry.kind === AXON_REPLY_ENTRY) {
+    return normalizeAxonReply(entryId, entry);
+  }
+
   return normalizeModelEntry(entryId, entry);
 }
 
@@ -614,14 +653,10 @@ const pageLimit = (limit: number | undefined) =>
   Math.min(Math.max(limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
 
 async function collectEntries(
-  conversation: Conversation | undefined,
+  conversation: ChatEntries,
   limit: number,
   before: number | undefined,
 ) {
-  if (!conversation) {
-    return { entries: [], truncated: false };
-  }
-
   const query: TranscriptEntryQuery = { order: "descending" };
 
   if (before !== undefined) {
@@ -640,7 +675,7 @@ async function collectEntries(
 
 async function earlierCitationContext(
   agentId: string,
-  conversation: Conversation | undefined,
+  conversation: ChatEntries,
   oldest: number | null,
   messages: Array<TranscriptMessage>,
 ): Promise<Array<TranscriptMessage>> {
@@ -653,7 +688,6 @@ async function earlierCitationContext(
     .some((message) => message.role === "assistant");
 
   while (
-    conversation &&
     cursor !== null &&
     needsContext &&
     !context.some((message) => message.role === "user")
@@ -678,10 +712,10 @@ async function earlierCitationContext(
   return context;
 }
 
-async function readPage(
+export async function readTranscript(
+  conversation: ChatEntries,
   agentId: string,
-  conversation: Conversation | undefined,
-  options: PageOptions,
+  options: PageOptions = {},
 ): Promise<TranscriptPage> {
   const limit = pageLimit(options.limit);
 
@@ -726,30 +760,8 @@ async function readPage(
   };
 }
 
-export async function readTranscript(
-  harness: Harness,
-  agentId: string,
-  options: PageOptions = {},
-): Promise<TranscriptPage> {
-  return readPage(agentId, await harness.root(BACKGROUND_CONTEXT), options);
-}
-
-export async function readConversationTranscript(
-  harness: Harness,
-  agentId: string,
-  conversationId: ConversationId,
-  options: PageOptions = {},
-): Promise<TranscriptPage> {
-  const conversation = await harness.conversation(
-    conversationId,
-    BACKGROUND_CONTEXT,
-  );
-
-  return readPage(agentId, conversation, options);
-}
-
 const entriesBetween = (
-  conversation: Conversation,
+  conversation: ChatEntries,
   first: number,
   last: number,
   limit: number,
@@ -765,7 +777,7 @@ const entriesBetween = (
     BACKGROUND_CONTEXT,
   );
 
-export const entryAt = async (conversation: Conversation, id: number) =>
+export const entryAt = async (conversation: ChatEntries, id: number) =>
   (await entriesBetween(conversation, id, id, 1)).items[0];
 
 const trimQuoted = <Quote extends { content: string }>(
@@ -784,13 +796,12 @@ const trimQuoted = <Quote extends { content: string }>(
 };
 
 export async function prepareReply(
-  harness: Harness,
+  chat: ChatEntries,
   agentId: string,
   replyTo: string,
   content: string,
 ) {
   const target = parseEntryRef(agentId, replyTo, "reply target");
-  const chat = await harness.root(BACKGROUND_CONTEXT);
 
   if (!(await entryAt(chat, target))) {
     throw new InvalidInput({ message: "Reply target not found" });
@@ -845,14 +856,14 @@ export async function prepareReply(
 }
 
 export async function readAttachment(
-  harness: Harness,
+  chat: ChatEntries,
   agentId: string,
   entryRef: string,
   index: number,
 ): Promise<{ mimeType: string; data: Buffer }> {
   const target = parseEntryRef(agentId, entryRef, "attachment entry", NotFound);
 
-  const entry = await entryAt(await harness.root(BACKGROUND_CONTEXT), target);
+  const entry = await entryAt(chat, target);
 
   const image = entry && screenshotImage(entry, index);
 
@@ -869,11 +880,11 @@ const imagesOf = (content: ModelContent | undefined) =>
     : [];
 
 function screenshotImage(entry: EntryRecord, index: number) {
-  const message = entry.model?.[0];
+  const message = entry.model?.find((each) =>
+    isToolResult(each, DESKTOP_SCREENSHOT_TOOL_NAME),
+  );
 
-  return message && isToolResult(message, DESKTOP_SCREENSHOT_TOOL_NAME)
-    ? imagesOf(message.content)[index]
-    : undefined;
+  return message && imagesOf(message.content)[index];
 }
 
 function outputLines(message: ModelMessage): Array<string> {
@@ -887,7 +898,7 @@ function outputLines(message: ModelMessage): Array<string> {
 }
 
 export async function turnEntries(
-  conversation: Conversation,
+  conversation: ChatEntries,
   inputEntryId: number,
 ) {
   const entries: Array<EntryRecord> = [];
@@ -915,29 +926,14 @@ export async function turnEntries(
 }
 
 export const turnMessages = async (
-  conversation: Conversation,
+  conversation: ChatEntries,
   inputEntryId: number,
 ) =>
   (await turnEntries(conversation, inputEntryId))
     .slice(1)
     .flatMap((entry) => entry.model ?? []);
 
-export async function entriesBefore(
-  conversation: Conversation,
-  next: number,
-  limit: number,
-) {
-  const page = await conversation.entries(
-    { order: "descending", maxEntryId: entryIdOf(next - 1) },
-    limit,
-    undefined,
-    BACKGROUND_CONTEXT,
-  );
-
-  return page.items;
-}
-
 export const readResponse = async (
-  conversation: Conversation,
+  conversation: ChatEntries,
   inputEntryId: number,
 ) => (await turnMessages(conversation, inputEntryId)).flatMap(outputLines);

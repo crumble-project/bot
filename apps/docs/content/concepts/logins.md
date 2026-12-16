@@ -1,11 +1,11 @@
 ---
 title: Logins
-description: Retained login settings and desktop sign-in contracts. Desktop jobs don't fill logins at present.
+description: Retained login settings and desktop sign-in contracts. Nothing fills logins at present.
 sidebar:
   order: 7
 ---
 
-> Desktop jobs don't fill logins at present. Login settings and API contracts remain, but nothing fills them, so the filling workflow described here is not currently runnable. When a page needs a sign-in, a [desktop job](/concepts/workspaces#desktop-jobs) stops and reports it, and you can take control of the bot desktop to sign in yourself.
+> Nothing fills logins at present. Login settings and API contracts remain, but the filling workflow described here belonged to desktop jobs, which are removed, so it isn't runnable. When a page needs a sign-in, [take control](/concepts/workspaces#taking-control) of the bot desktop to sign in yourself.
 
 A login is a username and password, with an optional one-time code, that you
 give one bot for a list of hosts. Under the retained desktop job contract, Crumble filled the login into sign-in pages on those hosts without showing the bot the password. Nothing fills logins today.
@@ -56,7 +56,7 @@ in:
 
 | Field             | What to enter                                                                                                           |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Name**          | How desktop jobs refer to the login, such as `github`. Lowercase letters, digits, `.`, `_`, and `-`.                    |
+| **Name**          | The login's name, such as `github`. Lowercase letters, digits, `.`, `_`, and `-`.                                       |
 | **Hosts**         | The sites the login is for, such as `github.com`.                                                                       |
 | **Username**      | The username.                                                                                                           |
 | **Password**      | The password.                                                                                                           |
@@ -83,7 +83,7 @@ Send `"one_time_code": null` to remove a login's one-time code.
 
 ## Retained login request contract
 
-The following describes earlier job requests. No desktop job can use a login today.
+The following describes earlier job requests. Nothing can use a login today.
 
 Previously, a desktop job without a matching login could prompt the bot to request one. The card showed the name and hosts in chat and under **Waiting for you** in **Settings** > **Logins**.
 

@@ -1,6 +1,6 @@
 import type { Execution, OWNER_MESSAGE_SOURCES } from "../shared/domain";
-import type { JobKindName } from "../shared/job-kinds";
 import { askingBot, parseRequestId } from "../shared/request-ids";
+import type { LegacyJobKind } from "../shared/request-ids";
 
 export const UNKNOWN_BOT_NAME = "Another bot";
 
@@ -16,7 +16,7 @@ export type InputOrigin =
   | { kind: "files" }
   | { kind: "bot_request" }
   | { kind: "review" }
-  | { kind: JobKindName; name: string };
+  | { kind: LegacyJobKind; name: string };
 
 export const isBotOrigin = (origin: { kind: string } | undefined) =>
   origin?.kind === "bot";
@@ -58,7 +58,7 @@ export type TurnSource =
   | { kind: "credential"; name: string }
   | { kind: "files" }
   | { kind: "bot_request" }
-  | { kind: JobKindName; name: string }
+  | { kind: LegacyJobKind; name: string }
   | { kind: "owner"; via?: string };
 
 export function turnSource({

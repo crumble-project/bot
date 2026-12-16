@@ -1,22 +1,25 @@
 import { describe } from "bun:test";
-import { expect, test as bunTest } from "bun:test";
+import { expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createModels } from "@earendil-works/pi-ai";
-import {
-  fauxProvider,
-  fauxAssistantMessage,
-} from "@earendil-works/pi-ai/providers/faux";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { Store } from "../../test/support/store";
 import { standaloneBots } from "./bots-test-support";
-import { agentRuntime, contentText } from "../../test/support/runtime";
+import {
+  agentRuntime,
+  axonTest,
+  contentText,
+  say,
+  scriptedAxon,
+} from "../../test/support/runtime";
 import { until } from "../../test/support/until";
 
 const agentId = "00000000-0000-4000-8000-000000000301";
 
 describe("crash recovery", () => {
-  bunTest(
+  axonTest(
     "recovers durable execution and preserves one user turn",
     async () => {
       const dir = mkdtempSync(join(tmpdir(), "bot-crash-"));
@@ -66,11 +69,16 @@ describe("crash recovery", () => {
           models: [{ id: "crash-model" }],
         });
 
-        faux.setResponses([fauxAssistantMessage("recovered response")]);
         const models = createModels();
         models.setProvider(faux.provider);
         const store = new Store(dir);
-        const runtime = agentRuntime({ models }, { dataDir: dir });
+        const runtime = agentRuntime(
+          {
+            models,
+            axon: scriptedAxon([[say("recovered response")]]).axon,
+          },
+          { dataDir: dir },
+        );
         const service = standaloneBots(store, runtime);
         await service.recover();
 

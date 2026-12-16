@@ -16,7 +16,6 @@ export const DEFAULT_SERVER_SETTINGS: ServerSettings = {
   signUpOpen: true,
   workspaceCpus: 2,
   workspaceMemoryMib: 4096,
-  questionGraceMinutes: 15,
 };
 
 const UNREADABLE_SETTINGS: ServerSettings = {
@@ -78,7 +77,6 @@ function decodeSettings(rows: typeof storedSettings.Type): ServerSettings {
     signUpOpen: setting("signUpOpen"),
     workspaceCpus: setting("workspaceCpus"),
     workspaceMemoryMib: setting("workspaceMemoryMib"),
-    questionGraceMinutes: setting("questionGraceMinutes"),
   };
 }
 

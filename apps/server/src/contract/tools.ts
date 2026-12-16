@@ -1,7 +1,3 @@
-import { JOB_KINDS } from "../shared/job-kinds";
-
-export const CODING_TOOL_NAME = JOB_KINDS.coding.toolName;
-export const DESKTOP_TOOL_NAME = JOB_KINDS.desktop.toolName;
 export const DESKTOP_SCREENSHOT_TOOL_NAME = "desktop_screenshot";
 export const COMPUTER_USE_TOOL_NAME = "computer_use";
 export const ASK_OWNER_TOOL_NAME = "ask_owner";
@@ -22,10 +18,6 @@ export const HISTORY_READ_TOOL_NAME = "history_read";
 export const SCHEDULE_TOOL_NAME = "schedule";
 export const EVENT_PAYLOAD_TOOL_NAME = "event_payload";
 
-export const JOB_ONLY_TOOLS: ReadonlySet<string> = new Set([
-  COMPUTER_USE_TOOL_NAME,
-]);
-
 export const mcpToolPrefix = (serverId: string) =>
   `mcp_${serverId.replaceAll("-", "").slice(0, 8)}_`;
 
@@ -33,19 +25,10 @@ export const isMcpTool = (name: string) => /^(mcp(?:[_:/-]|$))/i.test(name);
 
 export const JOB_FAILURE_EVENT = "job-failure";
 
-export const JOB_KIND_NAMES = [CODING_TOOL_NAME, DESKTOP_TOOL_NAME] as const;
-
-export type JobKind = (typeof JOB_KIND_NAMES)[number];
-
-export const isJobKind = (origin: string | undefined): origin is JobKind =>
-  JOB_KIND_NAMES.some((kind) => kind === origin);
-
 export const BOT_TOOL = {
   memory: "memory",
   web: "web",
   delegate: "delegate",
-  coding: "coding",
-  desktop: "desktop",
   createBots: "create_bots",
   schedule: "schedule",
   codemode: "codemode",

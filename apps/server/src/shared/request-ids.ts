@@ -1,5 +1,7 @@
 export type NoticeKind = "credential" | "login" | "files";
 
+export type LegacyJobKind = "coding" | "desktop";
+
 export const scheduleRequest = (scheduleId: string, due: string) =>
   `schedule:${scheduleId}:${due}`;
 
@@ -11,9 +13,6 @@ export const eventRequest = (eventId: string, scheduleId: string) =>
 
 export const delegationRequest = (sourceAgentId: string, taskId: string) =>
   `delegate:${sourceAgentId}:${taskId}`;
-
-export const jobQuestionRequest = (assigneeId: string, questionId: string) =>
-  `job-question:${assigneeId}:${questionId}`;
 
 export const noticeRequest = (kind: NoticeKind, name: string, id: string) =>
   `${kind}:${name}:${id}`;
@@ -29,12 +28,6 @@ export const botMessageRequest = (executionId: string, status: string) =>
 
 export const reviewRequest = (executionId: string) => `review:${executionId}`;
 
-export const jobReportRequest = (
-  jobKind: "coding" | "desktop",
-  name: string,
-  taskId: number,
-) => `${jobKind}-report:${name}:${taskId}`;
-
 export type ParsedRequest =
   | { kind: "schedule"; scheduleId: string; due: string }
   | { kind: "script"; scheduleId: string; runId: string }
@@ -45,7 +38,7 @@ export type ParsedRequest =
   | { kind: "bot-request"; botRequestId: string }
   | { kind: "gateway"; adapterId: string; id: string }
   | { kind: "review"; executionId: string }
-  | { kind: "job-report"; job: "coding" | "desktop"; name: string }
+  | { kind: "job-report"; job: LegacyJobKind; name: string }
   | { kind: "other" };
 
 export function askingBot(request: ParsedRequest) {
@@ -72,7 +65,7 @@ const noticeOf =
   });
 
 const jobReportOf =
-  (job: "coding" | "desktop"): PrefixParser =>
+  (job: LegacyJobKind): PrefixParser =>
   (name, taskId) =>
     taskId ? { kind: "job-report", job, name } : { kind: "other" };
 

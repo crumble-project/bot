@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import type { UsageState } from "@earendil-works/pi-durable";
 import { usageSummary } from "./usage-summary";
+import type { UsageState } from "./usage-summary";
 
 const usage = (totalTokens: number, cost: number) => ({
   input: totalTokens,

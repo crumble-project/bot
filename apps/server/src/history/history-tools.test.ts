@@ -1,122 +1,122 @@
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { createModels, Type } from "@earendil-works/pi-ai";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxText,
-  fauxToolCall,
-} from "@earendil-works/pi-ai/providers/faux";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
+import { Type } from "@earendil-works/pi-ai";
 import { Effect } from "effect";
 import { AgentRepository } from "../bot-store/agent-repository";
+import { defineBotTool } from "../bot-ports/bot-tools";
 import { HistorySearch } from "./history-search";
 import { historySource } from "./history-tools";
 import { AgentRuntime } from "../bots/runtime";
 import { standaloneBots } from "../bots/bots-test-support";
 import { Store } from "../../test/support/store";
 import { runtimeCallbacks } from "../../test/support/runtime-callbacks";
+import {
+  axonTest,
+  callTool,
+  say,
+  scriptedAxon,
+} from "../../test/support/runtime";
 
-test("history search keeps committed assistant messages visible across turn completion", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "bot-history-active-"));
-  const waiting = Promise.withResolvers<void>();
-  const finish = Promise.withResolvers<void>();
-  const faux = fauxProvider({ provider: "faux", models: [{ id: "chat" }] });
-  faux.setResponses([
-    fauxAssistantMessage(
-      [fauxText("retained sentinel"), fauxToolCall("probe", {})],
-      { stopReason: "toolUse" },
-    ),
-    async () => {
-      waiting.resolve();
-      await finish.promise;
-
-      return fauxAssistantMessage("Finished.");
-    },
-  ]);
-  const models = createModels();
-  models.setProvider(faux.provider);
-  const store = new Store(dir);
-
-  const runtime = new AgentRuntime(
-    join(dir, "agents"),
-    runtimeCallbacks({
-      models,
-      extensions: () => [
-        defineExtension({
-          name: "probe",
-          tools: [
-            defineTool({
-              name: "probe",
-              description: "Return a result.",
-              parameters: Type.Object({}),
-              replay: "safe",
-              execute: async () => ({
-                output: [{ type: "text" as const, text: "Done." }],
-              }),
-            }),
+axonTest(
+  "history search finds a turn's reply, written around its tool calls",
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bot-history-active-"));
+    const waiting = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    const scripted = scriptedAxon([
+      [
+        {
+          blocks: [
+            { type: "text", text: "retained sentinel" },
+            ...callTool("c1", "list_bots").blocks,
           ],
-        }),
+        },
+        say("Finished."),
       ],
-    }),
-  );
+    ]);
+    const store = new Store(dir);
 
-  const service = standaloneBots(store, runtime);
+    const runtime = new AgentRuntime(
+      join(dir, "agents"),
+      runtimeCallbacks({
+        axon: scripted.axon,
+        toolGroups: () => [
+          {
+            name: "probe",
+            tools: [
+              // A tool Axon is offered, held open while the test reads history.
+              defineBotTool({
+                name: "list_bots",
+                description: "Return a result.",
+                parameters: Type.Object({}),
+                execute: async () => {
+                  waiting.resolve();
+                  await finish.promise;
 
-  try {
-    const agent = store.createAgent({
-      name: "Ada",
-      description: "",
-      instructions: "Answer",
-      provider: "faux",
-      model: "chat",
-      tools: [],
-      mcpServers: [],
-      delegates: [],
-    });
-
-    const engine = new HistorySearch(
-      historySource(
-        runtime,
-        store.runtime.runSync(AgentRepository.use(Effect.succeed)),
-      ),
+                  return { output: [{ type: "text" as const, text: "Done." }] };
+                },
+              }),
+            ],
+          },
+        ],
+      }),
     );
 
-    const context = { agentId: agent.id };
-    const chat = await runtime.openChat(agent);
-    const submission = await runtime.submit(agent, chat, "Run the probe.");
-    await waiting.promise;
-    const active = await engine.search(context, { query: "retained sentinel" });
-    expect(active.matches).toHaveLength(1);
+    const service = standaloneBots(store, runtime);
 
-    const before = await engine.read(context, {
-      around: active.matches[0]!.entry,
-    });
+    try {
+      const agent = store.createAgent({
+        name: "Ada",
+        description: "",
+        instructions: "Answer",
+        provider: "faux",
+        model: "chat",
+        tools: [],
+        mcpServers: [],
+        delegates: [],
+      });
 
-    expect(before.messages.map((message) => message.text)).toEqual([
-      "Run the probe.",
-      "retained sentinel",
-    ]);
+      const engine = new HistorySearch(
+        historySource(
+          runtime,
+          store.runtime.runSync(AgentRepository.use(Effect.succeed)),
+        ),
+      );
 
-    finish.resolve();
-    await runtime.wait(submission, agent);
+      const context = { agentId: agent.id };
+      const chat = await runtime.openChat(agent);
+      const submission = await runtime.submit(
+        agent,
+        chat,
+        "Run the probe.",
+        "probe-1",
+      );
+      await waiting.promise;
+      finish.resolve();
+      await runtime.wait(submission, agent);
 
-    const after = await engine.read(context, {
-      around: active.matches[0]!.entry,
-    });
+      const found = await engine.search(context, {
+        query: "retained sentinel",
+      });
+      expect(found.matches).toHaveLength(1);
 
-    expect(after.messages.map((message) => message.text)).toEqual([
-      "Run the probe.",
-      "retained sentinel",
-      "Finished.",
-    ]);
-    expect(after.omittedToolActivity).toBe(true);
-    engine.close();
-  } finally {
-    finish.resolve();
-    await service.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+      const read = await engine.read(context, {
+        around: found.matches[0]!.entry,
+      });
+
+      // Axon writes a turn's text as one reply, before and after its tool
+      // calls, once the turn settles.
+      expect(read.messages.map((message) => message.text)).toEqual([
+        "Run the probe.",
+        "retained sentinel\n\nFinished.",
+      ]);
+      engine.close();
+    } finally {
+      finish.resolve();
+      await service.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

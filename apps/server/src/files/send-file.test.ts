@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { Effect } from "effect";
+import { NodeWorkspaceEnv } from "../../test/support/node-workspace-env";
 import { Store } from "../../test/support/store";
+import type { ConversationId } from "../chat-log/records";
 import { Library } from "./library";
 import { sendFileExtension } from "./send-file";
 
@@ -35,14 +36,14 @@ function setup(maxFileBytes = 1024) {
   const owner = { kind: "bot" as const, agentId: bot.id };
   const extension = sendFileExtension(bot.id, library, maxFileBytes);
   const tool = extension.tools![0]!;
-  const env = new NodeExecutionEnv({
+  const env = new NodeWorkspaceEnv({
     cwd: workspace,
     shellEnv: { HOME: workspace },
   });
   const run = (input: { path: string; caption?: string }) =>
     tool.execute(
       input,
-      { env } as unknown as Parameters<typeof tool.execute>[1],
+      { env, conversationId: 1 as ConversationId, callId: "call-1" },
       BACKGROUND_CONTEXT,
     );
   return {

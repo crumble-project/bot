@@ -4,6 +4,8 @@ import { randomBytes } from "node:crypto";
 import { Effect, Layer, ManagedRuntime } from "effect";
 import type { Scope } from "effect";
 import { BotRuntime } from "../bots/runtime";
+import { axonFromEnv } from "../axon/engine";
+import { startGuestRelay } from "../axon/guest-relay";
 import { Bots, botsAccess } from "../bots/bots";
 import { BotMessaging } from "../bot-messaging/bot-messaging";
 import { BotActivity } from "../bots/bot-activity";
@@ -42,7 +44,6 @@ import { runnerOf } from "../shared/runner";
 import { builtinPlugins, builtinVendors } from "./builtin-plugins";
 import { workspaceTools } from "../workspaces/workspace-tools";
 import { WorkspacePackages } from "../workspaces/workspace-packages";
-import { jobTools } from "../jobs/job-tools";
 import {
   pluginProviders,
   Plugins,
@@ -55,6 +56,7 @@ import { BotDeletion } from "../bot-ports/bot-deletion";
 import { logged } from "../shared/app-errors";
 import { BotWorkspaces } from "../workspaces/workspace";
 import { desktopKeepAwake } from "../bot-desktop/keep-awake";
+import { desktopTools } from "../bot-desktop/desktop-tools";
 import { desktopScreenshotTools } from "../bot-desktop/desktop-screenshot";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotRequests, botRequestTools } from "../bot-requests/bot-requests";
@@ -174,9 +176,30 @@ function accountLayer(options: TenantOptions, dataDir: string) {
         runnerOf(yield* Effect.context<CoreServices>()),
       );
 
+      const axon = axonFromEnv(process.env);
+      const relay =
+        axon && workspaces
+          ? yield* Effect.acquireRelease(
+              Effect.promise(() =>
+                startGuestRelay((agentId) =>
+                  Effect.runPromise(
+                    workspaces.axonGuest(agentId, credentials.env(agentId)),
+                  ),
+                ),
+              ),
+              (opened) => Effect.promise(() => opened.close()),
+            )
+          : undefined;
+
       return BotRuntime.layer(join(dataDir, "agents"), {
         workspaceAvailable: workspaces !== undefined,
         env: (agent) => workspaces?.env(agent.id, credentials.env(agent.id)),
+        axon: axon && {
+          ...axon,
+          ...(relay && {
+            guest: async (agentId: string) => relay.grant(agentId),
+          }),
+        },
       });
     }),
   );
@@ -209,7 +232,7 @@ function accountLayer(options: TenantOptions, dataDir: string) {
   const leaves = Layer.mergeAll(
     workspaceTools(packages),
     sendFileTools,
-    jobTools,
+    desktopTools,
     coordinationTools,
     scheduleTools,
     eventPayloadTools,

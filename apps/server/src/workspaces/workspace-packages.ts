@@ -2,13 +2,14 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Context } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { z } from "zod";
 import { APPLY_PACKAGES, PACKAGES_APPLIED } from "../../workspace-image/guest";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { WORKSPACE_PACKAGES_TOOL } from "../contract/tools";
 import { assertAgentId } from "./machine-workspaces";
 import type { GuestCommand } from "./machine-workspaces";
+import type { WorkspaceEnv } from "./workspace-env";
 
 export const MAX_PACKAGES = 64;
 
@@ -76,7 +77,7 @@ export class WorkspacePackages {
   }
 
   async set(
-    env: ExecutionEnv,
+    env: WorkspaceEnv,
     agentId: string,
     names: ReadonlyArray<string>,
     context: Context,
@@ -140,7 +141,7 @@ function applyCommand(packages: Array<string>) {
 }
 
 async function applyIn(
-  env: ExecutionEnv,
+  env: WorkspaceEnv,
   packages: Array<string>,
   context: Context,
 ) {
@@ -170,7 +171,7 @@ async function applyIn(
   }
 }
 
-async function appliedIn(env: ExecutionEnv, context: Context) {
+async function appliedIn(env: WorkspaceEnv, context: Context) {
   const read = await env.readTextFile(PACKAGES_APPLIED, context);
 
   if (!read.ok) {
@@ -190,7 +191,7 @@ const list = (packages: ReadonlyArray<string>) =>
 async function describe(
   packages: WorkspacePackages,
   agentId: string,
-  env: ExecutionEnv,
+  env: WorkspaceEnv,
   context: Context,
 ) {
   const declared = (await packages.declared(agentId)) ?? [];
@@ -206,11 +207,11 @@ async function describe(
 export function workspacePackagesExtension(
   agentId: string,
   packages: WorkspacePackages,
-) {
-  return defineExtension({
+): BotToolGroup {
+  return {
     name: "workspace-packages",
     tools: [
-      defineTool({
+      defineBotTool({
         name: WORKSPACE_PACKAGES_TOOL,
         description:
           "Show or change the packages your workspace keeps installed. Declared packages come from the workspace's pinned nixpkgs, are on PATH in every command, and are installed again whenever the workspace gets a fresh system, such as after a server update. " +
@@ -223,10 +224,8 @@ export function workspacePackagesExtension(
             }),
           ),
         }),
-        callers: ["model"],
-        replay: "safe",
-        execute: async (args, api, context) => {
-          const env = api.env;
+        execute: async (args, call, context) => {
+          const env = call.env;
 
           if (!env) {
             throw new Error(
@@ -242,5 +241,5 @@ export function workspacePackagesExtension(
         },
       }),
     ],
-  });
+  };
 }

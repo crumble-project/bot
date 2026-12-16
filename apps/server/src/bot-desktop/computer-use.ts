@@ -1,22 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { Context } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
-import type {
-  ImageContent,
-  Static,
-  TextContent,
-  Usage,
-} from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import type { ImageContent, Static, TextContent } from "@earendil-works/pi-ai";
 import { z } from "zod";
 import {
   DESKTOP_CHROME_APPS,
   DESKTOP_ENV_FILE,
 } from "../../workspace-image/guest";
+import { defineBotTool } from "../bot-ports/bot-tools";
 import { COMPUTER_USE_TOOL_NAME } from "../contract/tools";
 import type { LoginFill } from "../logins/login-fill";
 import { errorText } from "../shared/errors";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import type { ControlState } from "./desktop-control";
 import {
   fillLogin,
@@ -55,18 +50,26 @@ const isObserveTool = (tool: string) =>
   tool.startsWith("get_");
 
 export type DesktopShell = Pick<
-  ExecutionEnv,
+  WorkspaceEnv,
   "exec" | "writeFile" | "readBinaryFile"
 >;
 
 export type ComputerUseResult = {
   content: Array<TextContent | ImageContent>;
   isError: boolean;
-  usage?: Usage;
 };
 
+const OWNER_KEPT_CONTROL =
+  "The owner still has control of the bot desktop, so nothing was done. Try again later or ask the owner to hand it back.";
+
+/**
+ * Waits until the bot holds the desktop; `undefined` means the owner kept it
+ * past the gate's limit. `seen` is the control change count at the last
+ * action, kept on the gate so a fresh toolset still notices a hand-back.
+ */
 export type ControlGate = {
-  untilBot(context: Context): Promise<ControlState>;
+  untilBot(context: Context): Promise<ControlState | undefined>;
+  seen?: number | undefined;
 };
 
 export type ComputerUseOptions = {
@@ -78,7 +81,6 @@ export type ComputerUseOptions = {
 export type ComputerUseState = {
   shell: DesktopShell;
   gate: ControlGate | undefined;
-  lastChanges: number | undefined;
   session: string;
   logins: LoginFill | undefined;
   filled: Map<string, string>;
@@ -93,7 +95,6 @@ export function computerUseState(
   return {
     shell,
     gate,
-    lastChanges: undefined,
     session: DESKTOP_SESSION,
     logins,
     filled: new Map(),
@@ -341,15 +342,20 @@ async function controlTurn(
   tool: string,
   context: Context,
 ): Promise<string | undefined> {
-  if (!state.gate) {
+  const { gate } = state;
+
+  if (!gate) {
     return undefined;
   }
 
-  const lease = await state.gate.untilBot(context);
-  const changed =
-    state.lastChanges !== undefined && lease.changes !== state.lastChanges;
+  const lease = await gate.untilBot(context);
 
-  state.lastChanges = lease.changes;
+  if (!lease) {
+    return OWNER_KEPT_CONTROL;
+  }
+  const changed = gate.seen !== undefined && lease.changes !== gate.seen;
+
+  gate.seen = lease.changes;
 
   return changed && !isObserveTool(tool) ? STALE_CONTROL : undefined;
 }
@@ -365,12 +371,12 @@ async function screenshotBlocked(state: ComputerUseState, context: Context) {
 export const computerUseParameters = Type.Object({
   tool: Type.String({
     description:
-      "Native cua-driver tool name (e.g. list_windows, get_window_state, get_desktop_state, click, double_click, right_click, drag, scroll, type_text, press_key, hotkey, set_value, launch_app, list_apps, bring_to_front, browser_navigate, browser_click, browser_type, browser_pointer, get_browser_state, verify_state), or 'list_tools', 'describe', or 'fill_login'.",
+      "Native cua-driver tool name (e.g. list_windows, get_window_state, get_desktop_state, click, double_click, right_click, drag, scroll, type_text, press_key, hotkey, set_value, launch_app, list_apps, bring_to_front, browser_navigate, browser_click, browser_type, browser_pointer, get_browser_state, verify_state), or 'list_tools' or 'describe'.",
   }),
   args: Type.Optional(
     Type.Record(Type.String(), Type.Unknown(), {
       description:
-        "JSON arguments object passed to the tool. For 'describe', pass { tool: '<name>' }. For 'fill_login', pass { login, field, ref, target_id?, tab_id? }.",
+        "JSON arguments object passed to the tool. For 'describe', pass { tool: '<name>' }.",
     }),
   ),
   screenshot: Type.Optional(
@@ -519,32 +525,119 @@ const COMPUTER_USE_DESCRIPTION =
   "Operate the bot desktop directly via cua-driver (XFCE with Chromium, Thunar, terminal, and X11 apps). " +
   "Pass any native cua-driver tool name in `tool` with its JSON `args`, or use `tool='list_tools'` and `tool='describe'` (with `args={ tool: '<name>' }`) to inspect schemas. " +
   "Common tools: list_windows, get_window_state, get_desktop_state, click, double_click, right_click, drag, scroll, type_text, press_key, hotkey, set_value, launch_app, list_apps, bring_to_front, browser_navigate, browser_click, browser_type, browser_pointer, get_browser_state, verify_state. " +
-  "Set `screenshot: true` to attach a JPEG screenshot.";
+  "Set `screenshot: true` to attach a JPEG screenshot. " +
+  "Nothing checks your actions before they happen: before anything that buys, pays, sends, submits, or deletes and that the owner did not ask for in so many words, stop and get the owner's go-ahead.";
 
 const FILL_LOGIN_DESCRIPTION =
-  " Use `tool='fill_login'` with `args={ login, field, ref }` to fill saved credentials into an https Chromium page without seeing the secret.";
+  " Use `tool='fill_login'` with `args={ login, field, ref, target_id?, tab_id? }` to fill saved credentials into an https Chromium page without seeing the secret.";
+
+export type DesktopTurn = { refused: string } | { release: () => void };
+
+export type DesktopAccess = {
+  keepAwake: () => () => void;
+  start: (context: Context) => Promise<void>;
+};
+
+export async function beginDesktopTurn(
+  access: DesktopAccess,
+  context: Context,
+): Promise<DesktopTurn> {
+  const release = access.keepAwake();
+
+  try {
+    await access.start(context);
+  } catch (error) {
+    release();
+    throw error;
+  }
+
+  return { release };
+}
+
+/**
+ * Waits for its turn at the desktop and returns the release. A rejection
+ * means the wait was aborted.
+ */
+export type DesktopLock = (context: Context) => Promise<() => void>;
+
+/**
+ * One desktop per bot, so one computer_use call at a time per bot across all
+ * of its conversations: a call's driver steps (a fill, a session restart, a
+ * screenshot) never interleave with another's. Keyed by bot; an entry lives
+ * only while a call holds or waits for it.
+ */
+export function desktopLocks() {
+  const tails = new Map<string, Promise<void>>();
+
+  return (key: string): DesktopLock =>
+    async (context) => {
+      const previous = tails.get(key) ?? Promise.resolve();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const tail = previous.then(() => held);
+
+      tails.set(key, tail);
+      void tail.then(() => {
+        if (tails.get(key) === tail) {
+          tails.delete(key);
+        }
+      });
+
+      const signal = context.abortSignal;
+      let onAbort: (() => void) | undefined;
+
+      try {
+        await Promise.race([
+          previous,
+          new Promise<never>((_, reject) => {
+            onAbort = () =>
+              reject(signal?.reason ?? new Error("computer_use was aborted"));
+
+            if (signal?.aborted) {
+              onAbort();
+            } else {
+              signal?.addEventListener("abort", onAbort, { once: true });
+            }
+          }),
+        ]);
+      } catch (error) {
+        release();
+        throw error;
+      } finally {
+        if (onAbort) {
+          signal?.removeEventListener("abort", onAbort);
+        }
+      }
+
+      return release;
+    };
+}
 
 export function computerUseTool({
   gateFor,
   logins,
   fills,
+  begin,
+  lock,
 }: {
   gateFor?: ((conversationId: string) => ControlGate) | undefined;
   logins?: LoginFill | undefined;
   fills?: DesktopFills | undefined;
+  begin?: ((context: Context) => Promise<DesktopTurn>) | undefined;
+  lock?: DesktopLock | undefined;
 } = {}) {
   const instances = new Map<string, ReturnType<typeof createComputerUse>>();
 
-  return defineTool({
+  return defineBotTool({
     name: COMPUTER_USE_TOOL_NAME,
     description: logins
       ? COMPUTER_USE_DESCRIPTION + FILL_LOGIN_DESCRIPTION
       : COMPUTER_USE_DESCRIPTION,
     parameters: computerUseParameters,
-    callers: ["model"],
-    replay: "unsafe",
-    execute: async (args, api, callContext) => {
-      const env = api.env;
+    execute: async (args, call, callContext) => {
+      const env = call.env;
 
       if (!env) {
         return {
@@ -558,7 +651,7 @@ export function computerUseTool({
         };
       }
 
-      const key = String(api.conversationId);
+      const key = String(call.conversationId);
       let computer = instances.get(key);
 
       if (!computer) {
@@ -570,13 +663,39 @@ export function computerUseTool({
         instances.set(key, computer);
       }
 
-      const result = await computer.run(args, callContext);
+      const unlock = await lock?.(callContext);
+      let result: ComputerUseResult;
 
-      return {
-        output: result.content,
-        isError: result.isError,
-        ...(result.usage && { usage: result.usage }),
-      };
+      try {
+        const turn = begin
+          ? await begin(callContext).catch((error: unknown): DesktopTurn => {
+              if (callContext.abortSignal?.aborted) {
+                throw error;
+              }
+
+              return {
+                refused: `The bot desktop could not start: ${errorText(error)}`,
+              };
+            })
+          : undefined;
+
+        if (turn && "refused" in turn) {
+          return {
+            output: [{ type: "text" as const, text: turn.refused }],
+            isError: true,
+          };
+        }
+
+        try {
+          result = await computer.run(args, callContext);
+        } finally {
+          turn?.release();
+        }
+      } finally {
+        unlock?.();
+      }
+
+      return { output: result.content, isError: result.isError };
     },
   });
 }

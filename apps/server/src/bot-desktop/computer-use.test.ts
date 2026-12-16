@@ -1,14 +1,21 @@
 import { expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import type { BotToolCall } from "../bot-ports/bot-tools";
+import type { ConversationId } from "../chat-log/records";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import {
   scriptedGuest,
   type GuestReply,
 } from "../../test/fixtures/scripted-guest";
 import type { LoginFill } from "../logins/login-fill";
 import {
+  beginDesktopTurn,
+  computerUseTool,
   createComputerUse,
+  desktopLocks,
   type ComputerUseResult,
   type ControlGate,
+  type DesktopAccess,
 } from "./computer-use";
 import type { DesktopFill, DesktopFills } from "./computer-use-login";
 
@@ -79,6 +86,12 @@ const loginsOf = (
     ...overrides,
   };
 };
+
+const apiOf = (env: unknown, conversationId: number): BotToolCall => ({
+  env: env as WorkspaceEnv,
+  conversationId: conversationId as ConversationId,
+  callId: `call-${conversationId}`,
+});
 
 test("passes native cua-driver tools through with session and args, and marks refusals as errors", async () => {
   const guest = scriptedGuest({
@@ -462,4 +475,188 @@ test("fill_login types secrets via browser_type, scrubs outputs, and blocks scre
   );
   expect(allowedAfterRestart.isError).toBe(false);
   expect(image(allowedAfterRestart)?.type).toBe("image");
+});
+
+test("a desktop turn starts the desktop and keeps it awake until released, and lets it sleep when the start fails", async () => {
+  const events: Array<string> = [];
+  let fail = false;
+  const access: DesktopAccess = {
+    keepAwake: () => {
+      events.push("awake");
+
+      return () => events.push("asleep");
+    },
+    start: async () => {
+      events.push("start");
+
+      if (fail) {
+        throw new Error("no desktop image");
+      }
+    },
+  };
+
+  const turn = await beginDesktopTurn(access, BACKGROUND_CONTEXT);
+  expect(events).toEqual(["awake", "start"]);
+  if ("release" in turn) {
+    turn.release();
+  }
+  expect(events).toEqual(["awake", "start", "asleep"]);
+
+  fail = true;
+  events.length = 0;
+  await expect(beginDesktopTurn(access, BACKGROUND_CONTEXT)).rejects.toThrow(
+    "no desktop image",
+  );
+  expect(events).toEqual(["awake", "start", "asleep"]);
+});
+
+test("a fresh computer use sharing the gate refuses its first action after the owner took and handed back control", async () => {
+  let changes = 3;
+  const gate: ControlGate = {
+    untilBot: async () => ({
+      holder: "bot",
+      changes,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  };
+  const guest = scriptedGuest({ click: [{ effect: "confirmed" }] });
+
+  expect(
+    (
+      await createComputerUse(guest.shell, { gate }).run(
+        { tool: "click", args: { element_token: "s1:1" } },
+        BACKGROUND_CONTEXT,
+      )
+    ).isError,
+  ).toBe(false);
+
+  changes = 5;
+  const blocked = await createComputerUse(guest.shell, { gate }).run(
+    { tool: "click", args: { element_token: "s1:1" } },
+    BACKGROUND_CONTEXT,
+  );
+
+  expect(blocked.isError).toBe(true);
+  expect(text(blocked)).toContain("Capture before acting");
+  expect(guest.calls.map((each) => each.tool)).toEqual(["click"]);
+});
+
+test("computer use does nothing when the owner keeps control past the gate's limit", async () => {
+  const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
+  const result = await createComputerUse(guest.shell, {
+    gate: { untilBot: async () => undefined },
+  }).run({ tool: "list_windows" }, BACKGROUND_CONTEXT);
+
+  expect(result.isError).toBe(true);
+  expect(text(result)).toContain("The owner still has control");
+  expect(guest.calls).toEqual([]);
+});
+
+test("a desktop start cancelled with the call is not reported as a failed start", async () => {
+  const guest = scriptedGuest({});
+  const abort = new AbortController();
+  const tool = computerUseTool({
+    begin: async () => {
+      abort.abort();
+      throw new Error("interrupted");
+    },
+  });
+
+  await expect(
+    tool.execute({ tool: "list_windows" }, apiOf(guest.shell, 1), {
+      ...BACKGROUND_CONTEXT,
+      abortSignal: abort.signal,
+    }),
+  ).rejects.toThrow("interrupted");
+  expect(guest.calls).toEqual([]);
+});
+
+test("one bot's computer_use calls from different conversations run one at a time, a multi-step call included", async () => {
+  const guest = scriptedGuest({
+    click: [{ message: "The session has ended" }, { effect: "confirmed" }],
+    list_windows: [{ windows: [] }],
+  });
+  let resume = () => {};
+  const paused = new Promise<void>((resolve) => (resume = resolve));
+  let pausedOnce = false;
+  const shell = {
+    ...guest.shell,
+    exec: async (...args: Parameters<typeof guest.shell.exec>) => {
+      if (!pausedOnce && String(args[0]).includes("cua-driver call click")) {
+        pausedOnce = true;
+        await paused;
+      }
+
+      return guest.shell.exec(...args);
+    },
+  };
+  const lockFor = desktopLocks();
+  const tool = (lock = lockFor("bot-1")) => computerUseTool({ lock });
+
+  const chat = tool().execute(
+    { tool: "click", args: { element_token: "s1:1" } },
+    apiOf(shell, 1),
+    BACKGROUND_CONTEXT,
+  );
+  const automation = tool().execute(
+    { tool: "list_windows" },
+    apiOf(shell, 2),
+    BACKGROUND_CONTEXT,
+  );
+  const otherBot = tool(lockFor("bot-2")).execute(
+    { tool: "list_windows" },
+    apiOf(guest.shell, 3),
+    BACKGROUND_CONTEXT,
+  );
+
+  await otherBot;
+  expect(guest.calls.map((each) => each.tool)).toEqual(["list_windows"]);
+
+  resume();
+  await Promise.all([chat, automation]);
+
+  expect(guest.calls.map((each) => each.tool)).toEqual([
+    "list_windows",
+    "click",
+    "start_session",
+    "click",
+    "list_windows",
+  ]);
+});
+
+test("a computer_use call cancelled while it waits for the desktop gives up its place, and the desktop stays usable", async () => {
+  const guest = scriptedGuest({ list_windows: [{ windows: [] }] });
+  const lock = desktopLocks()("bot-1");
+  const tool = computerUseTool({ lock });
+  const holder = await lock(BACKGROUND_CONTEXT);
+  const abort = new AbortController();
+
+  const cancelled = tool.execute(
+    { tool: "list_windows" },
+    apiOf(guest.shell, 1),
+    { ...BACKGROUND_CONTEXT, abortSignal: abort.signal },
+  );
+  const waiting = tool.execute(
+    { tool: "list_windows" },
+    apiOf(guest.shell, 2),
+    BACKGROUND_CONTEXT,
+  );
+
+  abort.abort(new Error("stopped by the owner"));
+  await expect(cancelled).rejects.toThrow("stopped by the owner");
+  expect(guest.calls).toEqual([]);
+
+  holder();
+  expect((await waiting).isError).toBe(false);
+  expect(guest.calls.map((each) => each.tool)).toEqual(["list_windows"]);
+
+  expect(
+    (
+      await tool.execute(
+        { tool: "list_windows" },
+        apiOf(guest.shell, 1),
+        BACKGROUND_CONTEXT,
+      )
+    ).isError,
+  ).toBe(false);
 });

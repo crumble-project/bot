@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import type { z } from "zod";
 import type { chatSnapshotResponse } from "../contract/api-responses";
 import {
@@ -16,6 +17,45 @@ const searching = new Set([
   HISTORY_SEARCH_TOOL_NAME,
   HISTORY_READ_TOOL_NAME,
 ]);
+
+type ToolCall = { name?: string | undefined; arguments: unknown };
+
+const isMemoryEdit = (call: ToolCall) =>
+  (call.name === "write_file" || call.name === "edit_file") &&
+  Predicate.hasProperty(call.arguments, "path") &&
+  call.arguments.path === "MEMORY.md";
+
+function callsWorking(calls: ReadonlyArray<ToolCall>): Working {
+  if (calls.some((call) => searching.has(call.name ?? ""))) {
+    return "searching";
+  }
+
+  if (calls.some(isMemoryEdit)) {
+    return "remembering";
+  }
+
+  return calls.length ? "tinkering" : "thinking";
+}
+
+export type ToolActivity = { name: string; args: unknown };
+
+export function activityWorking(activity: {
+  text: string;
+  tools: ReadonlyArray<ToolActivity>;
+  struggling: boolean;
+}): Working {
+  if (activity.text.trim()) {
+    return "writing";
+  }
+
+  if (activity.struggling) {
+    return "struggling";
+  }
+
+  return callsWorking(
+    activity.tools.map((tool) => ({ name: tool.name, arguments: tool.args })),
+  );
+}
 
 export function workingOf(
   status: "idle" | "running" | "failed",
@@ -44,19 +84,5 @@ export function workingOf(
       ? (last.blocks ?? []).filter((block) => block.type === "toolCall")
       : [];
 
-  if (calls.some((call) => searching.has(call.name ?? ""))) {
-    return "searching";
-  }
-
-  if (
-    calls.some(
-      (call) =>
-        (call.name === "write_file" || call.name === "edit_file") &&
-        call.arguments["path"] === "MEMORY.md",
-    )
-  ) {
-    return "remembering";
-  }
-
-  return calls.length ? "tinkering" : "thinking";
+  return callsWorking(calls);
 }

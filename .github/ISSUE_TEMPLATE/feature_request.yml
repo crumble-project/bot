@@ -10,7 +10,7 @@ body:
       description: Which part of Crumble does this touch?
       options:
         - Bots / Chats / Group chats
-        - Workspaces / Coding jobs / Bot desktop
+        - Workspaces / Bot desktop
         - Model providers / Credentials / Logins
         - Skills / Memories / Automations
         - Message gateways / Event relay / MCP

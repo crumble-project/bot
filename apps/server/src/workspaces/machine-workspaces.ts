@@ -1,21 +1,12 @@
 import { errorText } from "../shared/errors";
-import net from "node:net";
 import { accessSync, constants, statSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { Connection, RemoteExecutionEnv } from "@earendil-works/pi-env";
-import type { ConnectionOptions } from "@earendil-works/pi-env";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Effect, Exit, Fiber, Semaphore } from "effect";
 import type { Scope } from "effect";
-import { z } from "zod";
 import {
   DESKTOP_DISPLAY_ONLY,
   VNC_PORT,
   WORKSPACE_PATH,
-  GUEST_DAEMON,
+  GUEST_AXON,
   PREPARE_SKILLS,
   PROTECT_DEFAULT_SKILLS,
 } from "../../workspace-image/guest";
@@ -29,6 +20,7 @@ import {
   DesktopNotEnabled,
   DesktopNotRunning,
   WorkspaceBootFailed,
+  WorkspaceStreamFailed,
   WorkspacesClosed,
 } from "./workspace-errors";
 import type {
@@ -37,13 +29,18 @@ import type {
   WorkspaceRemoveFailed,
   WorkspaceStartError,
   WorkspaceStopFailed,
-  WorkspaceStreamFailed,
   WorkspaceSyncFailed,
   WorkspaceUnreachable,
 } from "./workspace-errors";
+import { MachineEnv } from "./machine-env";
+import type { WorkspaceEnv } from "./workspace-env";
+import type {
+  MachineProcess,
+  MachineSpawn,
+  MachineSpawnOptions,
+} from "./machine-env";
 import type { WorkspaceInterceptor } from "./workspace-proxy";
-
-const BRIDGE_PATH = path.join(import.meta.dir, "workspace-bridge.ts");
+import { GUEST_ENV } from "./workspace-template";
 
 const DEFAULT_IDLE_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -61,6 +58,12 @@ export interface WorkspaceMachine {
     command: string,
     args: ReadonlyArray<string>,
   ): Effect.Effect<MachineStream, WorkspaceStreamFailed>;
+  // A program with its stdout, stderr, and exit, for `WorkspaceEnv`.
+  spawn(
+    command: string,
+    args: ReadonlyArray<string>,
+    options: MachineSpawnOptions,
+  ): Effect.Effect<MachineProcess, WorkspaceStreamFailed>;
   readonly sync: Effect.Effect<void, WorkspaceSyncFailed>;
   readonly stop: Effect.Effect<void, WorkspaceStopFailed>;
 }
@@ -214,27 +217,6 @@ export const logFailure =
       Effect.catchCause((cause) => Effect.logError(label, agentId, cause)),
     );
 
-const DAEMON_DIRECTORY: Partial<Record<NodeJS.Architecture, string>> = {
-  arm64: "arm64",
-  x64: "x64",
-};
-
-export function daemonPath(arch: NodeJS.Architecture = process.arch) {
-  const directory = DAEMON_DIRECTORY[arch];
-
-  if (!directory) {
-    throw new Error(`Workspaces need an arm64 or x64 guest, not ${arch}`);
-  }
-
-  return path.join(
-    path.dirname(fileURLToPath(import.meta.resolve("@earendil-works/pi-env"))),
-    "..",
-    "bin",
-    `pi-env-linux-${directory}`,
-    "pi-env",
-  );
-}
-
 export function axonGuestPath(
   env: Record<string, string | undefined> = process.env,
 ): string | undefined {
@@ -253,54 +235,62 @@ export function axonGuestPath(
   }
 }
 
+export function axonGuestCommand(env: Record<string, string>) {
+  return {
+    command: "sh",
+    args: [
+      "-c",
+      'cd "$0" && exec env -i "$@"',
+      WORKSPACE_PATH,
+      ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
+      GUEST_AXON,
+      "guest",
+    ],
+  };
+}
+
+// Releases once the output ends or fails, or at once when the reader stops
+// early: a process that exited can leave descendants holding its pipes, and a
+// read still pending on them must not keep the machine awake. The source is
+// closed after that read settles.
+export function releasing<A>(
+  output: AsyncIterable<A>,
+  release: () => void,
+): AsyncIterable<A> {
+  const source = output[Symbol.asyncIterator]();
+  const iterator: AsyncIterator<A> = {
+    next: async () => {
+      try {
+        const step = await source.next();
+
+        if (step.done) {
+          release();
+        }
+
+        return step;
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
+    return: async () => {
+      release();
+      void source.return?.().catch(() => undefined);
+
+      return { done: true, value: undefined };
+    },
+  };
+
+  return { [Symbol.asyncIterator]: () => iterator };
+}
+
 type Running = {
   machine: WorkspaceMachine;
   desktopReady: Fiber.Fiber<void, DesktopStartFailed>;
-  relay: Relay;
-  command: ReadonlyArray<string>;
 };
-
-type Relay = {
-  socketPath: string;
-  close(): Promise<void>;
-};
-
-const relayRequest = z.array(z.string());
-
-class TrackedConnection extends Connection {
-  constructor(
-    options: ConnectionOptions,
-    private readonly hold: () => () => void,
-  ) {
-    super(options);
-  }
-
-  override request(...args: Parameters<Connection["request"]>) {
-    return this.tracked(() => super.request(...args));
-  }
-
-  override info() {
-    return this.tracked(() => super.info());
-  }
-
-  override session() {
-    return this.tracked(() => super.session());
-  }
-
-  private async tracked<T>(call: () => Promise<T>) {
-    const release = this.hold();
-
-    try {
-      return await call();
-    } finally {
-      release();
-    }
-  }
-}
 
 class Workspace {
-  readonly connection: Connection;
-  readonly env: ExecutionEnv;
+  readonly env: MachineEnv;
   running: Running | undefined;
   private holds = 0;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -311,14 +301,16 @@ class Workspace {
     readonly agentId: string,
     private readonly idleTimeoutMs: number,
   ) {
-    this.connection = new TrackedConnection(
-      { command: () => Effect.runPromise(this.ensureStarted()) },
-      () => this.hold(),
-    );
-    this.env = new RemoteExecutionEnv({
-      connection: this.connection,
-      id: `${owner.kind}:${agentId}`,
+    this.env = this.envWith(undefined);
+  }
+
+  envWith(shellEnv: Record<string, string> | undefined) {
+    return new MachineEnv({
+      id: `${this.owner.kind}:${this.agentId}`,
       cwd: WORKSPACE_PATH,
+      home: GUEST_ENV.HOME,
+      spawn: this.spawn,
+      shellEnv,
     });
   }
 
@@ -379,11 +371,56 @@ class Workspace {
     return booted;
   });
 
-  ensureStarted(
-    displayOnly = false,
-  ): Effect.Effect<ReadonlyArray<string>, WorkspaceStartError> {
-    return this.start(displayOnly).pipe(Effect.map(({ command }) => command));
-  }
+  // Boots the machine when needed and holds it awake until the process ends.
+  // Rejects with the tagged error of the boot, or `WorkspaceStreamFailed`
+  // when the program did not start.
+  private readonly spawn: MachineSpawn = async (command, args, options) => {
+    const release = this.hold();
+
+    try {
+      const process = await Effect.runPromise(
+        this.start(false).pipe(
+          Effect.flatMap((running) =>
+            running.machine.spawn(command, args, options),
+          ),
+        ),
+      );
+
+      return {
+        pid: process.pid,
+        write: (data) => process.write(data),
+        end: () => process.end(),
+        kill: () => process.kill(),
+        events: releasing(process.events, release),
+      };
+    } catch (error) {
+      release();
+      throw error;
+    }
+  };
+
+  readonly openStream = Effect.fn("Workspace.openStream")(function* (
+    this: Workspace,
+    command: string,
+    args: ReadonlyArray<string>,
+  ): Effect.fn.Return<MachineStream, WorkspaceStreamFailed> {
+    const release = this.hold();
+
+    const stream = yield* this.start(false).pipe(
+      Effect.mapError(
+        (error) =>
+          new WorkspaceStreamFailed({ message: error.message, cause: error }),
+      ),
+      Effect.flatMap((running) => running.machine.stream(command, args)),
+      Effect.onError(() => Effect.sync(release)),
+    );
+
+    return {
+      write: (data) => stream.write(data),
+      end: () => stream.end(),
+      output: releasing(stream.output, release),
+    } satisfies MachineStream;
+  });
 
   sync() {
     return this.exclusive(
@@ -391,16 +428,12 @@ class Workspace {
     );
   }
 
-  stop(force: boolean, keepConnection = false) {
+  stop(force: boolean) {
     return Effect.suspend(() => {
       clearTimeout(this.idleTimer);
 
       return this.exclusive(
         Effect.suspend(() => {
-          if (force && !keepConnection) {
-            this.connection.close();
-          }
-
           if (!this.running || (!force && this.holds > 0)) {
             return Effect.void;
           }
@@ -560,7 +593,6 @@ class Workspace {
       return;
     }
 
-    yield* Effect.promise(() => running.relay.close());
     yield* running.machine.stop;
   });
 }
@@ -635,22 +667,39 @@ export class MachineWorkspaces implements Workspaces {
     return this.workspace(agentId).hold();
   }
 
-  env(agentId: string, shellEnv?: Record<string, string>) {
+  env(agentId: string, shellEnv?: Record<string, string>): WorkspaceEnv {
     const workspace = this.workspace(agentId);
 
     return shellEnv && Object.keys(shellEnv).length
-      ? new RemoteExecutionEnv({
-          connection: workspace.connection,
-          id: workspace.env.id,
-          cwd: WORKSPACE_PATH,
-          shellEnv: { ...this.machines.proxyEnv, ...shellEnv },
-        })
+      ? workspace.envWith({ ...this.machines.proxyEnv, ...shellEnv })
       : workspace.env;
+  }
+
+  axonGuest(agentId: string, shellEnv: Record<string, string> = {}) {
+    return Effect.suspend(() => {
+      if (!axonGuestPath()) {
+        return Effect.fail(
+          new WorkspaceStreamFailed({
+            message:
+              "The Axon guest is not provisioned; set CRUMBLE_AXON_GUEST_BIN",
+            cause: undefined,
+          }),
+        );
+      }
+
+      const { command, args } = axonGuestCommand({
+        ...GUEST_ENV,
+        ...this.machines.proxyEnv,
+        ...shellEnv,
+      });
+
+      return this.workspace(agentId).openStream(command, args);
+    });
   }
 
   restart(agentId: string) {
     return Effect.suspend(
-      () => this.workspaces.get(agentId)?.stop(true, true) ?? Effect.void,
+      () => this.workspaces.get(agentId)?.stop(true) ?? Effect.void,
     );
   }
 
@@ -718,22 +767,7 @@ export class MachineWorkspaces implements Workspaces {
 
     const desktopReady = yield* Effect.forkDetach(machine.desktopReady);
 
-    const relay = yield* bootStep("Starting the workspace relay", () =>
-      startRelay(machine),
-    ).pipe(
-      Effect.onError(() =>
-        machine.stop.pipe(
-          logFailure("Stopping a machine without its relay", agentId),
-        ),
-      ),
-    );
-
-    return {
-      machine,
-      desktopReady,
-      relay,
-      command: [process.execPath, BRIDGE_PATH, relay.socketPath],
-    };
+    return { machine, desktopReady };
   });
 
   private workspace(agentId: string) {
@@ -756,100 +790,3 @@ export const acquireWorkspaces = (
   Effect.acquireRelease(Effect.sync(make), (workspaces) =>
     workspaces ? Effect.orDie(workspaces.close()) : Effect.void,
   );
-
-async function startRelay(machine: WorkspaceMachine): Promise<Relay> {
-  const dir = await mkdtemp(path.join(tmpdir(), "crumble-workspace-"));
-  const socketPath = path.join(dir, "relay.sock");
-  const sockets = new Set<net.Socket>();
-
-  const server = net.createServer((socket) => {
-    sockets.add(socket);
-    socket.on("close", () => sockets.delete(socket));
-    socket.on("error", () => socket.destroy());
-    serveRelayConnection(machine, socket);
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(socketPath, resolve);
-  });
-
-  return {
-    socketPath,
-    async close() {
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-      await new Promise((resolve) => {
-        server.close(resolve);
-      });
-      await rm(dir, { recursive: true, force: true });
-    },
-  };
-}
-
-function daemonArgs(line: string): Array<string> | undefined {
-  try {
-    return relayRequest.safeParse(JSON.parse(line)).data;
-  } catch {
-    return undefined;
-  }
-}
-
-function serveRelayConnection(machine: WorkspaceMachine, socket: net.Socket) {
-  let pending = Buffer.alloc(0);
-
-  const onFirstData = (chunk: Buffer) => {
-    pending = Buffer.concat([pending, chunk]);
-
-    const newline = pending.indexOf(10);
-
-    if (newline < 0) {
-      return;
-    }
-
-    socket.off("data", onFirstData);
-    socket.pause();
-
-    const args = daemonArgs(pending.subarray(0, newline).toString());
-
-    if (!args) {
-      return void socket.destroy();
-    }
-
-    pipeDaemon(machine, socket, args, pending.subarray(newline + 1)).catch(() =>
-      socket.destroy(),
-    );
-  };
-
-  socket.on("data", onFirstData);
-}
-
-async function pipeDaemon(
-  machine: WorkspaceMachine,
-  socket: net.Socket,
-  args: Array<string>,
-  rest: Buffer,
-) {
-  const daemon = await Effect.runPromise(machine.stream(GUEST_DAEMON, args));
-
-  let writes = Promise.resolve();
-
-  const enqueue = (write: () => Promise<void>) => {
-    writes = writes.then(write).catch(() => void socket.destroy());
-  };
-
-  if (rest.length) {
-    enqueue(() => daemon.write(rest));
-  }
-  socket.on("data", (data: Buffer) => enqueue(() => daemon.write(data)));
-  socket.on("end", () => enqueue(() => daemon.end()));
-  socket.on("close", () => enqueue(() => daemon.end()));
-  socket.resume();
-
-  for await (const data of daemon.output) {
-    socket.write(data);
-  }
-
-  socket.end();
-}

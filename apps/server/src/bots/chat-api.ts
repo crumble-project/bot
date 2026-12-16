@@ -3,8 +3,6 @@ import type { z } from "zod";
 import { routes } from "../contract/api-contract";
 import type {
   chatSnapshotResponse,
-  codingJobsResponse,
-  desktopJobsResponse,
   usageResponse,
 } from "../contract/api-responses";
 import type { Register } from "../contract/route";
@@ -35,60 +33,6 @@ const registerChatReadRoutes = (options: ChatRoutesOptions) => {
   });
   register.plain(routes.history, async (c) =>
     c.json(await service.history(c.req.param("id"), c.req.valid("query")), 200),
-  );
-  register.plain(routes.codingJobs, async (c) => {
-    const jobs: z.output<typeof codingJobsResponse> = {
-      jobs: await service.jobs(c.req.param("id"), "coding"),
-    };
-
-    return c.json(jobs, 200);
-  });
-  register.plain(routes.answerCodingJob, async (c) => {
-    await service.answerJob(c.req.param("id"), "coding", {
-      name: c.req.param("name"),
-      ...c.req.valid("json"),
-    });
-
-    return c.body(null, 204);
-  });
-  register.plain(routes.cancelCodingJob, async (c) => {
-    await service.stopJob(c.req.param("id"), "coding", c.req.param("name"));
-
-    return c.body(null, 204);
-  });
-  register.plain(routes.codingJobHistory, async (c) =>
-    c.json(
-      await service.jobHistory(
-        c.req.param("id"),
-        "coding",
-        c.req.param("name"),
-        c.req.valid("query"),
-      ),
-      200,
-    ),
-  );
-  register.plain(routes.desktopJobs, async (c) => {
-    const jobs: z.output<typeof desktopJobsResponse> = {
-      jobs: await service.jobs(c.req.param("id"), "desktop"),
-    };
-
-    return c.json(jobs, 200);
-  });
-  register.plain(routes.cancelDesktopJob, async (c) => {
-    await service.stopJob(c.req.param("id"), "desktop", c.req.param("name"));
-
-    return c.body(null, 204);
-  });
-  register.plain(routes.desktopJobHistory, async (c) =>
-    c.json(
-      await service.jobHistory(
-        c.req.param("id"),
-        "desktop",
-        c.req.param("name"),
-        c.req.valid("query"),
-      ),
-      200,
-    ),
   );
 };
 

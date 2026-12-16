@@ -1,10 +1,10 @@
 import { Type } from "@earendil-works/pi-ai";
 import type { Static, TSchema } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
 import type { JsonValue } from "@earendil-works/chord";
 import { Effect, Layer, Predicate } from "effect";
 import { z } from "zod";
 import { BotDeletion } from "../bot-ports/bot-deletion";
+import { defineBotTool } from "../bot-ports/bot-tools";
 import { botSecretsPrefix } from "../secrets/secret-key";
 import { Secrets } from "../secrets/secrets";
 import { Conflict, InvalidInput, NotFound } from "../shared/errors";
@@ -250,13 +250,10 @@ export const secretRequestTool = <
   parameters: Parameters;
   request: (args: Static<Parameters>) => Request;
 }) =>
-  defineTool({
+  defineBotTool({
     name: tool.name,
     description: tool.description,
     parameters: tool.parameters,
-
-    callers: ["model"],
-    replay: "unsafe",
     execute: async (args) => {
       const request = tool.request(args);
 

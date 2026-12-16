@@ -3,7 +3,6 @@ import { and, desc, eq } from "drizzle-orm";
 import { copyJson } from "@earendil-works/chord";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension, defineTool } from "@earendil-works/pi-durable";
 import { Context, Effect, Layer, Schema } from "effect";
 import { agentInput } from "../contract/agents";
 import type { Agent, AgentInput } from "../contract/agents";
@@ -11,6 +10,8 @@ import { ProductDatabase } from "../shared/product-database";
 import { nowIso } from "../shared/time";
 import { AgentRepository } from "../bot-store/agent-repository";
 import { BotExtensions, ExtensionPosition } from "../bot-ports/bot-extensions";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { BotNeeds, needWhen } from "../bot-ports/bot-needs";
 import { BotNotices, loggedNotices } from "../bot-ports/bot-notices";
 import { Conflict, NotFound } from "../shared/errors";
@@ -348,13 +349,11 @@ const requestBotParameters = Type.Object({
 });
 
 const requestBotTool = (agent: Agent, service: BotRequests["Service"]) =>
-  defineTool({
+  defineBotTool({
     name: REQUEST_BOT_TOOL_NAME,
     description:
       "Ask the owner to create a new bot. The owner approves, edits, or declines your proposal in this chat. The new bot is independent of you, and credentials are never shared: it must request its own credentials. Only one request can be pending at a time. After calling, tell the owner what you proposed and why, then end your turn: a message arrives when the owner answers.",
     parameters: requestBotParameters,
-    callers: ["model"],
-    replay: "unsafe",
     execute: async (args) => {
       const proposal = agentInput.parse({
         name: args.name,
@@ -400,12 +399,12 @@ const pendingRequestsSection = (
 export function botRequestExtension(
   agent: Agent,
   service: BotRequests["Service"],
-) {
-  return defineExtension({
+): BotToolGroup {
+  return {
     name: "bot_requests",
     tools: [requestBotTool(agent, service)],
     sections: [pendingRequestsSection(agent, service)],
-  });
+  };
 }
 
 export const botRequestTools = Layer.effectDiscard(

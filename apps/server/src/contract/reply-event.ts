@@ -14,18 +14,14 @@ export const replyEvent = z
     entryId: z.string().nullable(),
     origin: z.string().openapi({
       description:
-        "What the bot answered: owner (a message from the owner), task (a scheduled task), script (a script task's result), bot (another bot's request), or coding or desktop (a job's report; jobName names the job). Clients may receive other values later.",
+        "What the bot answered: owner (a message from the owner), task (a scheduled task), script (a script task's result), or bot (another bot's request). Clients may receive other values later.",
     }),
     preview: z.string(),
     createdAt: z.string(),
     executionId: z.string().optional(),
-    jobName: z.string().optional().openapi({
-      description:
-        "The job whose report the bot answered, for origin coding or desktop. A desktop job's report often asks for the owner; clients may open the bot desktop.",
-    }),
     waitingFor: z.enum(WAITING_FOR).optional().openapi({
       description:
-        "Set when the bot waits for the owner's answer: approval (a desktop job action held by an intent check, or a call request), credential, or login (a request the owner saves or declines). Clients may receive other values later.",
+        "Set when the bot waits for the owner's answer: approval (an action held by an intent check, or a call request), credential, or login (a request the owner saves or declines). Clients may receive other values later.",
     }),
   })
   .openapi("ReplyEvent");
@@ -43,7 +39,6 @@ export type ReplyActivity = {
   origin: string;
   preview: string;
   createdAt: string;
-  jobName?: string;
   waitingFor?: WaitingFor;
 };
 
@@ -51,7 +46,6 @@ export function canonicalReplyEvent(
   activity: Omit<ReplyActivity, "type">,
 ): ReplyEvent {
   return {
-    ...(activity.jobName && { jobName: activity.jobName }),
     ...(activity.waitingFor && { waitingFor: activity.waitingFor }),
     type: "reply",
     eventId: activity.executionId,

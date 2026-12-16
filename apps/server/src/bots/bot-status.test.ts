@@ -1,26 +1,25 @@
 import { test, describe } from "bun:test";
-import {
-  afterEach,
-  expect,
-  setDefaultTimeout,
-  test as bunTest,
-} from "bun:test";
+import { afterEach, expect, setDefaultTimeout } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createModels } from "@earendil-works/pi-ai";
-import type { Extension } from "@earendil-works/pi-durable";
-import {
-  fauxAssistantMessage,
-  fauxProvider,
-  fauxText,
-  fauxToolCall,
-} from "@earendil-works/pi-ai/providers/faux";
-import type { FauxResponseStep } from "@earendil-works/pi-ai/providers/faux";
+import { createModels, Type } from "@earendil-works/pi-ai";
+import { fauxProvider } from "@earendil-works/pi-ai/providers/faux";
 import { Context, Effect, Layer, Scope } from "effect";
 import { testAPI } from "../../test/support/api";
 import { startServer } from "../app/server";
-import { agentRuntime, scriptedSomaServer } from "../../test/support/runtime";
+import {
+  agentRuntime,
+  axonTest,
+  callTool,
+  say as reply,
+  scriptedAxon,
+  scriptedSomaServer,
+} from "../../test/support/runtime";
+import type { ScriptedTurn } from "../../test/support/runtime";
+import type { AxonProcess } from "../axon/rpc";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { Store } from "../../test/support/store";
 import type { Runner } from "../shared/runner";
 import { until } from "../../test/support/until";
@@ -55,23 +54,22 @@ type CoreNeeds = Store["runtime"] extends Runner<infer R> ? R : never;
 type StatusFrame = { agentId: string; status: string };
 
 type SetupOptions = {
-  extensions?: Array<Extension>;
-  tokensPerSecond?: number;
+  toolGroups?: Array<BotToolGroup>;
+  onStart?: (axon: AxonProcess) => void | Promise<void>;
 };
 
-function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
+function setup(turns: Array<ScriptedTurn>, options: SetupOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), "bot-status-"));
   dirs.push(dir);
 
   const faux = fauxProvider({
     provider: "faux",
     models: [{ id: "chat", input: ["text"] }],
-    ...(options.tokensPerSecond && {
-      tokensPerSecond: options.tokensPerSecond,
-    }),
   });
-
-  faux.setResponses(responses);
+  const scripted = scriptedAxon(
+    turns,
+    options.onStart ? { onStart: options.onStart } : {},
+  );
   const models = createModels();
   models.setProvider(faux.provider);
 
@@ -82,9 +80,10 @@ function setup(responses: Array<FauxResponseStep>, options: SetupOptions = {}) {
     agentRuntime(
       {
         models,
-        extensions: () => [
+        axon: scripted.axon,
+        toolGroups: () => [
           markQuestionExtension(),
-          ...(options.extensions ?? []),
+          ...(options.toolGroups ?? []),
         ],
       },
       { dataDir: dir },
@@ -202,9 +201,6 @@ async function watch(app: {
 const noRepeats = (statuses: Array<string>) =>
   statuses.every((status, index) => status !== statuses[index - 1]);
 
-const toolCall = (name: string) =>
-  fauxAssistantMessage([fauxToolCall(name, {})], { stopReason: "toolUse" });
-
 describe("bot status over HTTP", () => {
   test("lists a status for every bot and replays it when the stream connects", async () => {
     const { app, bot, statusOf } = setup([]);
@@ -223,67 +219,72 @@ describe("bot status over HTTP", () => {
     expect(events.of(second.id)).toEqual(["idle"]);
   });
 
-  test("a chat question turns the bot to question until the owner answers", async () => {
-    const { app, bot, say, statusOf, service, store } = setup([
-      toolCall(MARK_QUESTION_TOOL_NAME),
-      fauxAssistantMessage("Which database should I use?"),
-      fauxAssistantMessage("Inbox is empty."),
-      fauxAssistantMessage("Postgres it is."),
-    ]);
+  axonTest(
+    "a chat question turns the bot to question until the owner answers",
+    async () => {
+      const { app, bot, say, statusOf, service, store } = setup([
+        [
+          callTool("q1", MARK_QUESTION_TOOL_NAME),
+          reply("Which database should I use?"),
+        ],
+        [reply("Inbox is empty.")],
+        [reply("Postgres it is.")],
+      ]);
 
-    const agent = bot("Asker");
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
+      const agent = bot("Asker");
+      const events = await watch(app);
+      await until(() => events.of(agent.id).length > 0);
 
-    expect((await say(agent.id, "Set up storage")).status).toBeLessThan(300);
-    await until(() => events.of(agent.id).includes("question"));
-    expect(await statusOf(agent.id)).toBe("question");
+      expect((await say(agent.id, "Set up storage")).status).toBeLessThan(300);
+      await until(() => events.of(agent.id).includes("question"));
+      expect(await statusOf(agent.id)).toBe("question");
 
-    const schedule = store.runtime.runSync(
-      Effect.gen(function* () {
-        return yield* (yield* ScheduleRepository).create(
-          scheduleInput.parse({
-            agentId: agent.id,
-            name: "Inbox check",
-            prompt: "Check the inbox",
-            cron: "0 * * * *",
-          }),
-          null,
-        );
-      }),
-    );
+      const schedule = store.runtime.runSync(
+        Effect.gen(function* () {
+          return yield* (yield* ScheduleRepository).create(
+            scheduleInput.parse({
+              agentId: agent.id,
+              name: "Inbox check",
+              prompt: "Check the inbox",
+              cron: "0 * * * *",
+            }),
+            null,
+          );
+        }),
+      );
 
-    const settledAt = events.of(agent.id).length;
+      const settledAt = events.of(agent.id).length;
 
-    const run = await service.dispatch(
-      agent.id,
-      schedule.prompt,
-      scheduleRequest(schedule.id, "2026-11-14T08:00:00.000Z"),
-      schedule.id,
-    );
+      const run = await service.dispatch(
+        agent.id,
+        schedule.prompt,
+        scheduleRequest(schedule.id, "2026-11-14T08:00:00.000Z"),
+        schedule.id,
+      );
 
-    await until(() => {
-      const status = store.getExecution(run.id)?.status;
+      await until(() => {
+        const status = store.getExecution(run.id)?.status;
 
-      return status !== "pending" && status !== "running";
-    });
-    expect(await statusOf(agent.id)).toBe("question");
-    await Bun.sleep(300);
-    expect(events.of(agent.id).slice(settledAt)).toEqual([]);
+        return status !== "pending" && status !== "running";
+      });
+      expect(await statusOf(agent.id)).toBe("question");
+      await Bun.sleep(300);
+      expect(events.of(agent.id).slice(settledAt)).toEqual([]);
 
-    expect((await say(agent.id, "Postgres")).status).toBeLessThan(300);
-    await until(async () => (await statusOf(agent.id)) === "idle");
-    await until(() => events.of(agent.id).at(-1) === "idle");
+      expect((await say(agent.id, "Postgres")).status).toBeLessThan(300);
+      await until(async () => (await statusOf(agent.id)) === "idle");
+      await until(() => events.of(agent.id).at(-1) === "idle");
 
-    const seen = events.of(agent.id);
-    expect(seen.indexOf("question")).toBeGreaterThan(0);
-    expect(seen.filter((status) => status === "question")).toHaveLength(1);
-    expect(noRepeats(seen)).toBe(true);
-  });
+      const seen = events.of(agent.id);
+      expect(seen.indexOf("question")).toBeGreaterThan(0);
+      expect(seen.filter((status) => status === "question")).toHaveLength(1);
+      expect(noRepeats(seen)).toBe(true);
+    },
+  );
 
-  test("a bot request blocks the bot until the owner answers", async () => {
+  axonTest("a bot request blocks the bot until the owner answers", async () => {
     const { app, bot, statusOf, built, core } = setup([
-      fauxAssistantMessage("Thanks, noted."),
+      [reply("Thanks, noted.")],
     ]);
 
     const agent = bot("Requester");
@@ -312,10 +313,8 @@ describe("bot status over HTTP", () => {
     expect(noRepeats(events.of(agent.id))).toBe(true);
   });
 
-  test("a credential request blocks the bot until answered", async () => {
-    const { app, bot, statusOf, core } = setup([
-      fauxAssistantMessage("Thanks, noted."),
-    ]);
+  axonTest("a credential request blocks the bot until answered", async () => {
+    const { app, bot, statusOf, core } = setup([[reply("Thanks, noted.")]]);
 
     const agent = bot("Waiting");
     const other = bot("Bystander");
@@ -344,12 +343,13 @@ describe("bot status over HTTP", () => {
     expect(events.of(other.id)).toEqual(["idle"]);
   });
 
-  bunTest(
+  axonTest(
     "a failed turn shows as failed until the next turn succeeds",
     async () => {
+      // The script ends after the tool call, so the model fails the turn.
       const { app, bot, say, statusOf } = setup([
-        fauxAssistantMessage("", { stopReason: "error", errorMessage: "boom" }),
-        fauxAssistantMessage("Back again."),
+        [callTool("x1", "mcp_missing")],
+        [reply("Back again.")],
       ]);
 
       const agent = bot("Flaky");
@@ -369,33 +369,34 @@ describe("bot status over HTTP", () => {
     },
   );
 
-  test("a newer non-chat conversation never shadows the main chat status", async () => {
-    const { bot, say, statusOf, store } = setup([
-      fauxAssistantMessage("All good."),
-    ]);
+  axonTest(
+    "a newer non-chat conversation never shadows the main chat status",
+    async () => {
+      const { bot, say, statusOf, store } = setup([[reply("All good.")]]);
 
-    const agent = bot("Main");
-    await say(agent.id, "Hi");
-    await until(async () => (await statusOf(agent.id)) === "idle");
+      const agent = bot("Main");
+      await say(agent.id, "Hi");
+      await until(async () => (await statusOf(agent.id)) === "idle");
 
-    await Bun.sleep(10);
-    const side = store.createConversation({
-      agentId: agent.id,
-      title: "Voice call",
-    });
-    store.createExecution({
-      agentId: agent.id,
-      conversationId: side.id,
-      scheduleId: null,
-      submissionId: null,
-      requestId: "call:failed",
-      prompt: "",
-      status: "failed",
-      error: "call dropped",
-    });
+      await Bun.sleep(10);
+      const side = store.createConversation({
+        agentId: agent.id,
+        title: "Voice call",
+      });
+      store.createExecution({
+        agentId: agent.id,
+        conversationId: side.id,
+        scheduleId: null,
+        submissionId: null,
+        requestId: "call:failed",
+        prompt: "",
+        status: "failed",
+        error: "call dropped",
+      });
 
-    expect(await statusOf(agent.id)).toBe("idle");
-  });
+      expect(await statusOf(agent.id)).toBe("idle");
+    },
+  );
 });
 
 function gate() {
@@ -409,69 +410,90 @@ function gate() {
 }
 
 describe("bot status polling", () => {
-  test("the poll moves a running turn from thinking to working", async () => {
-    const thought = gate();
+  axonTest(
+    "the poll moves a running turn from thinking to working",
+    async () => {
+      const thought = gate();
+      const worked = gate();
+      const work = defineBotTool({
+        name: "mcp_work",
+        description: "Work until the test is done",
+        parameters: Type.Object({}),
+        execute: async () => {
+          await worked.opened;
 
-    const { app, bot, say, statusOf } = setup(
-      [
-        async () => {
-          await thought.opened;
-
-          return fauxAssistantMessage(
-            Array.from({ length: 24 }, (_, index) => `word${index}`).join(" "),
-          );
+          return { output: [{ type: "text", text: "worked" }] };
         },
-      ],
-      { tokensPerSecond: 10 },
-    );
+      });
 
-    const agent = bot("Thinker");
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
+      const { app, bot, say, statusOf } = setup(
+        [[callTool("w1", "mcp_work"), reply("Done.")]],
+        {
+          toolGroups: [{ name: "work", tools: [work] }],
+          onStart: () => thought.opened,
+        },
+      );
 
-    await say(agent.id, "Go");
-    await until(() => events.of(agent.id).includes("thinking"));
-    expect(events.of(agent.id)).not.toContain("working");
+      const agent = bot("Thinker");
+      const events = await watch(app);
+      await until(() => events.of(agent.id).length > 0);
 
-    thought.open();
-    await until(() => events.of(agent.id).at(-1) === "working");
-    expect(await statusOf(agent.id)).toBe("working");
+      await say(agent.id, "Go");
+      await until(() => events.of(agent.id).includes("thinking"));
+      expect(events.of(agent.id)).not.toContain("working");
 
-    await until(() => events.of(agent.id).at(-1) === "idle");
-    expect(events.of(agent.id)).toEqual([
-      "idle",
-      "thinking",
-      "working",
-      "idle",
-    ]);
-  });
+      thought.open();
+      await until(() => events.of(agent.id).at(-1) === "working");
+      expect(await statusOf(agent.id)).toBe("working");
+      worked.open();
 
-  test("a question written in the message that marks it counts", async () => {
-    const { app, bot, say, statusOf } = setup([
-      fauxAssistantMessage(
+      await until(() => events.of(agent.id).at(-1) === "idle");
+      expect(events.of(agent.id)).toEqual([
+        "idle",
+        "thinking",
+        "working",
+        "idle",
+      ]);
+    },
+  );
+
+  axonTest(
+    "a question written in the message that marks it counts",
+    async () => {
+      const { app, bot, say, statusOf } = setup([
         [
-          fauxText("Which database?"),
-          fauxToolCall(MARK_QUESTION_TOOL_NAME, {}),
+          {
+            blocks: [
+              { type: "text", text: "Which database?" },
+              {
+                type: "tool_call",
+                call_id: "q1",
+                name: MARK_QUESTION_TOOL_NAME,
+                args: {},
+              },
+            ],
+          },
+          // Axon asks once more after an empty reply.
+          reply(""),
+          reply(""),
         ],
-        { stopReason: "toolUse" },
-      ),
-      fauxAssistantMessage(""),
-    ]);
+      ]);
 
-    const agent = bot("Asker");
-    const events = await watch(app);
-    await until(() => events.of(agent.id).length > 0);
+      const agent = bot("Asker");
+      const events = await watch(app);
+      await until(() => events.of(agent.id).length > 0);
 
-    await say(agent.id, "Set up storage");
-    await until(() => events.of(agent.id).at(-1) === "question");
-    expect(await statusOf(agent.id)).toBe("question");
-  });
+      await say(agent.id, "Set up storage");
+      await until(() => events.of(agent.id).at(-1) === "question");
+      expect(await statusOf(agent.id)).toBe("question");
+    },
+  );
 });
 
 describe("bot status ordering", () => {
-  test("a slow computation never overwrites a newer status", async () => {
+  axonTest("a slow computation never overwrites a newer status", async () => {
     const { app, bot, say, statusOf, service, core } = setup([
-      fauxAssistantMessage("Hello."),
+      [reply("Hello.")],
     ]);
 
     const agent = bot("Slow");

@@ -13,7 +13,7 @@ import {
 import { act } from "react";
 import type { ReactNode } from "react";
 import { queryClient } from "@/lib/api";
-import { settle, waitFor, waitForIdle } from "@/test/wait-for";
+import { waitFor, waitForIdle } from "@/test/wait-for";
 import type { ChatSnapshot, Message } from "./api";
 import { requestPath } from "@/test/request-path";
 
@@ -399,83 +399,6 @@ test("a bot left while it works stays followed until it finishes", async () => {
         );
       });
       await waitFor(() => signals[0]?.aborted === true, "the stream to stop");
-    },
-  );
-});
-
-const jobResult = (id: number, toolName: string) => ({
-  id: `bot:${id}:0`,
-  entryId: `bot:${id}`,
-  role: "toolResult",
-  content: "",
-  toolName,
-  toolDetails: { name: "build", status: "idle" },
-});
-
-test("job messages refetch the job list, and a card reads its own kind's job", async () => {
-  let reads = 0;
-
-  await render(
-    "/bots/bot",
-    new Map<string, Answer>([
-      ["/v1/agents", Response.json([bot])],
-      [
-        "/v1/agents/bot/chat",
-        Response.json(
-          chatSnapshot("idle", [
-            jobResult(1, "coding"),
-            jobResult(2, "desktop"),
-          ]),
-        ),
-      ],
-      [
-        "/v1/agents/bot/coding-jobs",
-        () => {
-          reads++;
-
-          return Response.json({
-            jobs: [
-              {
-                name: "build",
-                conversationId: "coding:build",
-                status: "working",
-              },
-            ],
-          });
-        },
-      ],
-      [
-        "/v1/agents/bot/desktop-jobs",
-        Response.json({
-          jobs: [
-            { name: "build", conversationId: "desktop:build", status: "idle" },
-          ],
-        }),
-      ],
-    ]),
-    loadChat,
-    async (container) => {
-      const { chatQuery } = await import("./api");
-
-      await waitFor(shows(container, "Coding jobWorking"));
-      await waitFor(shows(container, "Desktop jobIdle"));
-
-      const before = reads;
-
-      await act(async () => {
-        queryClient.setQueryData(
-          chatQuery("bot").queryKey,
-          chatSnapshot("idle", [
-            jobResult(1, "coding"),
-            jobResult(2, "desktop"),
-            jobResult(3, "coding"),
-          ]),
-        );
-      });
-      await waitFor(() => reads > before, "the job list to refetch");
-      await settle();
-
-      expect(reads).toBe(before + 1);
     },
   );
 });

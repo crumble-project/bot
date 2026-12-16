@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { JsonValue } from "@earendil-works/chord";
 import { latestMessagePreview, readTranscript } from "./transcript";
-import type { Cursor, Harness } from "@earendil-works/pi-durable";
+import type { Cursor } from "../chat-log/records";
+import type { ChatEntries } from "../chat-log/chat-entries";
 
 type FakeCommunication = {
   executionId: string;
@@ -33,24 +34,22 @@ type FakeQuery = {
   order?: "ascending" | "descending";
 };
 
-function fakeHarness(entries: FakeEntry[]): Harness {
-  return Object.assign({} as Harness, {
-    root: async () => ({
-      entries: async (query: FakeQuery, limit: number, cursor?: Cursor) => {
-        const all = entries.filter(
-          (e) => query.maxEntryId === undefined || e.id <= query.maxEntryId,
-        );
+function fakeChat(entries: FakeEntry[]): ChatEntries {
+  return Object.assign({} as ChatEntries, {
+    entries: async (query: FakeQuery, limit: number, cursor?: Cursor) => {
+      const all = entries.filter(
+        (e) => query.maxEntryId === undefined || e.id <= query.maxEntryId,
+      );
 
-        const start = cursor ? Number(cursor["offset"]) : 0;
-        const items = all.slice(start, start + limit);
+      const start = cursor ? Number(cursor["offset"]) : 0;
+      const items = all.slice(start, start + limit);
 
-        return {
-          items,
-          next:
-            start + limit < all.length ? { offset: start + limit } : undefined,
-        };
-      },
-    }),
+      return {
+        items,
+        next:
+          start + limit < all.length ? { offset: start + limit } : undefined,
+      };
+    },
   });
 }
 
@@ -64,7 +63,7 @@ const user = (id: number, text: string, kind = "pi.user") => ({
 describe("durable transcript helpers", () => {
   test("marks legacy attachment metadata deleted", async () => {
     const page = await readTranscript(
-      fakeHarness([
+      fakeChat([
         {
           ...user(1, "hello", "crumble.message"),
           data: {
@@ -90,7 +89,7 @@ describe("durable transcript helpers", () => {
 
   test("normalizes provider blocks and removes private fields", async () => {
     const page = await readTranscript(
-      fakeHarness([
+      fakeChat([
         {
           id: 2,
           conversationId: 1,
@@ -199,20 +198,20 @@ describe("durable transcript helpers", () => {
   });
 
   test("pages in stable chronological order and keeps structural events", async () => {
-    const harness = fakeHarness([
+    const chat = fakeChat([
       user(3, "three"),
       { id: 2, conversationId: 1, kind: "pi.reset", model: [] },
       user(1, "one"),
     ]);
 
-    const first = await readTranscript(harness, "a", { limit: 2 });
+    const first = await readTranscript(chat, "a", { limit: 2 });
     expect(first.messages.map((m) => m.content)).toEqual([
       "Conversation reset",
       "three",
     ]);
     expect(first.hasMore).toBe(true);
 
-    const older = await readTranscript(harness, "a", {
+    const older = await readTranscript(chat, "a", {
       before: first.oldestEntryId!,
       limit: 2,
     });
@@ -222,7 +221,7 @@ describe("durable transcript helpers", () => {
 
   test("projects citations from earlier entries without expanding the page", async () => {
     const page = await readTranscript(
-      fakeHarness([
+      fakeChat([
         {
           id: 3,
           conversationId: 1,
@@ -291,7 +290,7 @@ describe("durable transcript helpers", () => {
     const modelLess = { id: 1, conversationId: 1, kind: "pi.user" };
 
     const result = await readTranscript(
-      fakeHarness([event, malformed, modelLess]),
+      fakeChat([event, malformed, modelLess]),
       "source",
     );
 

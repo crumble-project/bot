@@ -74,8 +74,8 @@ const invoke = (
   t: any,
   args: any,
   conversationId: string | number = 900,
-  taskId = "task-1",
-) => t.execute(args, { conversationId, taskId });
+  callId = "task-1",
+) => t.execute(args, { conversationId, callId });
 
 describe("coordination extension", () => {
   test("refuses self-targets", async () => {

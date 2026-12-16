@@ -76,9 +76,6 @@ test("model dropdown preserves a saved model until a catalogue option is chosen"
             effectiveLevel: "off",
           });
         }
-        if (path === "/v1/capabilities") {
-          return Response.json({ coding: false, desktop: false, jobKinds: [] });
-        }
         return Response.json([]);
       },
       { preconnect: globalThis.fetch.preconnect },

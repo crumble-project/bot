@@ -13,7 +13,6 @@ import { z } from "zod";
 import {
   DESKTOP_START,
   GUEST_AXON,
-  GUEST_DAEMON,
   TEMPLATE_SOURCE,
   WORKSPACE_PATH,
 } from "../../workspace-image/guest";
@@ -22,7 +21,6 @@ import {
   NO_GUEST,
   axonGuestPath,
   bootStep,
-  daemonPath,
   machineName,
   prepareGuest,
   untilBooted,
@@ -38,6 +36,11 @@ import type {
   WorkspaceSize,
   WorkspaceMachines,
 } from "./machine-workspaces";
+import type {
+  MachineEvent,
+  MachineProcess,
+  MachineSpawnOptions,
+} from "./machine-env";
 import {
   TCP_THROUGH_PROXY,
   TCP_THROUGH_PROXY_VERSION,
@@ -124,7 +127,6 @@ class MicrosandboxMachines implements WorkspaceMachines {
   private readonly intercept:
     | ((agentId: string) => WorkspaceInterceptor)
     | undefined;
-  private readonly daemon = daemonPath();
   private readonly size: () => WorkspaceSize;
   private readonly disks: string;
 
@@ -186,26 +188,13 @@ class MicrosandboxMachines implements WorkspaceMachines {
 
   private ops(sandbox: Sandbox): GuestOps {
     return {
-      writeStep: "Installing the pi-env daemon",
+      writeStep: "Installing the Axon guest",
       files: async () => {
-        const files: Array<GuestFile> = [
-          {
-            path: GUEST_DAEMON,
-            content: await readFile(this.daemon),
-            mode: 0o755,
-          },
-        ];
         const axon = axonGuestPath();
 
-        if (axon) {
-          files.push({
-            path: GUEST_AXON,
-            content: await readFile(axon),
-            mode: 0o755,
-          });
-        }
-
-        return files;
+        return axon
+          ? [{ path: GUEST_AXON, content: await readFile(axon), mode: 0o755 }]
+          : [];
       },
       write: (files) => writeFiles(sandbox, files),
       run: (command) => run(sandbox, command),
@@ -370,8 +359,22 @@ class MicrosandboxMachine implements WorkspaceMachine {
   }
 
   stream(command: string, args: ReadonlyArray<string>) {
+    return this.spawn(command, args, {}).pipe(
+      Effect.map((process): MachineStream => ({
+        write: (data) => process.write(data),
+        end: () => process.end(),
+        output: stdout(process.events),
+      })),
+    );
+  }
+
+  spawn(
+    command: string,
+    args: ReadonlyArray<string>,
+    options: MachineSpawnOptions,
+  ) {
     return Effect.tryPromise({
-      try: () => this.open(command, args),
+      try: () => this.open(command, args, options),
       catch: (cause) =>
         new WorkspaceStreamFailed({
           message: `${command} did not start: ${errorText(cause)}`,
@@ -421,10 +424,17 @@ class MicrosandboxMachine implements WorkspaceMachine {
   private async open(
     command: string,
     args: ReadonlyArray<string>,
-  ): Promise<MachineStream> {
-    const exec = await this.sandbox.execStreamWith(command, (options) =>
-      options.args([...args]).stdinPipe(),
-    );
+    { cwd, env }: MachineSpawnOptions,
+  ): Promise<MachineProcess> {
+    const exec = await this.sandbox.execStreamWith(command, (options) => {
+      options.args([...args]).stdinPipe();
+
+      if (cwd !== undefined) {
+        options.cwd(cwd);
+      }
+
+      return env ? options.envs(env) : options;
+    });
 
     const stdin = await exec.takeStdin();
 
@@ -432,19 +442,36 @@ class MicrosandboxMachine implements WorkspaceMachine {
       throw new Error(`${command} has no stdin`);
     }
 
-    async function* output() {
-      for await (const event of exec) {
-        if (event.kind === "stdout") {
-          yield new Uint8Array(event.data);
+    const first = await exec.recv();
+    const pid = first?.kind === "started" ? first.pid : 0;
+
+    async function* events(): AsyncGenerator<MachineEvent> {
+      let event = first?.kind === "started" ? await exec.recv() : first;
+
+      for (; event; event = await exec.recv()) {
+        if (event.kind !== "started") {
+          yield event.kind === "exited"
+            ? event
+            : { kind: event.kind, data: new Uint8Array(event.data) };
         }
       }
     }
 
     return {
+      pid,
       write: (data) => stdin.write(data),
       end: () => stdin.close(),
-      output: output(),
+      kill: () => exec.kill(),
+      events: events(),
     };
+  }
+}
+
+async function* stdout(events: AsyncIterable<MachineEvent>) {
+  for await (const event of events) {
+    if (event.kind === "stdout") {
+      yield event.data;
+    }
   }
 }
 

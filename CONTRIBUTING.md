@@ -33,14 +33,14 @@ Contributions to `bot` are accepted under the [GNU Affero General Public License
 
 Start with the [open issues](https://github.com/crumble-project/bot/issues). Labels show where help fits and whether an issue is ready:
 
-| Label                                                                                          | Meaning                                                  |
-| ---------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| [`good first issue`](https://github.com/crumble-project/bot/labels/good%20first%20issue)       | A small task for newcomers.                              |
-| [`help wanted`](https://github.com/crumble-project/bot/labels/help%20wanted)                   | Maintainers want help with this issue.                   |
-| [`documentation`](https://github.com/crumble-project/bot/labels/documentation)                 | Improves the docs in `apps/docs`.                        |
-| `area:*`, such as `area:web` and `area:backend`                                                | The part of the project that the issue affects.          |
-| [`proposal`](https://github.com/crumble-project/bot/labels/proposal)                           | Needs review and a feasibility check before work starts. |
-| `needs-design`, `blocked`                                                                      | Waits on a decision or a dependency.                     |
+| Label                                                                                    | Meaning                                                  |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| [`good first issue`](https://github.com/crumble-project/bot/labels/good%20first%20issue) | A small task for newcomers.                              |
+| [`help wanted`](https://github.com/crumble-project/bot/labels/help%20wanted)             | Maintainers want help with this issue.                   |
+| [`documentation`](https://github.com/crumble-project/bot/labels/documentation)           | Improves the docs in `apps/docs`.                        |
+| `area:*`, such as `area:web` and `area:backend`                                          | The part of the project that the issue affects.          |
+| [`proposal`](https://github.com/crumble-project/bot/labels/proposal)                     | Needs review and a feasibility check before work starts. |
+| `needs-design`, `blocked`                                                                | Waits on a decision or a dependency.                     |
 
 Comment on an issue before you start larger work, so that nobody duplicates it and the approach is agreed. Small fixes can go straight to a pull request.
 
@@ -67,7 +67,7 @@ To report a security vulnerability, follow [`SECURITY.md`](SECURITY.md). Don't o
 You need:
 
 - **Bun:** the exact version in [`.bun-version`](.bun-version). Git hooks and CI enforce it.
-- **Bot chat:** runs in-process on Pi. No separate agent binary or runtime selector is required. Coding jobs also run in-process on Pi and need only a workspace. Desktop jobs run the same way and also need the desktop workspace image.
+- **Bot chat:** runs on [Axon](https://docs.crumbli.ng/self-hosting/configuration#run-bots-on-axon). To run turns, install the Axon server binary yourself, set `CRUMBLE_AXON_BIN` to its path, and select a Soma model for the bot. Chat history stays readable without them. Bots use workspace tools directly from chat.
 - **Workspaces (optional):** Apple silicon on macOS or `/dev/kvm` on Linux for Microsandbox workspaces.
 
 To start the server:
@@ -89,16 +89,16 @@ To run bot chat, [connect a model provider](https://docs.crumbli.ng/getting-star
 
 `bot` is a Bun workspace for the server and web UI, with standalone lockfiles for the documentation site and landing page so their dependencies stay out of the server install and Docker image:
 
-| Path                           | Contents                                                                                        |
-| ------------------------------ | ----------------------------------------------------------------------------------------------- |
-| `apps/server/src/`             | Server feature modules such as `bots/` and `jobs/`, with colocated `*.test.ts` files |
-| `apps/server/drizzle/`         | SQLite migrations for `store.sqlite`                                          |
-| `apps/server/workspace-image/` | Workspace template (a NixOS flake), guest manifest, default skills, and desktop scripts           |
-| `apps/web/`                    | Web UI, grouped by feature and bundled by the server                                            |
-| `apps/docs/`                   | User and contributor docs at [docs.crumbli.ng](https://docs.crumbli.ng)                         |
-| `apps/site/`                   | Landing page at [crumbli.ng](https://crumbli.ng)                                                |
-| `openapi/`                     | Generated OpenAPI 3.1 spec and SSE event JSON Schemas                                           |
-| `GLOSSARY.md`                  | Canonical product and domain terminology                                                        |
+| Path                           | Contents                                                                                |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| `apps/server/src/`             | Server feature modules such as `bots/` and `jobs/`, with colocated `*.test.ts` files    |
+| `apps/server/drizzle/`         | SQLite migrations for `store.sqlite`                                                    |
+| `apps/server/workspace-image/` | Workspace template (a NixOS flake), guest manifest, default skills, and desktop scripts |
+| `apps/web/`                    | Web UI, grouped by feature and bundled by the server                                    |
+| `apps/docs/`                   | User and contributor docs at [docs.crumbli.ng](https://docs.crumbli.ng)                 |
+| `apps/site/`                   | Landing page at [crumbli.ng](https://crumbli.ng)                                        |
+| `openapi/`                     | Generated OpenAPI 3.1 spec and SSE event JSON Schemas                                   |
+| `GLOSSARY.md`                  | Canonical product and domain terminology                                                |
 
 ## Submit a change
 

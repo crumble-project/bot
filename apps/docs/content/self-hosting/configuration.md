@@ -9,8 +9,8 @@ You configure the server with environment variables. Most have sensible
 defaults, and the ones that don't are the ones this page spends time on.
 
 When you run `bun run dev`, workspaces are on. Other startup commands need
-`CRUMBLE_WORKSPACES=1`. Bot chat runs only on Pi, in-process, with no separate binary or runtime selector.
-Coding jobs and desktop jobs also run in-process and need only a workspace.
+`CRUMBLE_WORKSPACES=1`. Bot chat runs on [Axon](#run-bots-on-axon), which needs `CRUMBLE_AXON_BIN` and a Soma model.
+Bots work in their workspace directly from the chat; there are no coding jobs or desktop jobs.
 
 Development uses the same workspace template as production, including its bundled default skills.
 To change defaults, rebuild the workspace image and select the rebuilt image.
@@ -142,16 +142,87 @@ Then unset `CRUMBLE_MASTER_KEY` and start the server.
 | `CRUMBLE_MASTER_KEY`              | Unset            | 32 random bytes in base64 that wrap each account's encryption key. See [Encryption Key](#encryption-key).                                                                |
 | `CRUMBLE_WORKSPACES`              | Unset            | Set to `1` to run workspaces, with the bot desktop. See [Set Up Workspaces](/self-hosting/workspaces).                                                                   |
 | `CRUMBLE_WORKSPACE_TEMPLATE`      | Unset            | A workspace template you built yourself, used instead of the bundled one. See [Building the Template Yourself](/self-hosting/workspaces#building-the-template-yourself). |
-| `NODE_ENV`                        | Unset            | Set to `production` to minify the web app.                                                                                                                               |
+| `CRUMBLE_AXON_GUEST_BIN`          | Unset            | Path on the server to the Linux Axon binary for the VM architecture. Required for workspace tools.                                                                       |
+| `CRUMBLE_AXON_BIN`                | Unset            | Path to the Axon server executable. Required for new bot turns. See [Run Bots on Axon](#run-bots-on-axon).                                                               |
 
-## Restore Pi chat
+## Run Bots on Axon
 
-Back up the complete data directory before upgrading. Bot chat reads the existing per-bot Pi stores at
-`users/USER_ID/agents/BOT_ID.sqlite` under `CRUMBLE_DATA_DIR`. Replace `USER_ID` and `BOT_ID` with the account and bot IDs.
-Earlier Pi chats resume from these stores. Chats created during the Axon-only period are lost; they are not imported into Pi.
-Profiles, memory, skills, files, and schedules remain unchanged.
+Axon runs every bot turn. It replaces Pi Durable for bot chat; there is no Pi fallback and no per-bot engine switch.
+New turns need two things:
 
-There is no runtime switch or Axon binary to configure.
+- **The Axon binary.** Install the Axon server binary yourself and set `CRUMBLE_AXON_BIN` to its path.
+  Neither the checkout nor the Docker image is guaranteed to include it.
+- **A Soma model.** [Connect Soma](/getting-started/providers) and select a Soma model for each bot.
+  Crumble never changes a bot's model for you. A bot with another provider keeps its model and can't start new turns until you switch it.
+
+Without them, you can still open every bot chat and read its history. Only new messages fail, with an error that names what's missing.
+
+Each turn runs in a short-lived `axon rpc` process. The chat shows its activity and streams replies.
+A text message you send while the bot works can redirect the current turn. If Axon can’t accept the message,
+Crumble queues it for the next turn. Messages with images always queue while a turn is active.
+While the turn waits for a tool, a text message first goes to a separate, short-lived Axon process.
+It sees only that message, can't use builtins, and can use only reading tools: profile files, chat history, and web search and extraction.
+If the message is a question that stands on its own, that process answers it at once.
+Otherwise, for example for a correction or a new task, the message goes to the current turn as before.
+
+### Upgrade from Pi chat
+
+The first time the server opens a bot, Crumble imports its original per-bot Pi store,
+`users/USER_ID/agents/BOT_ID.sqlite` under `CRUMBLE_DATA_DIR`, into a chat log that Crumble owns at
+`users/USER_ID/agents/chat-log/BOT_ID.sqlite`. Replace `USER_ID` and `BOT_ID` with the account and bot IDs.
+The import is one-way: Crumble never writes new chat entries back to the Pi store, and there is no switch back to Pi.
+It can't reconstruct chats that are missing from the Pi store, such as chats from an older Axon-only deployment.
+
+If import fails, keep the original store and check the server logs. Stop all writers, check free space for a temporary copy of the database, and retry. The importer supports Pi schema versions 1 and 2 and the main conversation. It does not import side conversations. Don’t replace the source database with an empty file.
+
+Before upgrading:
+
+1. Let every bot finish its current work. Unfinished Pi turns don't continue after the upgrade.
+2. Stop the server and back up the complete data directory. This backup is the only way back to an older server.
+3. Select a Soma model for each bot that should keep chatting.
+4. Install Axon and set `CRUMBLE_AXON_BIN`. For workspaces, also set `CRUMBLE_AXON_GUEST_BIN` to a Linux binary for the guest architecture. Then upgrade the server.
+
+To return to an older server, stop the server and restore the pre-upgrade backup. Chats from after the upgrade are lost.
+Keep the Pi stores, the chat logs, and the Axon execution state under `users/USER_ID/agents/axon/BOT_ID/` in your backups.
+
+### What Axon can do
+
+Axon works directly in the bot’s workspace. It can read, write, and edit files and run commands.
+Depending on the bot’s configuration, it can also edit memory, search chat history, search the web,
+inspect events, manage schedules, and call supported MCP tools.
+On a server with a bot desktop, it can operate the bot desktop directly, starting the desktop when needed.
+It does so only for your own messages, from the chat or a message gateway: turns that automations, events,
+or other bots start get no desktop control.
+It waits while you [take control](/concepts/workspaces#taking-control) of the desktop.
+It can also show you a screenshot of a running desktop and send workspace files to the chat.
+
+These cases stop the message with an error; nothing runs elsewhere instead:
+
+- `CRUMBLE_AXON_BIN` is unset, or the binary can't start.
+- The bot doesn't use a Soma model.
+- Axon can't resume the bot's saved session.
+
+Check the outcome of interrupted actions before asking a bot to repeat them.
+
+## Upgrade from coding and desktop jobs
+
+Coding jobs and desktop jobs are removed for every bot.
+Bots do the same work in their chat with [workspace tools](/concepts/workspaces).
+
+Before upgrading:
+
+1. Back up the complete data directory.
+2. Let working jobs finish, or select **Stop** in each job's pane, and read the
+   reports you still need.
+3. Upgrade the server.
+
+If the server can’t stop an old job safely, the affected bot stays unavailable.
+Retry the request. If the error persists, check the server logs before restoring the backup.
+
+Work a job hadn't finished doesn't continue after the upgrade, and its report
+never arrives. Ask the bot to do that work again in its chat. Existing data
+stays in the data directory. API clients must stop using the job endpoints; see
+[Removed job endpoints](/reference/api#removed-job-endpoints).
 
 ## Upgrade to workspace attachments
 

@@ -129,11 +129,3 @@ export function conversationPromptParts(
   ];
   return { system, sections };
 }
-export function conversationInstructions(
-  agent: Agent,
-  memory: string,
-  clock: string,
-) {
-  const { system, sections } = conversationPromptParts(agent, memory, clock);
-  return joinInstructions([system, ...sections.map((section) => section.text)]);
-}

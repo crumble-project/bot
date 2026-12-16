@@ -16,8 +16,10 @@ its instructions pay off for months.
 3. On the **Profile** tab, write a description and the bot's instructions: who
    it is, what it's responsible for, and how it should talk to you. The text
    boxes grow as you type.
-4. On the **Setup** tab, choose a provider, select a model from its dropdown,
-   and choose a reasoning level.
+4. On the **Setup** tab, select a model from the dropdown and choose a
+   reasoning level. Bots chat only through Soma, so new bots start on Soma.
+   If other providers are set up, **Provider** still lists them. A bot on
+   another provider keeps its model, and the form asks you to choose a Soma model.
 5. Click **Create bot**. If the model or provider is missing, Crumble opens
    **Setup** and tells you what to choose.
 

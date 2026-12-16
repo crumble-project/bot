@@ -183,9 +183,6 @@ function inputOf(bot: Bot): BotInput {
     ...(bot.inference !== undefined && {
       inference: bot.inference,
     }),
-    ...(bot.desktopModel !== undefined && {
-      desktopModel: bot.desktopModel,
-    }),
   };
 }
 
@@ -198,14 +195,10 @@ function profilePatch(bot: Bot, values: BotInput): RequestBody<"updateAgent"> {
       thinkingLevel: initial.inference?.thinkingLevel ?? "off",
     },
     mcpServers: [...(initial.mcpServers ?? [])].sort(),
-    desktopModel: initial.desktopModel ?? null,
   };
   const baselineValues = new Map(Object.entries(baseline));
   const changes = Object.fromEntries(
-    Object.entries({
-      ...values,
-      desktopModel: values.desktopModel ?? null,
-    }).filter(
+    Object.entries(values).filter(
       ([key, value]) =>
         JSON.stringify(value) !== JSON.stringify(baselineValues.get(key)),
     ),

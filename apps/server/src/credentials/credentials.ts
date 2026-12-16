@@ -1,8 +1,8 @@
 import { GUEST_CA_BUNDLE, GUEST_CA_PATH } from "../../workspace-image/guest";
 import { z } from "zod";
 import { Type } from "@earendil-works/pi-ai";
-import { defineExtension } from "@earendil-works/pi-durable";
 import { Context, Effect, Layer, Redacted } from "effect";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
 import { accessOf } from "../shared/runner";
 import type { Access, Runner } from "../shared/runner";
 import {
@@ -201,7 +201,7 @@ export class Credentials extends Context.Service<
           write: (hosts) =>
             repository.save(agentId, checkedName, { hosts, github: false }),
           notice: (saved) =>
-            `The owner saved credential ${checkedName} for ${hostsText(saved.hosts)}. Coding jobs see it as $${checkedName}.`,
+            `The owner saved credential ${checkedName} for ${hostsText(saved.hosts)}. Your shell commands see it as $${checkedName}.`,
         });
 
         return yield* withSecret(agentId, credential);
@@ -327,17 +327,17 @@ const pendingLines = (requests: ReadonlyArray<CredentialRequest>) =>
 export function credentialExtension(
   agentId: string,
   credentials: CredentialsAccess,
-) {
+): BotToolGroup {
   const request = secretRequestTool({
     name: REQUEST_CREDENTIAL_TOOL_NAME,
     description:
-      "Ask the owner for a credential your shell commands or coding jobs need, such as an API token for a service without an MCP server. Name it like an environment variable (ACME_TOKEN), list the hosts it is for (api.acme.com, *.acme.com), and say why. The owner enters the value outside the chat; you never see it. Your commands and coding jobs then get the variable with a placeholder that works only on requests to those hosts. After calling, tell the owner what you asked for and why, then end your turn: a message arrives when the owner answers.",
+      "Ask the owner for a credential your shell commands need, such as an API token for a service without an MCP server. Name it like an environment variable (ACME_TOKEN), list the hosts it is for (api.acme.com, *.acme.com), and say why. The owner enters the value outside the chat; you never see it. Your commands then get the variable with a placeholder that works only on requests to those hosts. After calling, tell the owner what you asked for and why, then end your turn: a message arrives when the owner answers.",
     parameters: Type.Object(requestParameters),
     request: (args) =>
       credentials.request(agentId, credentialRequestInput.parse(args)),
   });
 
-  return defineExtension({
+  return {
     name: "credentials",
     tools: [request],
     sections: [
@@ -352,5 +352,5 @@ export function credentialExtension(
         },
       },
     ],
-  });
+  };
 }

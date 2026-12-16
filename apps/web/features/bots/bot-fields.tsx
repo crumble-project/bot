@@ -19,8 +19,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn, randomId } from "@/lib/utils";
-import { capabilitiesQuery } from "./api";
-import type { BotInput, Capabilities } from "./api";
+import type { BotInput } from "./api";
 import { mcpServersQuery } from "@/features/integrations/api";
 import type { McpServer } from "@/features/integrations/api";
 import { modelsQuery, providersQuery } from "@/features/providers/api";
@@ -276,15 +275,22 @@ function useBotDetails(
   return { ...details, change };
 }
 
+// Bot chat runs only on Soma, so a new bot starts there.
+const CHAT_PROVIDER = "soma";
+
+function defaultProvider(providers: Array<Provider>) {
+  return providers.some((each) => each.provider === CHAT_PROVIDER)
+    ? CHAT_PROVIDER
+    : (providers.find((each) => each.configured)?.provider ?? "");
+}
+
 function useBotModel(
   initial: BotInput | undefined,
   providers: Array<Provider>,
 ) {
-  const [provider, setProvider] = useState(
-    initial?.provider ??
-      providers.find((each) => each.configured)?.provider ??
-      "",
-  );
+  // Derived until chosen, so the default still applies when providers load after the first render.
+  const [chosenProvider, setProvider] = useState(initial?.provider ?? "");
+  const provider = chosenProvider || defaultProvider(providers);
 
   const [model, setModel] = useState(initial?.model ?? "");
 
@@ -312,14 +318,8 @@ function useBotModel(
 function initialAccess({
   mcpServers = [],
   webSearchProvider = null,
-  desktopModel,
 }: Partial<BotInput> = {}) {
-  return {
-    mcpServers,
-    webSearchProvider,
-    desktopProvider: desktopModel?.provider ?? "",
-    desktopModel: desktopModel?.model ?? "",
-  };
+  return { mcpServers, webSearchProvider };
 }
 
 function useBotAccess(initial?: BotInput) {
@@ -330,18 +330,11 @@ function useBotAccess(initial?: BotInput) {
     start.webSearchProvider,
   );
 
-  const [desktopProvider, setDesktopProvider] = useState(start.desktopProvider);
-  const [desktopModel, setDesktopModel] = useState(start.desktopModel);
-
   return {
     mcpServers,
     setMcpServers,
     webSearchProvider,
     setWebSearchProvider,
-    desktopProvider,
-    setDesktopProvider,
-    desktopModel,
-    setDesktopModel,
   };
 }
 
@@ -353,52 +346,6 @@ function toggle(list: Array<string>, item: string, on: boolean) {
 
 function isConfigured(providers: Array<Provider>, id: string) {
   return providers.find((each) => each.provider === id)?.configured ?? false;
-}
-
-function DesktopModelFields({
-  providers,
-  access,
-}: {
-  providers: Array<Provider>;
-  access: ReturnType<typeof useBotAccess>;
-}) {
-  const { desktopProvider, setDesktopProvider, desktopModel, setDesktopModel } =
-    access;
-
-  return (
-    <div className="flex flex-col gap-4 bg-muted/30 py-3 pr-3 pl-8">
-      <Field>
-        <FieldLabel htmlFor="desktop-provider">Desktop job provider</FieldLabel>
-        <FieldDescription>
-          The model this bot&apos;s desktop jobs run with. Without one, they use
-          the chat model.
-        </FieldDescription>
-        <ProviderSelect
-          id="desktop-provider"
-          providers={providers}
-          value={desktopProvider}
-          placeholder="Same as the bot"
-          onChange={(next) => {
-            setDesktopProvider(next);
-            setDesktopModel("");
-          }}
-        />
-      </Field>
-      {desktopProvider && (
-        <Field>
-          <FieldLabel htmlFor="desktop-model">Desktop job model</FieldLabel>
-          <ModelField
-            key={desktopProvider}
-            id="desktop-model"
-            provider={desktopProvider}
-            configured={isConfigured(providers, desktopProvider)}
-            value={desktopModel}
-            onChange={setDesktopModel}
-          />
-        </Field>
-      )}
-    </div>
-  );
 }
 
 function IntegrationsSection({
@@ -465,6 +412,10 @@ function ProviderField({
   selection: ReturnType<typeof useBotModel>;
 }) {
   const configured = providers.some((each) => each.configured);
+  const offSoma =
+    provider !== "" &&
+    provider !== CHAT_PROVIDER &&
+    providers.some((each) => each.provider === CHAT_PROVIDER);
 
   if (providers.length <= 1) {
     return configured ? null : (
@@ -491,6 +442,12 @@ function ProviderField({
           setModel("");
         }}
       />
+      {offSoma && (
+        <FieldDescription role="alert">
+          Bots chat only through Soma. Choose a Soma model so this bot can
+          reply.
+        </FieldDescription>
+      )}
       {!configured && (
         <FieldDescription>
           No provider is set up yet.{" "}
@@ -628,7 +585,7 @@ function botInput(
   const { avatar, name, description, instructions, memory } = details;
 
   const { provider, model, level } = selection;
-  const { mcpServers, desktopProvider, desktopModel } = access;
+  const { mcpServers } = access;
 
   return {
     name: name.trim(),
@@ -641,10 +598,6 @@ function botInput(
     inference: { ...initial?.inference, thinkingLevel: level },
     webSearchProvider: access.webSearchProvider,
     mcpServers: [...mcpServers].sort(),
-    desktopModel:
-      desktopProvider && desktopModel.trim()
-        ? { provider: desktopProvider, model: desktopModel.trim() }
-        : undefined,
   };
 }
 
@@ -808,7 +761,6 @@ function setupProblems(fields: ReturnType<typeof useBotFields>) {
 function BotFieldSections({
   fields: { botId, providers, details, selection, access },
   formId,
-  capabilities,
   servers,
   includeSettingsLinks,
   tab,
@@ -816,7 +768,6 @@ function BotFieldSections({
 }: {
   fields: ReturnType<typeof useBotFields>;
   formId: string;
-  capabilities: Capabilities | undefined;
   servers: Array<McpServer>;
   includeSettingsLinks: boolean;
   tab: BotTab;
@@ -853,9 +804,6 @@ function BotFieldSections({
       >
         <ModelSettings providers={providers} selection={selection} />
         <div className="flex flex-col divide-y rounded-lg border">
-          {capabilities?.desktop && (
-            <DesktopModelFields providers={providers} access={access} />
-          )}
           <WebSearchProviderField formId={formId} access={access} />
           <IntegrationsSection
             botId={botId}
@@ -900,7 +848,6 @@ export function BotFields({
   failed?: boolean;
   includeSettingsLinks?: boolean;
 }) {
-  const capabilities = useQuery(capabilitiesQuery).data;
   const servers = useQuery(mcpServersQuery).data ?? [];
   const [tab, setTab] = useState<BotTab>("profile");
   const [attempted, setAttempted] = useState(false);
@@ -950,7 +897,6 @@ export function BotFields({
       <BotFieldSections
         fields={fields}
         formId={formId}
-        capabilities={capabilities}
         servers={servers}
         includeSettingsLinks={includeSettingsLinks}
         tab={tab}

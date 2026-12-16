@@ -1,0 +1,114 @@
+[
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "r1",
+      "text": "earlier"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "earlier",
+        "timestamp": 1760000000000
+      }
+    ],
+    "id": 7,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.message",
+    "data": {
+      "requestId": "p1",
+      "text": "start"
+    },
+    "model": [
+      {
+        "role": "user",
+        "content": "start",
+        "timestamp": 1797429121731
+      }
+    ],
+    "id": 9,
+    "conversationId": 1
+  },
+  {
+    "model": [
+      {
+        "role": "system",
+        "content": "",
+        "toolsAdded": [
+          {
+            "name": "held",
+            "description": "Waits",
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ],
+        "timestamp": 1797429121734
+      }
+    ],
+    "kind": "pi.system",
+    "id": 12,
+    "conversationId": 1,
+    "byTaskId": 11
+  },
+  {
+    "model": [
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "tool:1797429121725:tl1ed3c5ig",
+            "name": "held",
+            "arguments": {}
+          }
+        ],
+        "api": "faux:1797429121724:tmlacc92x4e",
+        "provider": "faux",
+        "model": "test",
+        "usage": {
+          "input": 31,
+          "output": 2,
+          "cacheRead": 0,
+          "cacheWrite": 31,
+          "totalTokens": 64,
+          "cost": {
+            "input": 0,
+            "output": 0,
+            "cacheRead": 0,
+            "cacheWrite": 0,
+            "total": 0
+          }
+        },
+        "stopReason": "toolUse",
+        "timestamp": 1797429121725
+      }
+    ],
+    "kind": "pi.assistant",
+    "id": 13,
+    "conversationId": 1,
+    "byTaskId": 11
+  },
+  {
+    "kind": "crumble.bot-message",
+    "data": {
+      "content": "queued note",
+      "communication": {
+        "kind": "message"
+      }
+    },
+    "id": 16,
+    "conversationId": 1
+  },
+  {
+    "kind": "crumble.note",
+    "data": {
+      "n": 1
+    },
+    "id": 18,
+    "conversationId": 1
+  }
+]

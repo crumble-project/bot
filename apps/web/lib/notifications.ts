@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 import { play } from "cuelume";
 import { z } from "zod";
 import type { ReplyEvent } from "@crumble/server/contract/reply-event";
-import { isJobKind } from "@crumble/server/contract/tools";
 import { onSessionReset } from "@/lib/session";
 import { plainMarkdown } from "@/lib/utils";
 
@@ -106,14 +105,6 @@ export function markSeen() {
 
 document.addEventListener("visibilitychange", markSeen);
 
-function noticeTitle(event: ReplyEvent) {
-  const job = isJobKind(event.origin)
-    ? ` · ${event.origin} job ${event.jobName ?? ""}`.trimEnd()
-    : "";
-
-  return `${event.agentName}${job}`;
-}
-
 export type NoticeKind = "reply" | "approval" | "credential";
 
 function noticeKind({ waitingFor }: ReplyEvent): NoticeKind {
@@ -178,7 +169,7 @@ export function notifyReply(event: ReplyEvent, { open, pathOf }: ChatLinks) {
       return;
     }
 
-    const notification = showNotice(noticeKind(event), noticeTitle(event), {
+    const notification = showNotice(noticeKind(event), event.agentName, {
       body: plainMarkdown(event.preview) || "Replied",
       tag: chatTag(chat),
     });

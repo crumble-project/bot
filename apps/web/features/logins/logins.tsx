@@ -66,7 +66,7 @@ function FillsDialog({
   return (
     <UsesDialog<LoginUse>
       title={`Fills of ${item.name}`}
-      description={`Fields desktop jobs filled in the last ${BOT_SECRET_USE_RETENTION_DAYS} days, newest first.`}
+      description={`Fields bots filled in the last ${BOT_SECRET_USE_RETENTION_DAYS} days, newest first.`}
       empty="Not filled yet."
       queryKey={["login-uses", botId, item.name]}
       load={(query, signal) =>
@@ -107,9 +107,9 @@ export function LoginsSettings({
         searchLabel: "Search logins",
         newLabel: "New login",
         pillsLabel: "Whose logins",
-        empty: "None yet. Desktop jobs don't fill logins at present.",
+        empty: "None yet. Bots don't fill logins at present.",
         noMatch: "No logins match your search.",
-        note: `Desktop jobs don't fill logins at present. Saved logins are kept. Earlier fills are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
+        note: `Bots don't fill logins at present. Saved logins are kept. Earlier fills are kept for ${BOT_SECRET_USE_RETENTION_DAYS} days.`,
         deleteDescription:
           "The saved login and its fill history are deleted. This cannot be undone.",
       }}

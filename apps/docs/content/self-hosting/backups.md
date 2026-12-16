@@ -42,8 +42,9 @@ Here, `~` is the guest tool user's home, not the server user's home.
 Include these files in workspace backups; profile downloads don't include them.
 Defaults ship separately at `/usr/local/share/crumble/skills` in the workspace image.
 
-Include each account's `agents/` directory. Pi reads earlier chats from `agents/BOT_ID.sqlite`; replace `BOT_ID` with the bot ID.
-Chats created during the Axon-only period are lost on return to Pi and are not imported. Keep a pre-upgrade backup.
+Include each account's `agents/` directory. Bot chats live in `agents/chat-log/BOT_ID.sqlite`, and Axon execution state in `agents/axon/BOT_ID/`; replace `BOT_ID` with the bot ID.
+The original Pi stores, `agents/BOT_ID.sqlite`, are imported one-way into the chat log and never updated afterwards.
+Before upgrading from Pi chat, let bots finish their work and back up the data directory: restoring that backup is the only way back to an older server. See [Upgrade from Pi chat](/self-hosting/configuration#upgrade-from-pi-chat).
 
 Without the account keys, encrypted provider sign-ins and credentials can't be
 read.

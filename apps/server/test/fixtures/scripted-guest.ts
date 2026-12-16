@@ -1,9 +1,9 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import { ExecutionError, FileError } from "@earendil-works/pi-durable/env";
 import { Predicate } from "effect";
 import { z } from "zod";
 import { DRIVER_ARGS } from "../../src/bot-desktop/computer-use";
 import type { DesktopShell } from "../../src/bot-desktop/computer-use";
+import { ExecutionError, FileError } from "../../src/workspaces/workspace-env";
 
 const jsonObject = z.record(z.string(), z.json());
 

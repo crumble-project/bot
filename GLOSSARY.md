@@ -7,7 +7,7 @@ This is the canonical glossary for every Crumble repository. Other repositories 
 ## Language
 
 **Bot**:
-An assistant with its own identity, memory, and responsibilities. Enabling workspaces on the server enables coding and desktop jobs for every bot.
+An assistant with its own identity, memory, and responsibilities. Enabling workspaces on the server lets every bot work in its own workspace from its chat.
 _Avoid_: Persona, session
 
 **Bot request**:
@@ -67,7 +67,7 @@ The complete visible history of a bot chat, including messages, replies, tool ac
 _Avoid_: Model context
 
 **Workspace attachment**:
-A file the owner sends with a bot chat message, available to the bot and its jobs in its workspace. Its original upload remains separate from the bot's working copy.
+A file the owner sends with a bot chat message, available to the bot in its workspace. Its original upload remains separate from the bot's working copy.
 _Avoid_: Library file, file description
 
 **Working context**:
@@ -94,10 +94,6 @@ _Avoid_: Prompt snippet, plugin
 A change a bot or its review made to its memory, recorded with its source and reversible by the owner.
 _Avoid_: Auto-save, self-update
 
-**Coding job**:
-Background work a bot gives to a separate agent in its workspace. The agent gets the task, standing instructions, and memory, but not the chat history, and reports back through the bot.
-_Avoid_: Subagent, session, sub-chat
-
 **Reporter**:
 The bot that delegated a task to another bot.
 _Avoid_: Requester, parent bot, manager
@@ -107,7 +103,7 @@ A prompt a bot receives once at a set time, repeatedly on a schedule, or wheneve
 _Avoid_: Task, scheduled task, routine, cron job
 
 **Script automation**:
-An automation that runs a shell command in the bot's workspace without first sending a prompt to the bot chat. A bot can create one only for itself, and the command runs without a coding job.
+An automation that runs a shell command in the bot's workspace without first sending a prompt to the bot chat. A bot can create one only for itself, and its result can be sent to the bot chat.
 _Avoid_: Script task, cron job, routine, script job
 
 **Event relay**:
@@ -119,11 +115,11 @@ One webhook address on the event relay, named by the owner and usable by every b
 _Avoid_: Webhook, hook, trigger
 
 **Workspace**:
-A bot's private working environment, where the bot and its jobs share files and run commands. The files persist when the workspace stops.
+A bot's private working environment, where the bot keeps files and runs commands. The files persist when the workspace stops.
 _Avoid_: Sandbox, container, VM (in product language)
 
 **Workspace notes**:
-A short file in a bot's workspace with facts the bot and its jobs learned about the machine, such as installed tools, where clones live, and servers left running. Every job of the bot sees them in its prompt, and the bot sees them while the machine runs; the bot and its coding jobs keep them current.
+A short file in a bot's workspace with facts the bot learned about the machine, such as installed tools, where clones live, and servers left running. The bot sees them while the machine runs and keeps them current.
 _Avoid_: Workspace memory, scratchpad, job memory
 
 **Workspace template**:
@@ -135,11 +131,11 @@ The nixpkgs packages a bot keeps in its workspace, by name, resolved in the temp
 _Avoid_: Installed tools, package manifest, environment
 
 **Credential**:
-A secret value the owner gives one bot for a list of hosts. The bot's commands and its jobs use it through a placeholder, so the value never enters the workspace.
+A secret value the owner gives one bot for a list of hosts. The bot's commands use it through a placeholder, so the value never enters the workspace.
 _Avoid_: Secret, API key, environment variable (in product language)
 
 **GitHub App**:
-A GitHub identity the owner creates in Crumble on one GitHub account and assigns to bots. In that account's repositories, the bots' coding jobs commit, push, and open pull requests as its `slug[bot]` user, through the `GH_TOKEN` credential, or as the owner when the owner signed in through it. A bot uses at most one per account.
+A GitHub identity the owner creates in Crumble on one GitHub account and assigns to bots. In that account's repositories, the bots commit, push, and open pull requests as its `slug[bot]` user, through the `GH_TOKEN` credential, or as the owner when the owner signed in through it. A bot uses at most one per account.
 _Avoid_: GitHub integration, machine user, bot account
 
 **Machine account**:
@@ -147,7 +143,7 @@ A GitHub user the owner creates for bots and adds to Crumble with a personal acc
 _Avoid_: Machine user, service account, bot user
 
 **Login**:
-A username and password, optionally with a one-time code, saved for one bot and a list of hosts. Desktop jobs currently can't fill saved logins.
+A username and password, optionally with a one-time code, saved for one bot and a list of hosts. Nothing fills saved logins at present.
 _Avoid_: Account, saved password (in product language)
 
 **Password manager**:
@@ -165,10 +161,6 @@ _Avoid_: Free tier, keyless provider
 **Bot desktop**:
 A graphical desktop with a browser and apps inside a bot's workspace. Every workspace includes a desktop.
 _Avoid_: Den, bot screen, virtual desktop, computer
-
-**Desktop job**:
-Background work a bot hands to a separate agent that operates the bot desktop's windows with mouse and keyboard. The job's answer returns to the bot's chat.
-_Avoid_: Den job, computer use session, browser agent
 
 **Taking control**:
 The owner operating the bot desktop directly, which pauses desktop work until the owner hands control back.

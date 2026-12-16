@@ -237,6 +237,7 @@ test.serial("deleting a bot or an account removes the workspaces", async () => {
     desktopRunning: () => false,
     startDesktop: () => Effect.void,
     openDesktop: () => Effect.die("unused"),
+    axonGuest: () => Effect.die("unused"),
   } satisfies Workspaces;
 
   try {
@@ -317,6 +318,7 @@ test.serial(
             })(),
             close: async () => undefined,
           }),
+        axonGuest: () => Effect.die("unused"),
       } satisfies Workspaces;
 
       running = await startServer({

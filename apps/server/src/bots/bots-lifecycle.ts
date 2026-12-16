@@ -1,4 +1,3 @@
-import type { JobKindName } from "../shared/job-kinds";
 import { logged, pi } from "../shared/app-errors";
 import type { Execution } from "../shared/domain";
 import { Effect } from "effect";
@@ -48,16 +47,6 @@ export const botsLifecycle = (context: BotsContext, deps: LifecycleDeps) => {
   const abortChat = (agentId: string) =>
     chat(agentId).pipe(Effect.flatMap((opened) => abort(opened.id)));
 
-  const stopJob = Effect.fn("Bots.stopJob")(function* (
-    agentId: string,
-    kind: JobKindName,
-    name: string,
-  ) {
-    const owner = yield* agent(agentId);
-    yield* pi(() => runtime.stopJob(owner, kind, name));
-    yield* context.needs.changed(agentId);
-  });
-
   const compact = Effect.fn("Bots.compact")(function* (agentId: string) {
     const owner = yield* agent(agentId);
     const opened = yield* chat(agentId);
@@ -92,7 +81,6 @@ export const botsLifecycle = (context: BotsContext, deps: LifecycleDeps) => {
   return {
     abort,
     abortChat,
-    stopJob,
     compact,
     recover,
     deleteAgent,

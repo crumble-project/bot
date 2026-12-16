@@ -3,7 +3,6 @@ import { rmSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { Effect } from "effect";
 import { Sandbox } from "microsandbox";
 import {
@@ -14,6 +13,7 @@ import {
 } from "../../test/fixtures/workspace-backends";
 import { MicrosandboxWorkspaces } from "./microsandbox-workspaces";
 import { WorkspacePackages } from "./workspace-packages";
+import type { WorkspaceEnv } from "./workspace-env";
 import { rootDiskPath } from "./workspace-template";
 
 const namePrefix = `crumble-packages-test-${process.pid}`;
@@ -31,7 +31,7 @@ const make = () =>
     }),
   });
 
-async function sh(env: ExecutionEnv, command: string) {
+async function sh(env: WorkspaceEnv, command: string) {
   let output = "";
 
   const result = await env.exec(

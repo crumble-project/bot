@@ -44,7 +44,7 @@ To see what your bots have spent, open **Settings** > **Providers** and select
 total for each provider and for your account. **Tools** lists tools that call a
 model of their own.
 
-Usage covers every bot's chat and jobs since each started. Deleting a bot
+Usage covers every bot's chat since each started, including earlier coding and desktop jobs. Deleting a bot
 removes its usage. Subscription-billed providers report no cost, so only their
 tokens show. Over the API, use `GET /v1/usage`.
 

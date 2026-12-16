@@ -1,6 +1,4 @@
 import { Type } from "@earendil-works/pi-ai";
-import { defineTool } from "@earendil-works/pi-durable";
-import type { ConversationId } from "@earendil-works/pi-durable";
 import { Schema } from "effect";
 import { z } from "zod";
 import { agentInput } from "../contract/agents";
@@ -14,6 +12,8 @@ import {
 import type { ProfileFile } from "../bot-store/profile-folder";
 import { avatarDefinitionSchema } from "../shared/avatar-definition";
 import type { ChangeBy } from "../shared/domain";
+import { defineBotTool } from "../bot-ports/bot-tools";
+import type { ConversationId } from "../chat-log/records";
 import { formatEntryId } from "../shared/entry-ids";
 
 type AgentUpdate = Partial<
@@ -113,40 +113,34 @@ export function profileFileTools(
     return output(`Saved ${path}`);
   }
   return [
-    defineTool({
+    defineBotTool({
       name: "read_file",
       description: "Read a text file from your own bot profile.",
-      callers: ["model"],
-      replay: "safe",
       parameters: Type.Object({ path }, { additionalProperties: false }),
-      execute: async (args, api) => {
-        admitted(api.conversationId);
+      execute: async (args, call) => {
+        admitted(call.conversationId);
         return output(
           store.readProfileFile(agent.id, readArgs.parse(args).path),
         );
       },
     }),
-    defineTool({
+    defineBotTool({
       name: "write_file",
       description: "Replace a whole text file in your own bot profile.",
-      callers: ["model"],
-      replay: "unsafe",
       parameters: Type.Object(
         { path, content: Type.String() },
         { additionalProperties: false },
       ),
-      execute: async (args, api) => {
-        const turn = admitted(api.conversationId);
+      execute: async (args, call) => {
+        const turn = admitted(call.conversationId);
         const { path, content } = writeArgs.parse(args);
-        return save(turn, path, content, api.conversationId);
+        return save(turn, path, content, call.conversationId);
       },
     }),
-    defineTool({
+    defineBotTool({
       name: "edit_file",
       description:
         "Replace one unique, exact occurrence of oldText with newText in your own bot profile.",
-      callers: ["model"],
-      replay: "unsafe",
       parameters: Type.Object(
         {
           path,
@@ -155,8 +149,8 @@ export function profileFileTools(
         },
         { additionalProperties: false },
       ),
-      execute: async (args, api) => {
-        const turn = admitted(api.conversationId);
+      execute: async (args, call) => {
+        const turn = admitted(call.conversationId);
         const { path: file, oldText, newText } = editArgs.parse(args);
         const content = store.readProfileFile(agent.id, file);
         const index = content.indexOf(oldText);
@@ -169,7 +163,7 @@ export function profileFileTools(
           content.slice(0, index) +
             newText +
             content.slice(index + oldText.length),
-          api.conversationId,
+          call.conversationId,
         );
       },
     }),

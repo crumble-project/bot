@@ -46,6 +46,7 @@ const workspaces: Workspaces = {
   running: () => false,
   desktopRunning: () => false,
   sync: () => Effect.void,
+  axonGuest: () => Effect.die("No Axon guest in policy tests"),
 };
 
 function setup(backend?: Workspaces) {

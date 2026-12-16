@@ -70,7 +70,6 @@ test("closing the invite sheet leaves the shown invite the only one minted", asy
             signUpOpen: false,
             workspaceCpus: 2,
             workspaceMemoryMib: 4096,
-            questionGraceMinutes: 5,
           });
         }
 

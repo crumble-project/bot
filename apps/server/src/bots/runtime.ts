@@ -1,38 +1,25 @@
-import {
-  BOT_MESSAGE_ENTRY,
-  contentText,
-  MESSAGE_ENTRY,
-} from "../transcript/entries";
+import { BOT_MESSAGE_ENTRY } from "../transcript/entries";
+import { isOwnerOrigin } from "../transcript/origins";
 import type { InputOrigin } from "../transcript/origins";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
-import type { Context as PiContext } from "@earendil-works/chord/context";
+import type { Context as ChordContext } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord";
 import type { Models } from "@earendil-works/pi-ai";
-import {
-  Harness,
-  createRegistry,
-  defineExtension,
-  watchEvents,
-} from "@earendil-works/pi-durable";
-import type {
-  ConversationId,
-  SubmissionId,
-  EnvTarget,
-  Extension,
-  LiveState,
-} from "@earendil-works/pi-durable";
-import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { CODEMODE_TOOL_NAME } from "@earendil-works/pi-durable/codemode";
+import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { ChatEntries } from "../chat-log/chat-entries";
+import { ChatLogFiles } from "../chat-log/chat-log";
+import type { ChatLog } from "../chat-log/chat-log";
+import { importLegacyChat } from "../chat-log/pi-migration";
+import type { ConversationId } from "../chat-log/records";
 import { Context, Effect, Layer, Predicate } from "effect";
 import type { Agent } from "../contract/agents";
 import {
   formatEntryId,
   localConversationId,
-  parseEntryId,
   positiveId,
-  submissionIdOf,
 } from "../shared/entry-ids";
-import { HarnessFiles } from "../shared/harness-files";
 import { ProviderModels } from "../providers/providers";
 import { profileFileTools } from "./profile-file-tools";
 import type { ProfileFiles } from "./profile-file-tools";
@@ -43,39 +30,36 @@ import {
   learnedProfileWriter,
 } from "../bot-store/learned-changes";
 import { BotExtensions } from "../bot-ports/bot-extensions";
-import { clockInstructions, conversationInstructions } from "./prompts";
-import type { defineTool } from "@earendil-works/pi-durable";
+import type { BotToolGroup } from "../bot-ports/bot-tools";
+import { clockInstructions, conversationPromptParts } from "./prompts";
+import { AxonEngine, axonReply, isAxonSubmission } from "../axon/engine";
+import type { AxonExecution, AxonHost, AxonOptions } from "../axon/engine";
+import { axonDeliver, axonToolset } from "../axon/client-tools";
+import type { AxonDelivery, AxonToolset } from "../axon/client-tools";
+import { activityWorking } from "./working";
+import type { Working } from "./working";
+import type { JsonObject } from "../axon/rpc";
+import { SOMA_PROVIDER } from "../providers/soma/adapter";
+import { SOMA_URL_ENV } from "../providers/soma/client";
 import { FileStore } from "../files/file-store";
 import { Library } from "../files/library";
 import type { AttachmentEnvironment } from "../files/workspace-attachments";
 import { modelBlocks, resolveMessageFiles } from "../files/message-files";
 import type { MessageFile, ResolvedFile } from "../files/message-files";
+import type { WorkspaceEnv } from "../workspaces/workspace-env";
 import {
   prepareReply,
   readAttachment,
-  readResponse,
-  readConversationTranscript,
   readTranscript,
 } from "../transcript/transcript";
 import type {
   BotMessageEvent,
   PageOptions,
   TranscriptMessage,
-  TranscriptPage,
 } from "../transcript/transcript";
-import {
-  InvalidInput,
-  NotFound,
-  Unavailable,
-  errorText,
-} from "../shared/errors";
-import { listJobs } from "../jobs/jobs";
-import type { JobKindName } from "../shared/job-kinds";
-import { JOB_KINDS, jobKindTitle } from "../shared/job-kinds";
-import { JOB_ONLY_TOOLS } from "../contract/tools";
-import { projectJobPage } from "./job-history";
+import { InvalidInput, Unavailable, errorText } from "../shared/errors";
 import { readsImages } from "../shared/attachment-rules";
-type BotTool = ReturnType<typeof defineTool>;
+import type { UsageState } from "./usage-summary";
 
 export const OWNER_TIMEZONE = "owner-timezone";
 
@@ -96,56 +80,37 @@ export type RuntimeCallbacks = ProfileFiles & {
     agentId: string,
     ids: ReadonlyArray<string>,
   ) => Effect.Effect<Set<string>>;
-  extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
+  // The tool groups installed for the bot: their tools and prompt sections
+  // reach the model on each turn.
+  toolGroups: (
+    agent: Agent,
+  ) => ReadonlyArray<BotToolGroup> | Promise<ReadonlyArray<BotToolGroup>>;
+  axon?: AxonOptions | undefined;
+  axonTools?: (agent: Agent) => Promise<AxonToolset | undefined>;
   env?: (
     agent: Agent,
-    target: EnvTarget,
-    context: PiContext,
-  ) => ExecutionEnv | undefined | Promise<ExecutionEnv | undefined>;
+  ) => WorkspaceEnv | undefined | Promise<WorkspaceEnv | undefined>;
 };
 
 export type RuntimeSnapshot = {
   conversationId: string;
   messages: Array<TranscriptMessage>;
-  live: ReturnType<typeof publicLive>;
+  live: undefined;
   partial: string;
   usage: JsonValue | undefined;
   hasMore: boolean;
   oldestEntryId: string | null;
   status: "idle" | "running";
+  working?: Working;
   updatedAt: number;
 };
 
 export type SnapshotOptions = {
   limit?: number | undefined;
   partial?: boolean | undefined;
-  own?: boolean | undefined;
 };
 
 export type RuntimeWatch = (snapshot: RuntimeSnapshot) => void | Promise<void>;
-
-type HarnessRecord = {
-  harness: Harness;
-  models: Models;
-  choices: { agent: Agent };
-  snapshots: Map<ConversationId, Agent>;
-  files: Array<BotTool>;
-  registry: ReturnType<typeof createRegistry>;
-  extensions: Array<Extension>;
-};
-
-function publicLive(live: LiveState | undefined) {
-  if (!live) {
-    return live;
-  }
-
-  if (!live.generation) {
-    return live;
-  }
-  const { message: _message, ...generation } = live.generation;
-
-  return { ...live, generation };
-}
 
 type InferenceOptions = { temperature?: number; maxTokens?: number };
 
@@ -208,48 +173,6 @@ function hideIncompleteAssistant(messages: Array<TranscriptMessage>) {
   );
 }
 
-async function visibleMessages(
-  harness: Harness,
-  chat: ConversationId,
-  messages: Array<TranscriptMessage>,
-) {
-  const { submissions } = await harness.inspect(BACKGROUND_CONTEXT);
-
-  const cutoffs = submissions.flatMap((submission) =>
-    submission.type === "input" &&
-    submission.status === "placed" &&
-    submission.conversationId === chat
-      ? [Number(submission.entry)]
-      : [],
-  );
-
-  const finished = hideIncompleteAssistant(messages);
-
-  if (!cutoffs.length) {
-    return finished;
-  }
-  const cutoff = Math.min(...cutoffs);
-
-  return finished.filter((message) => {
-    const entry = parseEntryId(message.entryId);
-
-    return (
-      message.role !== "assistant" ||
-      (Number.isSafeInteger(entry) ? entry : -1) <= cutoff
-    );
-  });
-}
-
-function numericId(value: string): SubmissionId {
-  const id = positiveId(value);
-
-  if (id === undefined) {
-    throw new Error("Invalid durable record ID");
-  }
-
-  return submissionIdOf(id);
-}
-
 async function ensureModel(
   models: Models,
   choice: Pick<Agent, "provider" | "model">,
@@ -282,77 +205,106 @@ function inputContent(text: string, blocks: ModelBlocks) {
   return [...(text.trim() ? [{ type: "text" as const, text }] : []), ...blocks];
 }
 
-function inferenceModels(models: Models, choices: { agent: Agent }) {
-  return new Proxy(models, {
-    get(target, property) {
-      if (property === "streamSimple") {
-        return (...args: Parameters<Models["streamSimple"]>) => {
-          const inference = choices.agent.inference;
+export const AXON_NOT_CONFIGURED =
+  "Axon is not configured on this server, so bots can't answer. Set CRUMBLE_AXON_BIN to the path of the Axon binary and restart the server. Chat history stays readable.";
 
-          return target.streamSimple(args[0], args[1], {
-            ...args[2],
-            ...inferenceOptions(inference),
-          });
-        };
-      }
+export const notOnSoma = (agent: Pick<Agent, "name" | "provider">) =>
+  `${agent.name} uses the ${agent.provider} provider; Crumble runs bots only on Soma models through Axon. Switch ${agent.name} to a Soma model in its profile.`;
 
-      if (!Predicate.hasProperty(target, property)) {
-        return undefined;
-      }
+export const LEGACY_SUBMISSION =
+  "This message was sent before the chat moved to Axon and was not run again. Send it again if it still needs an answer.";
 
-      const value = target[property];
+const legacySubmission = () => new Unavailable({ message: LEGACY_SUBMISSION });
 
-      if (!Predicate.isFunction(value)) {
-        return value;
-      }
+const axonRequestOf = (submissionId: string) =>
+  submissionId.slice(submissionId.indexOf(":") + 1);
 
-      const bound: unknown = value.bind(target);
+// The `<key>` sections of the bot's tool groups, rendered for this turn.
+async function toolSections(groups: ReadonlyArray<BotToolGroup>) {
+  const sections = groups.flatMap((group) => group.sections ?? []);
+  const rendered = await Promise.all(
+    sections.map(async (section) => ({
+      key: section.key,
+      text: await section.render(),
+    })),
+  );
 
-      return bound;
-    },
-  });
-}
-
-function modelToolsOf(tools: Array<BotTool>) {
-  if (!tools.some((tool) => tool.name === CODEMODE_TOOL_NAME)) {
-    return tools;
-  }
-
-  return tools.filter(
-    (tool) => tool.callers !== undefined && !tool.callers.includes("tools"),
+  return rendered.flatMap(({ key, text }) =>
+    text?.trim() ? [{ name: key, text: `<${key}>\n${text}\n</${key}>` }] : [],
   );
 }
 
+type OpenedLog = {
+  log: ChatLog;
+  // A write calls the listeners once it is saved.
+  chat: ChatEntries;
+  listeners: Set<() => void>;
+};
+
+function observed(log: ChatLog): OpenedLog {
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) {
+      try {
+        listener();
+      } catch {}
+    }
+  };
+
+  return {
+    log,
+    listeners,
+    chat: {
+      get id() {
+        return log.id;
+      },
+      entries: (query, limit, cursor, context) =>
+        log.entries(query, limit, cursor, context),
+      context: (context) => log.context(context),
+      submit: async (write, context) => {
+        const written = await log.submit(write, context);
+
+        return {
+          id: written.id,
+          wait: async (each) => {
+            const settled = await written.wait(each);
+            changed();
+            return settled;
+          },
+        };
+      },
+    },
+  };
+}
+
+function assertRoot(chat: ChatEntries, agentId: string, reference: string) {
+  if (localConversationId(agentId, reference) !== chat.id) {
+    throw new Error("Conversation not found");
+  }
+}
+
 export class AgentRuntime {
-  private readonly records: HarnessFiles<HarnessRecord>;
+  private readonly logFiles: ChatLogFiles;
+  private readonly logs = new Map<string, Promise<OpenedLog>>();
+  private readonly deletions = new Map<string, Promise<void>>();
+  private readonly axon: AxonEngine | undefined;
   constructor(
-    dataDir: string,
+    private readonly dataDir: string,
     private readonly callbacks: RuntimeCallbacks,
   ) {
-    this.records = new HarnessFiles(dataDir, "Runtime is closed");
+    this.logFiles = new ChatLogFiles(join(dataDir, "chat-log"));
+    this.axon = callbacks.axon && new AxonEngine(dataDir, callbacks.axon);
   }
 
   validateFiles(agentId: string, ids: ReadonlyArray<string>) {
     return this.callbacks.validateFiles(agentId, ids);
   }
 
-  resolveFiles(
-    agent: Agent,
-    ids: ReadonlyArray<string>,
-    conversationId: string,
-  ) {
+  resolveFiles(agent: Agent, ids: ReadonlyArray<string>) {
     return Effect.gen({ self: this }, function* () {
       const environment = yield* Effect.tryPromise({
         try: async () => {
-          const record = await this.open(agent);
-          const env = await this.callbacks.env?.(
-            agent,
-            {
-              conversationId: localConversationId(agent.id, conversationId),
-              read: record.harness,
-            },
-            BACKGROUND_CONTEXT,
-          );
+          const env = await this.callbacks.env?.(agent);
           return env ? { env, context: BACKGROUND_CONTEXT } : undefined;
         },
         catch: (error) =>
@@ -396,184 +348,87 @@ export class AgentRuntime {
     );
   }
 
-  private open(agent: Agent) {
-    return this.records.get(agent.id, (storage) =>
-      this.openRecord(agent, storage),
-    );
-  }
+  // The engine that runs the bot's turns, or an explanation of why none can.
+  private engine(agent: Agent): AxonEngine {
+    const axon = this.axon;
 
-  async documents(agent: Agent) {
-    return (await this.open(agent)).harness;
-  }
-
-  async usage(agent: Agent) {
-    return (await this.open(agent)).harness.usage(BACKGROUND_CONTEXT);
-  }
-
-  private toolExtensions(agent: Agent, snapshots: Map<ConversationId, Agent>) {
-    const files = profileFileTools(
-      agent,
-      this.callbacks,
-      (id) => snapshots.get(id) ?? agent,
-    );
-    const registry = createRegistry();
-
-    registry.install(defineExtension({ name: "profile-files", tools: files }));
-    return {
-      files,
-      registry,
-    };
-  }
-
-  private async openRecord(
-    agent: Agent,
-    storage: Parameters<typeof Harness.open>[0],
-  ): Promise<HarnessRecord> {
-    const { models } = this.callbacks;
-    const snapshots = new Map<ConversationId, Agent>();
-    const tools = this.toolExtensions(agent, snapshots);
-    const { registry } = tools;
-
-    const choices = { agent };
-    const extensions = await this.callbacks.extensions(agent);
-
-    for (const extension of extensions) {
-      registry.install(extension);
+    if (!axon) {
+      throw new Unavailable({ message: AXON_NOT_CONFIGURED });
     }
 
-    await ensureModel(models, agent);
+    if (
+      agent.provider !== SOMA_PROVIDER &&
+      axon.scriptedModel?.(agent.id, "turn") === undefined
+    ) {
+      throw new Unavailable({ message: notOnSoma(agent) });
+    }
 
-    const harness = await Harness.open(
-      storage,
-      {
-        models: inferenceModels(models, choices),
-        registry,
-        env: (target, context) =>
-          this.callbacks.env?.(choices.agent, target, context),
-      },
-      BACKGROUND_CONTEXT,
-    );
-
-    await harness.root(BACKGROUND_CONTEXT);
-
-    harness.resume();
-
-    return {
-      ...tools,
-      snapshots,
-      harness,
-      models,
-      choices,
-      extensions,
-    };
+    return axon;
   }
 
-  private async installExtensions(record: HarnessRecord, agent: Agent) {
-    const installed = await this.callbacks.extensions(agent);
+  // The bot's chat log. Its first open in this process imports the chat the
+  // bot had on Pi, so nobody reads the log before it is complete. A failed
+  // import fails the open, and the next open tries again.
+  private chatLog(agentId: string) {
+    const existing = this.logs.get(agentId);
 
-    for (const previous of record.extensions) {
-      if (!installed.some((extension) => extension.name === previous.name)) {
-        record.registry.uninstall(previous);
+    if (existing) {
+      return existing;
+    }
+    // An open during a deletion waits for it, so it can't import the legacy
+    // chat the deletion is about to remove.
+    const deleting = this.deletions.get(agentId);
+    const opening = deleting
+      ? deleting.catch(() => undefined).then(() => this.openLog(agentId))
+      : this.openLog(agentId);
+    this.logs.set(agentId, opening);
+    opening.catch(() => {
+      if (this.logs.get(agentId) === opening) {
+        this.logs.delete(agentId);
       }
-    }
+    });
 
-    for (const extension of installed) {
-      record.registry.install(extension);
-    }
-    record.extensions = installed;
-
-    return installed;
+    return opening;
   }
 
-  private async configure(
-    record: HarnessRecord,
-    agent: Agent,
-    conversationId: string,
-  ) {
-    record.choices.agent = agent;
+  private legacyChat(agentId: string) {
+    return join(this.dataDir, `${agentId}.sqlite`);
+  }
 
-    await ensureModel(record.models, agent);
-    const offered = await this.installExtensions(record, agent);
+  private async openLog(agentId: string) {
+    const log = await this.logFiles.open(agentId);
+    const legacy = this.legacyChat(agentId);
 
-    const localId = localConversationId(agent.id, conversationId);
-
-    const tools = [
-      ...record.files,
-      ...offered
-        .flatMap((extension) => extension.tools ?? [])
-        .filter((tool) => !JOB_ONLY_TOOLS.has(tool.name)),
-    ];
-
-    const conversation = await record.harness.conversation(
-      localId,
-      BACKGROUND_CONTEXT,
-    );
-
-    if (!conversation) {
-      throw new Error("Conversation not found");
+    if (existsSync(legacy)) {
+      await importLegacyChat(log, legacy);
     }
-    record.snapshots.set(localId, { ...agent });
-    const clock = clockInstructions(this.callbacks.ownerTimezone);
 
-    await conversation.configure(
-      {
-        model: { provider: agent.provider, modelId: agent.model },
-        thinkingLevel: agent.inference?.thinkingLevel ?? "off",
+    return observed(log);
+  }
 
-        instructions: conversationInstructions(agent, agent.memory, clock),
-        tools,
-        modelTools: modelToolsOf(tools),
-      },
-      BACKGROUND_CONTEXT,
-    );
+  // The bot's chat.
+  async chat(agent: Agent): Promise<ChatEntries> {
+    return (await this.chatLog(agent.id)).chat;
+  }
 
-    return conversation;
+  // Axon keeps no usage ledger yet, so every bot reports none.
+  async usage(_agent: Agent): Promise<UsageState> {
+    return { models: {}, tools: {} };
   }
 
   async openChat(agent: Agent): Promise<string> {
-    const record = await this.open(agent);
-    const root = await record.harness.root(BACKGROUND_CONTEXT);
-    const reference = formatEntryId(agent.id, Number(root.id));
-    await this.configure(record, agent, reference);
-
-    return reference;
+    return formatEntryId(agent.id, Number((await this.chat(agent)).id));
   }
 
-  async contextWindow(agent: Agent, choice: Pick<Agent, "provider" | "model">) {
-    const { models } = await this.open(agent);
+  async contextWindow(choice: Pick<Agent, "provider" | "model">) {
+    const { models } = this.callbacks;
     await ensureModel(models, choice);
 
     return models.getModel(choice.provider, choice.model)?.contextWindow;
   }
 
-  async settledTurn(
-    agent: Agent,
-    conversationId: string,
-    submissionId: string,
-  ) {
-    const { harness } = await this.open(agent);
-
-    const submission = await harness.submission(
-      numericId(submissionId),
-      BACKGROUND_CONTEXT,
-    );
-
-    const status = await submission?.status(BACKGROUND_CONTEXT);
-
-    const conversation = await harness.conversation(
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
-
-    if (!status?.entry || !conversation) {
-      return;
-    }
-
-    return { conversation, entry: status.entry };
-  }
-
   async acceptsImages(agent: Agent) {
-    const { models } = await this.open(agent);
+    const { models } = this.callbacks;
     await ensureModel(models, agent);
 
     return readsImages(models.getModel(agent.provider, agent.model));
@@ -585,7 +440,7 @@ export class AgentRuntime {
     text: string,
     signal?: AbortSignal,
   ) {
-    const { models } = await this.open(agent);
+    const { models } = this.callbacks;
     await ensureModel(models, agent);
     const model = models.getModel(agent.provider, agent.model);
 
@@ -610,14 +465,10 @@ export class AgentRuntime {
     );
   }
 
-  async compact(agent: Agent, conversationId: string): Promise<string> {
-    const conversation = await this.configure(
-      await this.open(agent),
-      agent,
-      conversationId,
-    );
-
-    return String(await conversation.compact(undefined, BACKGROUND_CONTEXT));
+  async compact(agent: Agent, _conversationId: string): Promise<string> {
+    throw new Unavailable({
+      message: `${agent.name}'s chat runs on Axon, which compacts its own session.`,
+    });
   }
 
   async prepareInput(
@@ -628,9 +479,8 @@ export class AgentRuntime {
     if (!replyTo) {
       return { modelContent: text, data: { text } };
     }
-    const { harness } = await this.open(agent);
 
-    return prepareReply(harness, agent.id, replyTo, text);
+    return prepareReply(await this.chat(agent), agent.id, replyTo, text);
   }
 
   async submit(
@@ -644,93 +494,187 @@ export class AgentRuntime {
       files?: Array<ResolvedFile> | undefined;
     } = {},
   ): Promise<string> {
-    const record = await this.open(agent);
+    const axon = this.engine(agent);
+    const chat = await this.chat(agent);
+    assertRoot(chat, agent.id, conversationId);
+
+    if (requestId === undefined) {
+      throw new Error("An Axon turn needs a request ID");
+    }
+    const { models } = this.callbacks;
     const files = options.files ?? [];
     const blocks = modelBlocks(files);
     const prepared = options.input ?? { modelContent: text, data: { text } };
-    const conversation = await this.configure(record, agent, conversationId);
-    const model = record.models.getModel(agent.provider, agent.model);
-
-    assertImageSupport(agent, model, blocks);
-
-    const draft = {
-      type: "input" as const,
-      content: inputContent(prepared.modelContent, blocks),
-      entry: {
-        kind: MESSAGE_ENTRY,
-        data: {
-          ...prepared.data,
-          ...entryMetadata(
-            requestId,
-            options.origin,
-            files.map((item) => item.file),
-          ),
-        },
-      },
+    const data = {
+      ...prepared.data,
+      ...entryMetadata(
+        requestId,
+        options.origin,
+        files.map((item) => item.file),
+      ),
     };
 
-    const submission = await conversation.submit(
-      requestId === undefined ? draft : { ...draft, requestId },
-      BACKGROUND_CONTEXT,
+    await ensureModel(models, agent);
+    assertImageSupport(
+      agent,
+      models.getModel(agent.provider, agent.model),
+      blocks,
     );
 
-    return String(submission.id);
+    const host = this.axonHost(
+      agent,
+      chat,
+      requestId,
+      isOwnerOrigin(options.origin),
+    );
+    await host.config();
+
+    return axon.submit(
+      host,
+      requestId,
+      inputContent(prepared.modelContent, blocks),
+      data,
+    );
   }
 
+  // owner: the turn's input came from the owner. A host without a known
+  // origin, such as one that recovers a turn after a restart, is not.
+  private axonHost(
+    agent: Agent,
+    chat: ChatEntries,
+    requestId: string,
+    owner = false,
+  ): AxonHost {
+    const tools = this.callbacks.axonTools;
+    const model = { provider: agent.provider, model: agent.model };
+
+    return {
+      agentId: agent.id,
+      conversation: chat,
+      model,
+      owner,
+      config: (execution) => this.axonConfig(agent, execution),
+      tools: () =>
+        tools
+          ? tools(agent)
+          : this.axonTools(
+              agent,
+              chat.id,
+              axonDeliver(chat, model, requestId),
+              owner,
+            ),
+    };
+  }
+
+  private async axonTools(
+    agent: Agent,
+    conversationId: ConversationId,
+    deliver: (delivery: AxonDelivery) => Promise<void>,
+    owner: boolean,
+  ): Promise<AxonToolset> {
+    const groups = await this.callbacks.toolGroups(agent);
+    const env = await this.callbacks.env?.(agent);
+
+    return axonToolset(
+      [
+        ...profileFileTools(agent, this.callbacks),
+        ...groups.flatMap((group) => group.tools ?? []),
+      ],
+      { conversationId, env, deliver, owner },
+    );
+  }
+
+  private async axonConfig(
+    agent: Agent,
+    execution: AxonExecution = "turn",
+  ): Promise<JsonObject> {
+    const clock = clockInstructions(this.callbacks.ownerTimezone);
+    const parts = conversationPromptParts(agent, agent.memory, clock);
+    const host = {
+      ...parts,
+      sections: [
+        ...parts.sections,
+        ...(await toolSections(await this.callbacks.toolGroups(agent))),
+      ],
+    };
+    const scripted = this.axon?.scriptedModel?.(agent.id, execution);
+
+    if (scripted !== undefined) {
+      return { host, scripted_model: scripted };
+    }
+
+    if (agent.provider !== SOMA_PROVIDER) {
+      throw new Unavailable({ message: notOnSoma(agent) });
+    }
+
+    const auth = await this.callbacks.models.getAuth(SOMA_PROVIDER);
+    const endpoint = auth?.auth.baseUrl ?? auth?.env?.[SOMA_URL_ENV];
+    const token = auth?.auth.apiKey;
+
+    if (!endpoint || !token) {
+      throw new Unavailable({
+        message: `Soma is not connected, so ${agent.name} can't answer. Connect Soma in provider settings.`,
+      });
+    }
+
+    return {
+      host,
+      soma: { endpoint, token },
+      models: [agent.model],
+      default_model: agent.model,
+      default_thinking: agent.inference?.thinkingLevel ?? "off",
+    };
+  }
+
+  // Not a turn: any bot can record one, also without Axon.
   async recordBotMessage(
     agent: Agent,
     conversationId: string,
     event: BotMessageEvent,
     requestId: string,
   ) {
-    await this.record(agent, conversationId, requestId, {
-      kind: BOT_MESSAGE_ENTRY,
-      data: { ...event, timestamp: Date.now() },
-    });
-  }
-
-  private async record(
-    agent: Agent,
-    conversationId: string,
-    requestId: string,
-    entry: { kind: string; data: JsonValue },
-  ) {
-    const conversation = await (
-      await this.open(agent)
-    ).harness.conversation(
-      localConversationId(agent.id, conversationId),
+    const chat = await this.chat(agent);
+    assertRoot(chat, agent.id, conversationId);
+    const written = await chat.submit(
+      {
+        type: "write",
+        requestId,
+        entry: {
+          kind: BOT_MESSAGE_ENTRY,
+          data: { ...event, timestamp: Date.now() },
+        },
+      },
       BACKGROUND_CONTEXT,
     );
-
-    if (!conversation) {
-      throw new Error("Conversation not found");
-    }
-    await conversation.submit(
-      { type: "write", requestId, entry },
-      BACKGROUND_CONTEXT,
-    );
+    await written.wait(BACKGROUND_CONTEXT);
   }
 
   async attachment(agent: Agent, entryId: string, index: number) {
-    const { harness } = await this.open(agent);
-
-    return readAttachment(harness, agent.id, entryId, index);
+    return readAttachment(await this.chat(agent), agent.id, entryId, index);
   }
 
+  // A caller's `context` only ends its wait: the turn keeps running.
   async wait(
     submissionId: string,
     agent: Agent,
-    context: PiContext = BACKGROUND_CONTEXT,
+    _context: ChordContext = BACKGROUND_CONTEXT,
   ) {
-    const submission = await (
-      await this.open(agent)
-    ).harness.submission(numericId(submissionId), context);
+    if (!isAxonSubmission(submissionId)) {
+      if (positiveId(submissionId) !== undefined) {
+        throw legacySubmission();
+      }
 
-    if (!submission) {
       throw new Error("Submission not found");
     }
 
-    return submission.wait(context);
+    if (!this.axon) {
+      throw new Unavailable({ message: AXON_NOT_CONFIGURED });
+    }
+
+    return this.axon.wait(
+      submissionId,
+      this.axonHost(agent, await this.chat(agent), axonRequestOf(submissionId)),
+    );
   }
 
   async snapshot(
@@ -738,127 +682,51 @@ export class AgentRuntime {
     conversationId: string,
     options: SnapshotOptions = {},
   ): Promise<RuntimeSnapshot> {
-    const { harness } = await this.open(agent);
-
-    const conversation = await harness.conversation(
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
-
-    if (!conversation) {
-      throw new Error("Conversation not found");
-    }
-
-    const transcript = options.own
-      ? await readConversationTranscript(
-          harness,
-          agent.id,
-          conversation.id,
-          options,
-        )
-      : await readTranscript(harness, agent.id, options);
-
-    const view = await conversation.viewState(BACKGROUND_CONTEXT);
-
-    try {
-      const live = view.value.docs["pi.live"] as LiveState | undefined;
-
-      const messages = await visibleMessages(
-        harness,
-        conversation.id,
-        transcript.messages,
-      );
-
-      return {
-        conversationId,
-        ...transcript,
-        messages: await this.currentFiles(agent.id, messages),
-        live: publicLive(live),
-        partial: options.partial
-          ? contentText(live?.generation?.message?.content)
-          : "",
-        usage: view.value.docs["pi.usage"],
-        status: live?.run ? "running" : "idle",
-        updatedAt: Date.now(),
-      };
-    } finally {
-      view.dispose();
-    }
-  }
-
-  async history(agent: Agent, options: HistoryOptions = {}) {
-    const { harness } = await this.open(agent);
-
-    const page = await this.visible(harness, options, () =>
-      readTranscript(harness, agent.id, options),
-    );
+    const chat = await this.chat(agent);
+    assertRoot(chat, agent.id, conversationId);
+    const transcript = await readTranscript(chat, agent.id, options);
+    const activity = this.axon?.activity(agent.id);
+    const messages = hideIncompleteAssistant(transcript.messages);
 
     return {
-      ...page,
-      messages: await this.currentFiles(agent.id, page.messages),
+      conversationId,
+      ...transcript,
+      messages: await this.currentFiles(agent.id, messages),
+      live: undefined,
+      partial: options.partial && activity ? activity.text : "",
+      usage: undefined,
+      status: activity ? "running" : "idle",
+      ...(activity && { working: activityWorking(activity) }),
+      updatedAt: Date.now(),
     };
   }
 
-  async conversationHistory(
-    agent: Agent,
-    conversationId: string,
-    options: HistoryOptions = {},
-  ) {
-    const { harness } = await this.open(agent);
-
-    return this.visible(
-      harness,
+  async history(agent: Agent, options: HistoryOptions = {}) {
+    const page = await readTranscript(
+      await this.chat(agent),
+      agent.id,
       options,
-      () =>
-        readConversationTranscript(
-          harness,
-          agent.id,
-          localConversationId(agent.id, conversationId),
-          options,
-        ),
-      false,
     );
-  }
-
-  private async visible(
-    harness: Harness,
-    options: HistoryOptions,
-    read: () => Promise<TranscriptPage>,
-    hideActive = true,
-  ) {
-    const transcript = await read();
-
-    if (options.includeActiveAssistant) {
-      return transcript;
-    }
-
-    if (!hideActive) {
-      return {
-        ...transcript,
-        messages: hideIncompleteAssistant(transcript.messages),
-      };
-    }
-
-    const chat = await harness.root(BACKGROUND_CONTEXT);
+    const messages = options.includeActiveAssistant
+      ? page.messages
+      : hideIncompleteAssistant(page.messages);
 
     return {
-      ...transcript,
-      messages: await visibleMessages(harness, chat.id, transcript.messages),
+      ...page,
+      messages: await this.currentFiles(agent.id, messages),
     };
   }
 
   async response(
     agent: Agent,
-    conversationId: string,
+    _conversationId: string,
     submissionId: string,
   ): Promise<Array<string>> {
-    const turn = await this.settledTurn(agent, conversationId, submissionId);
-
-    if (!turn) {
-      return [];
+    if (!isAxonSubmission(submissionId)) {
+      throw legacySubmission();
     }
 
-    return readResponse(turn.conversation, turn.entry);
+    return axonReply(await this.chat(agent), submissionId);
   }
 
   async watch(
@@ -867,104 +735,96 @@ export class AgentRuntime {
     callback: RuntimeWatch,
     options: SnapshotOptions = {},
   ): Promise<() => Promise<void>> {
-    const stream = await watchEvents(
-      (await this.open(agent)).harness,
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
+    const opened = await this.chatLog(agent.id);
+    assertRoot(opened.chat, agent.id, conversationId);
+    const send = async () =>
+      callback(await this.snapshot(agent, conversationId, options));
+    let stopped = false;
+    // Every snapshot, from Axon or from a log write, goes through one queue:
+    // a snapshot is read only after the previous callback finished, so an
+    // older one can never arrive last. Requests made while one waits share
+    // it, since it reads the state after all of them.
+    let tail: Promise<void> = Promise.resolve();
+    let queued: Promise<void> | undefined;
+
+    const refresh = () => {
+      if (!queued) {
+        const next = tail.then(() => {
+          queued = undefined;
+          return stopped ? undefined : send();
+        });
+        queued = next;
+        tail = next.catch(() => {});
+      }
+
+      return queued;
+    };
+    const kick = () => {
+      void refresh().catch(() => {});
+    };
+    const unsubscribe = this.axon?.subscribe(agent.id, kick);
+    opened.listeners.add(kick);
+
+    const stop = async () => {
+      stopped = true;
+      unsubscribe?.();
+      opened.listeners.delete(kick);
+    };
 
     try {
-      await callback(await this.snapshot(agent, conversationId, options));
-      stream.start(async () =>
-        callback(await this.snapshot(agent, conversationId, options)),
-      );
+      await refresh();
 
-      return async () => {
-        await stream.stop();
-      };
+      return stop;
     } catch (error) {
-      await stream.stop();
+      await stop();
       throw error;
     }
   }
 
-  async jobs(agent: Agent, kind: JobKindName) {
-    const { harness } = await this.open(agent);
-
-    return (await listJobs(harness, kind)).map((job) => ({
-      ...job,
-      conversationId: formatEntryId(agent.id, Number(job.conversationId)),
-    }));
-  }
-
-  private async job(agent: Agent, kind: JobKindName, name: string) {
-    const { harness } = await this.open(agent);
-
-    const job = (await listJobs(harness, kind)).find(
-      (each) => each.name === name,
-    );
-
-    if (!job) {
-      throw new NotFound({
-        message: `${jobKindTitle(JOB_KINDS[kind])} not found`,
-      });
-    }
-
-    return { harness, job };
-  }
-
-  async jobHistory(
-    agent: Agent,
-    kind: JobKindName,
-    name: string,
-    options: HistoryOptions = {},
-  ) {
-    const { harness, job } = await this.job(agent, kind, name);
-
-    const read = (page: PageOptions) =>
-      this.visible(
-        harness,
-        options,
-        () =>
-          readConversationTranscript(
-            harness,
-            agent.id,
-            job.conversationId,
-            page,
-          ),
-        false,
-      );
-
-    return projectJobPage(await read(options), options.before, (before) =>
-      read({ limit: 200, before }),
-    );
-  }
-
-  async stopJob(agent: Agent, kind: JobKindName, name: string): Promise<void> {
-    const { harness, job } = await this.job(agent, kind, name);
-
-    await (
-      await harness.conversation(job.conversationId, BACKGROUND_CONTEXT)
-    )?.abort(BACKGROUND_CONTEXT);
-  }
-
   async abort(agent: Agent, conversationId: string): Promise<void> {
-    const conversation = await (
-      await this.open(agent)
-    ).harness.conversation(
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
-
-    await conversation?.abort(BACKGROUND_CONTEXT);
+    if (
+      this.axon?.busy(agent.id) &&
+      localConversationId(agent.id, conversationId) ===
+        (await this.chat(agent)).id
+    ) {
+      await this.axon.abort(agent.id);
+    }
   }
 
-  deleteAgent(agentId: string) {
-    return this.records.delete(agentId);
+  async deleteAgent(agentId: string) {
+    const deleting = this.removeAgent(agentId);
+    this.deletions.set(agentId, deleting);
+
+    try {
+      await deleting;
+    } finally {
+      if (this.deletions.get(agentId) === deleting) {
+        this.deletions.delete(agentId);
+      }
+    }
   }
 
-  close() {
-    return this.records.close();
+  // The legacy chat goes before the chat log: a deletion cut short in
+  // between must not leave a legacy file that the next open imports again.
+  // Its main file goes first, as that is what an open checks for.
+  private async removeAgent(agentId: string) {
+    const opening = this.logs.get(agentId);
+    this.logs.delete(agentId);
+    await opening?.catch(() => undefined);
+
+    for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+      await rm(`${this.legacyChat(agentId)}${suffix}`, { force: true });
+    }
+    await this.logFiles.delete(agentId);
+    await rm(join(this.dataDir, "axon", agentId), {
+      recursive: true,
+      force: true,
+    });
+  }
+
+  async close() {
+    await this.axon?.close();
+    await this.logFiles.close();
   }
 }
 
@@ -976,7 +836,9 @@ export class BotRuntime extends Context.Service<
 >()("crumble/bots/BotRuntime") {
   static layer(
     dataDir: string,
-    options: Pick<RuntimeCallbacks, "env" | "workspaceAvailable"> = {},
+    options: Pick<RuntimeCallbacks, "env" | "workspaceAvailable"> & {
+      axon?: Omit<AxonOptions, "settings"> | undefined;
+    } = {},
   ) {
     return Layer.effect(
       BotRuntime,
@@ -991,8 +853,16 @@ export class BotRuntime extends Context.Service<
         const models = yield* ProviderModels;
         const library = yield* Library;
         const fileStore = yield* FileStore;
+        const { axon, ...rest } = options;
         const callbacks: RuntimeCallbacks = {
-          ...options,
+          ...rest,
+          axon: axon && {
+            ...axon,
+            settings: {
+              get: (key) => Effect.runPromise(settings.get(key)),
+              set: (key, value) => Effect.runPromise(settings.set(key, value)),
+            },
+          },
           models,
           validateFiles: (agentId, ids) =>
             library.validate({ kind: "bot", agentId }, ids),
@@ -1014,7 +884,7 @@ export class BotRuntime extends Context.Service<
 
             return Predicate.isString(timezone) ? timezone : undefined;
           },
-          extensions: (agent) => extensions.forAgent(agent),
+          toolGroups: (agent) => extensions.forAgent(agent),
           readProfileFile: (id, path) =>
             Effect.runSync(agents.readProfileFile(id, path)),
           writeProfile: async (id, patch, revision, by) => {

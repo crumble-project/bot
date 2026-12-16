@@ -43,8 +43,6 @@ use the same check: send the `profileRevision` from `GET /v1/agents/{id}` as
 `expectedProfileRevision` in the PATCH body. A stale revision returns HTTP 409
 without applying the patch. Omitting the revision skips the check.
 
-A [coding job](/concepts/workspaces#coding-jobs) starts with the bot's memory but can't write to it.
-
 Facts about a bot's workspace machine, such as where it cloned a
 repository, aren't memories: the bot keeps them in
 [workspace notes](/concepts/workspaces#workspace-notes).
@@ -55,8 +53,7 @@ A skill is a package of instructions for one kind of task, such as writing a wee
 Its `SKILL.md` has a YAML header with a name and description, followed by instructions.
 Optional reference files sit beside it.
 
-Skills are available only in a workspace. The bot and its [coding jobs](/concepts/workspaces#coding-jobs)
-read and edit them with ordinary workspace file tools. There is no skills page, pinning, or managed installation API.
+Skills are available only in a workspace. The bot reads and edits them with ordinary workspace file tools. There is no skills page, pinning, or managed installation API.
 
 The workspace uses two skill directories:
 

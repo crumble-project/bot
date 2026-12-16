@@ -6,12 +6,7 @@ import { MAX_IMAGE_BYTES, attachmentKind } from "../shared/attachment-rules";
 import { fileIdDigest } from "../shared/attachments";
 import { validTimezone } from "../contract/cron";
 import type { Execution } from "../shared/domain";
-import {
-  Conflict,
-  InvalidInput,
-  REQUEST_ID_REUSED,
-  Unavailable,
-} from "../shared/errors";
+import { Conflict, InvalidInput, REQUEST_ID_REUSED } from "../shared/errors";
 import type { AppError } from "../shared/errors";
 import type { BotsAnnouncements } from "./bots-announcements";
 import type { BotsChat } from "./bots-chat";
@@ -24,13 +19,6 @@ export type SendOptions = {
   scheduleId?: string;
   replyTo?: string | undefined;
   files?: Array<string> | undefined;
-};
-
-export type JobAnswerInput = {
-  name: string;
-  questionId: string;
-  text: string;
-  by?: string;
 };
 
 type SubmissionDeps = {
@@ -55,7 +43,7 @@ const differsFrom = (
 
 export const botsSubmissions = (context: BotsContext, deps: SubmissionDeps) => {
   const { executions, runtime, settings, library } = context;
-  const { conversation, agent } = deps.lookup;
+  const { conversation } = deps.lookup;
   const { changed } = deps.notifications;
   const { forkPreview } = deps.announcements;
   const { admit, chat } = deps;
@@ -179,15 +167,5 @@ export const botsSubmissions = (context: BotsContext, deps: SubmissionDeps) => {
     });
   });
 
-  const answerJob = Effect.fn("Bots.answerJob")(function* (
-    agentId: string,
-    _kind: string,
-    _answer: JobAnswerInput,
-  ) {
-    yield* agent(agentId);
-
-    return yield* new Unavailable({ message: "Job execution is unavailable" });
-  });
-
-  return { send, notice, sendChat, dispatch, answerJob };
+  return { send, notice, sendChat, dispatch };
 };
