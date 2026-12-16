@@ -17,6 +17,7 @@ import {
   MESSAGE_ENTRY,
 } from "../transcript/entries";
 import { axonReplyText } from "../transcript/transcript";
+import type { AxonToolset } from "./client-tools";
 import { HISTORY_KIND, renderHistory } from "./history-sync";
 import type { PiContextEntry } from "./history-sync";
 import { startAxon } from "./rpc";
@@ -74,6 +75,19 @@ export type AxonHost = {
   conversation: Conversation;
   model: { provider: string; model: string };
   config: () => Promise<JsonObject>;
+  tools?: () => Promise<AxonToolset | undefined>;
+};
+
+export type AxonActivity = {
+  text: string;
+  tools: Array<{ name: string; args: unknown }>;
+  struggling: boolean;
+};
+
+type Activity = {
+  text: string;
+  tools: Map<string, { name: string; args: unknown }>;
+  struggling: boolean;
 };
 
 type UserContent = UserMessage["content"];
@@ -95,6 +109,21 @@ type Conversed = {
   text: string;
   tools: Array<ToolRun>;
   entryIds: Array<string>;
+  steered?: Map<Steer, Conversed>;
+};
+
+type Steer = {
+  turn: Turn;
+  sent: Promise<boolean>;
+  resolve(
+    record: SettledSubmissionRecord | Promise<SettledSubmissionRecord>,
+  ): void;
+  reject(error: unknown): void;
+};
+
+type Ran = {
+  settled: Promise<SettledSubmissionRecord> | SettledSubmissionRecord;
+  leftovers: Array<Steer>;
 };
 
 type Live = {
@@ -102,6 +131,10 @@ type Live = {
   prompted?: boolean;
   process?: AxonProcess | undefined;
   operation?: string | undefined;
+  closed?: boolean;
+  steers: Array<Steer>;
+  delivered: Map<string, string>;
+  calls: Map<string, { controller: AbortController; callId: string }>;
 };
 
 const savedSession = z.object({
@@ -147,6 +180,41 @@ const promptReply = z.object({
 });
 
 const operationReply = z.object({ operation_id: z.string() });
+
+const rootEvent = z.looseObject({
+  type: z.literal("event"),
+  source: z.literal("root"),
+  kind: z.string(),
+  data: z.unknown(),
+});
+
+const deltaData = z.looseObject({ kind: z.string(), text: z.string() });
+
+const toolData = z.looseObject({
+  call: z
+    .looseObject({ call_id: z.string(), name: z.string(), args: z.unknown() })
+    .nullable(),
+  message: z.looseObject({ is_error: z.boolean().optional() }).nullish(),
+});
+
+const deliveredData = z.looseObject({
+  entry_id: z.string().nullable(),
+  metadata: z.looseObject({ requestId: z.string() }).nullish(),
+});
+
+const clientToolCall = z.looseObject({
+  type: z.literal("client_tool_call"),
+  operation_id: z.string(),
+  id: z.string(),
+  call_id: z.string(),
+  name: z.string(),
+  arguments: z.unknown(),
+});
+
+const clientToolCancelled = z.looseObject({
+  type: z.literal("client_tool_cancelled"),
+  id: z.string(),
+});
 
 const ZERO_USAGE: AssistantMessage["usage"] = {
   input: 0,
@@ -291,7 +359,7 @@ function replyMessage(
 
   return assistantMessage(
     host.model,
-    [lead, note].filter(Boolean).join("\n\n"),
+    [lead, note].filter(Boolean).join("\n\n") || "[No reply text.]",
   );
 }
 
@@ -428,7 +496,7 @@ async function turnHistory(axon: AxonProcess, userEntryId: string) {
       }
 
       if (entry.message?.role === "user" || entry.kind === "client") {
-        return entries;
+        return { entries, cut: true };
       }
       entries.push(entry);
     }
@@ -436,11 +504,38 @@ async function turnHistory(axon: AxonProcess, userEntryId: string) {
     const last = page.entries.at(-1);
 
     if (!page.has_more || !last) {
-      return entries;
+      return { entries, cut: false };
     }
     after = last.id;
   }
 }
+
+async function segment(
+  axon: AxonProcess,
+  userEntryId: string,
+  finished: OperationFinished | undefined,
+): Promise<Conversed> {
+  const { entries, cut } = await turnHistory(axon, userEntryId);
+  const summary = summarize(entries);
+  const ended: Outcome =
+    summary.stop === "aborted" || (!cut && axon.state["aborted"] === true)
+      ? "aborted"
+      : summary.stop === "error" || (!cut && !summary.stop)
+        ? "failed"
+        : "completed";
+  const last = !cut && finished;
+
+  return {
+    outcome: last ? finished.outcome : ended,
+    error:
+      last && finished.error !== null ? errorText(finished.error) : undefined,
+    text: summary.text,
+    tools: summary.tools,
+    entryIds: summary.entryIds,
+  };
+}
+
+const isTextOnly = (turn: Turn) => !turn.images.length && !!turn.text.trim();
 
 function committedEntry(axon: AxonProcess) {
   let entryId: string | undefined;
@@ -481,6 +576,10 @@ export class AxonEngine {
   private readonly queues = new Map<string, Promise<unknown>>();
   private readonly live = new Map<string, Live>();
   private readonly epochs = new Map<string, number>();
+  private readonly scheduled = new Map<string, number>();
+  private readonly submitting = new Map<string, number>();
+  private readonly activities = new Map<string, Activity>();
+  private readonly listeners = new Map<string, Set<() => void>>();
   private closed = false;
 
   constructor(
@@ -500,7 +599,82 @@ export class AxonEngine {
     return this.options.scriptedModel;
   }
 
+  activity(agentId: string): AxonActivity | undefined {
+    const activity = this.activities.get(agentId);
+
+    return (
+      activity && {
+        text: activity.text,
+        tools: [...activity.tools.values()],
+        struggling: activity.struggling,
+      }
+    );
+  }
+
+  subscribe(agentId: string, listener: () => void) {
+    const listeners = this.listeners.get(agentId) ?? new Set();
+    listeners.add(listener);
+    this.listeners.set(agentId, listeners);
+
+    return () => {
+      listeners.delete(listener);
+
+      if (!listeners.size && this.listeners.get(agentId) === listeners) {
+        this.listeners.delete(agentId);
+      }
+    };
+  }
+
+  private changed(agentId: string) {
+    for (const listener of this.listeners.get(agentId) ?? []) {
+      try {
+        listener();
+      } catch {}
+    }
+  }
+
   async submit(
+    host: AxonHost,
+    requestId: string,
+    content: UserContent,
+    data: Record<string, JsonValue>,
+  ) {
+    const agentId = host.agentId;
+    this.submitting.set(agentId, (this.submitting.get(agentId) ?? 0) + 1);
+    this.begin(agentId);
+
+    try {
+      return await this.accept(host, requestId, content, data);
+    } finally {
+      this.submitting.set(agentId, (this.submitting.get(agentId) ?? 1) - 1);
+      this.end(agentId);
+    }
+  }
+
+  private begin(agentId: string) {
+    if (!this.activities.has(agentId)) {
+      this.activities.set(agentId, {
+        text: "",
+        tools: new Map(),
+        struggling: false,
+      });
+      this.changed(agentId);
+    }
+  }
+
+  private end(agentId: string) {
+    if (this.queues.has(agentId) || this.submitting.get(agentId)) {
+      return;
+    }
+    this.submitting.delete(agentId);
+    this.scheduled.delete(agentId);
+
+    if (this.activities.delete(agentId)) {
+      this.changed(agentId);
+    }
+  }
+
+  private async accept(
     host: AxonHost,
     requestId: string,
     content: UserContent,
@@ -527,16 +701,60 @@ export class AxonEngine {
     }
 
     const id = submissionOf(requestId);
-    void this.schedule(
-      id,
-      host,
-      (await this.settled(host, requestId)) ?? {
-        type: "turn",
-        turn: turnOf(requestId, content),
-      },
-    );
+
+    if (this.turns.has(id)) {
+      return id;
+    }
+
+    const settled = await this.settled(host, requestId);
+    const turn = turnOf(requestId, content);
+    const steered = settled ? undefined : await this.steer(host, turn);
+
+    if (steered) {
+      this.turns.set(id, steered.published);
+    } else {
+      void this.schedule(id, host, settled ?? { type: "turn", turn });
+    }
 
     return id;
+  }
+
+  private async steer(host: AxonHost, turn: Turn) {
+    const live = this.live.get(host.agentId);
+    const operation = live?.operation;
+
+    if (
+      !live?.process ||
+      !operation ||
+      live.aborted ||
+      live.closed ||
+      !isTextOnly(turn) ||
+      this.scheduled.get(host.agentId) !== 1
+    ) {
+      return undefined;
+    }
+
+    const {
+      promise: published,
+      resolve,
+      reject,
+    } = Promise.withResolvers<SettledSubmissionRecord>();
+    void published.catch(() => {});
+
+    const sent = live.process
+      .request("steer", {
+        operation_id: operation,
+        text: turn.text,
+        key: turn.requestId,
+        metadata: { requestId: turn.requestId },
+      })
+      .then(
+        () => true,
+        () => false,
+      );
+    live.steers.push({ turn, sent, resolve, reject });
+
+    return (await sent) ? { published } : undefined;
   }
 
   wait(submissionId: string, host: AxonHost) {
@@ -652,25 +870,36 @@ export class AxonEngine {
       return existing;
     }
 
-    const epoch = this.epoch(host.agentId);
-    const previous = this.queues.get(host.agentId) ?? Promise.resolve();
+    const agentId = host.agentId;
+    const epoch = this.epoch(agentId);
+    const previous = this.queues.get(agentId) ?? Promise.resolve();
+    this.scheduled.set(agentId, (this.scheduled.get(agentId) ?? 0) + 1);
+    this.begin(agentId);
 
-    const run = previous.then(async () => {
+    const work = previous.then(async (): Promise<Ran> => {
       const next =
         typeof recovered === "function" ? await recovered() : recovered;
 
       if (next.type === "settled") {
-        return next.record;
+        return { settled: next.record, leftovers: [] };
       }
 
       return this.run(host, next.turn, epoch !== this.epoch(host.agentId));
     });
+    const run = work.then((ran) => ran.settled);
 
-    const tail = run.catch(() => {});
-    this.queues.set(host.agentId, tail);
+    // Steers left undelivered run before any later queued turn, in the order
+    // they were accepted.
+    const tail = work
+      .then((ran) => this.runLeftovers(host, ran.leftovers, epoch))
+      .catch(() => {});
+    this.queues.set(agentId, tail);
     void tail.then(() => {
-      if (this.queues.get(host.agentId) === tail) {
-        this.queues.delete(host.agentId);
+      this.scheduled.set(agentId, (this.scheduled.get(agentId) ?? 1) - 1);
+
+      if (this.queues.get(agentId) === tail) {
+        this.queues.delete(agentId);
+        this.end(agentId);
       }
     });
     this.turns.set(id, run);
@@ -678,25 +907,215 @@ export class AxonEngine {
     return run;
   }
 
-  private async run(host: AxonHost, turn: Turn, aborted: boolean) {
+  private async runLeftovers(
+    host: AxonHost,
+    leftovers: Array<Steer>,
+    epoch: number,
+  ) {
+    const pending = [...leftovers];
+
+    for (let steer = pending.shift(); steer; steer = pending.shift()) {
+      const work = this.run(
+        host,
+        steer.turn,
+        epoch !== this.epoch(host.agentId),
+      );
+      steer.resolve(work.then((ran) => ran.settled));
+      const ran = await work.catch(() => undefined);
+      pending.push(...(ran?.leftovers ?? []));
+    }
+  }
+
+  private async run(
+    host: AxonHost,
+    turn: Turn,
+    aborted: boolean,
+  ): Promise<Ran> {
     if (this.closed) {
       throw new Error("Runtime is closed");
     }
 
-    const live: Live = { aborted };
+    const live: Live = {
+      aborted,
+      steers: [],
+      delivered: new Map(),
+      calls: new Map(),
+    };
     this.live.set(host.agentId, live);
+    this.reset(host.agentId, true);
+
+    let result: Conversed;
 
     try {
-      const result = live.aborted
-        ? stopped()
-        : await this.converse(host, turn, live);
+      result = live.aborted ? stopped() : await this.converse(host, turn, live);
+    } catch (error) {
+      for (const steer of live.steers) {
+        steer.reject(error);
+      }
 
-      return await this.publish(host, turn, result);
+      throw error;
     } finally {
+      live.closed = true;
+
       if (this.live.get(host.agentId) === live) {
         this.live.delete(host.agentId);
       }
     }
+
+    // Each reply is published and settled on its own: one failed write
+    // must not fail a reply that is already saved, nor the steers after it.
+    const settled = this.publish(host, turn, result);
+    await settled.catch(() => {});
+    const leftovers: Array<Steer> = [];
+
+    for (const steer of live.steers) {
+      if (!(await steer.sent)) {
+        continue;
+      }
+      const delivered = result.steered?.get(steer);
+
+      if (!delivered && result.outcome === "completed") {
+        leftovers.push(steer);
+        continue;
+      }
+
+      const published = this.publish(
+        host,
+        steer.turn,
+        delivered ?? {
+          ...stopped(),
+          outcome: result.outcome,
+          error: result.error,
+        },
+      );
+      await published.then(
+        (record) => steer.resolve(record),
+        (error: unknown) => steer.reject(error),
+      );
+    }
+
+    return { settled, leftovers };
+  }
+
+  private reset(agentId: string, text: boolean) {
+    const activity = this.activities.get(agentId);
+
+    if (!activity) {
+      return;
+    }
+
+    if (text) {
+      activity.text = "";
+    }
+    activity.tools.clear();
+    activity.struggling = false;
+    this.changed(agentId);
+  }
+
+  private observe(live: Live, agentId: string, notification: unknown) {
+    const activity = this.activities.get(agentId);
+    const event = rootEvent.safeParse(notification).data;
+
+    if (!activity || !event) {
+      return;
+    }
+
+    if (event.kind === "delta") {
+      const delta = deltaData.safeParse(event.data).data;
+
+      if (delta?.kind !== "text") {
+        return;
+      }
+      activity.text += delta.text;
+      activity.struggling = false;
+    } else if (event.kind === "assistant" || event.kind === "retry") {
+      activity.text = "";
+    } else if (event.kind === "tool_start" || event.kind === "tool_end") {
+      const tool = toolData.safeParse(event.data).data;
+
+      if (!tool?.call) {
+        return;
+      }
+
+      if (event.kind === "tool_start") {
+        activity.tools.set(tool.call.call_id, {
+          name: tool.call.name,
+          args: tool.call.args,
+        });
+        activity.struggling = false;
+      } else {
+        activity.tools.delete(tool.call.call_id);
+        activity.struggling ||= tool.message?.is_error === true;
+      }
+    } else if (event.kind === "delivered") {
+      const delivered = deliveredData.safeParse(event.data).data;
+
+      if (delivered?.entry_id && delivered.metadata) {
+        live.delivered.set(delivered.metadata.requestId, delivered.entry_id);
+      }
+
+      return;
+    } else {
+      return;
+    }
+
+    this.changed(agentId);
+  }
+
+  private callClientTool(
+    axon: AxonProcess,
+    live: Live,
+    agentId: string,
+    toolset: AxonToolset | undefined,
+    notification: unknown,
+  ) {
+    const cancelled = clientToolCancelled.safeParse(notification).data;
+
+    if (cancelled) {
+      const call = live.calls.get(cancelled.id);
+
+      if (call && this.activities.get(agentId)?.tools.delete(call.callId)) {
+        this.changed(agentId);
+      }
+      call?.controller.abort();
+      return;
+    }
+
+    const call = clientToolCall.safeParse(notification).data;
+
+    if (!call || !toolset) {
+      return;
+    }
+
+    const controller = new AbortController();
+    live.calls.set(call.id, { controller, callId: call.call_id });
+    const activity = this.activities.get(agentId);
+    activity?.tools.set(call.call_id, {
+      name: call.name,
+      args: call.arguments,
+    });
+    this.changed(agentId);
+
+    void toolset
+      .call(call.name, call.arguments ?? {}, controller.signal)
+      .catch((error: unknown) => ({
+        content: [{ type: "text" as const, text: errorText(error) }],
+        is_error: true,
+      }))
+      .then((result) =>
+        controller.signal.aborted
+          ? undefined
+          : axon.request("client_tool_result", {
+              operation_id: call.operation_id,
+              id: call.id,
+              content: result.content,
+              is_error: result.is_error,
+            }),
+      )
+      .catch(() => {})
+      .finally(() => {
+        live.calls.delete(call.id);
+      });
   }
 
   private storage(agentId: string) {
@@ -785,6 +1204,12 @@ export class AxonEngine {
         throw error;
       } finally {
         live.process = undefined;
+        live.closed = true;
+
+        for (const call of live.calls.values()) {
+          call.controller.abort();
+        }
+        this.reset(host.agentId, false);
         await axon.shutdown().catch(() => axon.kill());
       }
     } finally {
@@ -814,19 +1239,34 @@ export class AxonEngine {
       });
     }
 
-    await axon.request("set_tools", {
-      builtins: guest ? GUEST_BUILTINS : [],
-      tools: [],
+    const toolset = await host.tools?.();
+    const watching = axon.onNotification((notification) => {
+      this.observe(live, host.agentId, notification);
+      this.callClientTool(axon, live, host.agentId, toolset, notification);
     });
 
-    await this.options.settings.set(axonSessionKey(host.agentId), {
-      sessionId: axon.sessionId,
-      syncedThrough: sync.through ?? null,
-    });
+    try {
+      await axon.request("set_tools", {
+        builtins: guest ? GUEST_BUILTINS : [],
+        tools: toolset?.declarations ?? [],
+      });
 
-    if (live.aborted) {
-      return stopped();
+      await this.options.settings.set(axonSessionKey(host.agentId), {
+        sessionId: axon.sessionId,
+        syncedThrough: sync.through ?? null,
+      });
+
+      return live.aborted ? stopped() : await this.prompt(axon, turn, live);
+    } finally {
+      watching();
     }
+  }
+
+  private async prompt(
+    axon: AxonProcess,
+    turn: Turn,
+    live: Live,
+  ): Promise<Conversed> {
     live.prompted = true;
     const committed = committedEntry(axon);
 
@@ -855,6 +1295,7 @@ export class AxonEngine {
       }
 
       const finished = operation ? await axon.finished(operation) : undefined;
+      live.closed = true;
       const userEntry = reply.entry_id ?? committed.current();
 
       if (!userEntry) {
@@ -869,25 +1310,18 @@ export class AxonEngine {
         };
       }
 
-      const summary = summarize(await turnHistory(axon, userEntry));
-      const outcome: Outcome =
-        finished?.outcome ??
-        (summary.stop === "aborted" || axon.state["aborted"] === true
-          ? "aborted"
-          : summary.stop === "error" || !summary.stop
-            ? "failed"
-            : "completed");
+      const steered = new Map<Steer, Conversed>();
 
-      return {
-        outcome,
-        error:
-          finished && finished.error !== null
-            ? errorText(finished.error)
-            : undefined,
-        text: summary.text,
-        tools: summary.tools,
-        entryIds: summary.entryIds,
-      };
+      for (const steer of live.steers) {
+        const entryId = live.delivered.get(steer.turn.requestId);
+
+        if ((await steer.sent) && entryId) {
+          const own = await segment(axon, entryId, finished);
+          steered.set(steer, { ...own, entryIds: [entryId, ...own.entryIds] });
+        }
+      }
+
+      return { ...(await segment(axon, userEntry, finished)), steered };
     } finally {
       committed.stop();
     }

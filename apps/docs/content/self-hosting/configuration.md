@@ -162,15 +162,18 @@ Axon is an experimental engine for bot chat turns. It's off unless you set both 
 - `CRUMBLE_AXON_BIN`: the path to an `axon` binary on the server.
 - `CRUMBLE_AXON_AGENTS`: the IDs of the bots that use it, separated by commas.
 
-A listed bot answers each chat message in a short-lived `axon rpc` process and then stops it.
+A listed bot runs a short-lived `axon rpc` process for each turn. The chat shows its activity and streams replies.
+A text message you send while the bot works can redirect the current turn. If Axon can’t accept the message,
+Crumble queues it for the next turn. Messages with images always queue while a turn is active.
 Its chat stays in its Pi store: the owner's message and Axon's reply are written there, so the transcript,
 history search, and message gateways work as before. The first Axon turn of a bot gives Axon the bot's earlier
 Pi chat; later turns give it what happened on Pi in between. Axon keeps its own session under
 `users/USER_ID/agents/axon/BOT_ID/` in `CRUMBLE_DATA_DIR`.
 
-On Axon, a bot can use only its own workspace (reading, writing, and editing files, and running commands).
-Memory edits, web search, MCP servers, jobs, messaging, and schedules aren't available there, and replies appear
-when the turn finishes instead of streaming.
+Axon works directly in the bot’s workspace. It can read, write, and edit files and run commands.
+Depending on the bot’s configuration, it can also edit memory, search chat history, search the web,
+inspect events, manage schedules, and call supported MCP tools.
+Coding jobs, desktop control, and sending workspace files to the chat aren’t available on Axon.
 
 Unsupported cases stop the message with an error instead of answering on Pi:
 

@@ -95,7 +95,8 @@ export const botsReads = (context: BotsContext, lookup: BotsLookup) => {
       ...read,
       agentId: owner.id,
       conversation: found,
-      working: workingOf(read.status, read.partial, read.messages),
+      working:
+        read.working ?? workingOf(read.status, read.partial, read.messages),
       error: latest?.status === "failed" ? latest.error : null,
     };
   });

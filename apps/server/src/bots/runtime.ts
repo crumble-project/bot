@@ -56,6 +56,10 @@ import {
   markAxonUnknown,
 } from "../axon/engine";
 import type { AxonHost, AxonOptions } from "../axon/engine";
+import { axonToolset } from "../axon/client-tools";
+import type { AxonToolset } from "../axon/client-tools";
+import { activityWorking } from "./working";
+import type { Working } from "./working";
 import type { JsonObject } from "../axon/rpc";
 import { SOMA_PROVIDER } from "../providers/soma/adapter";
 import { SOMA_URL_ENV } from "../providers/soma/client";
@@ -113,6 +117,7 @@ export type RuntimeCallbacks = ProfileFiles & {
   ) => Effect.Effect<Set<string>>;
   extensions: (agent: Agent) => Array<Extension> | Promise<Array<Extension>>;
   axon?: AxonOptions | undefined;
+  axonTools?: (agent: Agent) => Promise<AxonToolset | undefined>;
   env?: (
     agent: Agent,
     target: EnvTarget,
@@ -129,6 +134,7 @@ export type RuntimeSnapshot = {
   hasMore: boolean;
   oldestEntryId: string | null;
   status: "idle" | "running";
+  working?: Working;
   updatedAt: number;
 };
 
@@ -753,12 +759,33 @@ export class AgentRuntime {
   }
 
   private axonHost(agent: Agent, conversation: Conversation): AxonHost {
+    const tools = this.callbacks.axonTools;
+
     return {
       agentId: agent.id,
       conversation,
       model: { provider: agent.provider, model: agent.model },
       config: () => this.axonConfig(agent),
+      tools: () => (tools ? tools(agent) : this.axonTools(agent, conversation)),
     };
+  }
+
+  private async axonTools(
+    agent: Agent,
+    conversation: Conversation,
+  ): Promise<AxonToolset> {
+    const record = await this.open(agent);
+    const installed = await this.installExtensions(record, agent);
+
+    record.snapshots.set(conversation.id, { ...agent });
+
+    return axonToolset(
+      [
+        ...record.files,
+        ...installed.flatMap((extension) => extension.tools ?? []),
+      ],
+      { conversationId: conversation.id },
+    );
   }
 
   private async axonConfig(agent: Agent): Promise<JsonObject> {
@@ -897,10 +924,14 @@ export class AgentRuntime {
         )
       : await readTranscript(harness, agent.id, options);
 
+    const axon = await this.axonActivity(harness, agent.id, conversation.id);
     const view = await conversation.viewState(BACKGROUND_CONTEXT);
 
     try {
       const live = view.value.docs["pi.live"] as LiveState | undefined;
+      const partial = axon
+        ? axon.text
+        : contentText(live?.generation?.message?.content);
 
       const messages = await visibleMessages(
         harness,
@@ -913,16 +944,28 @@ export class AgentRuntime {
         ...transcript,
         messages: await this.currentFiles(agent.id, messages),
         live: publicLive(live),
-        partial: options.partial
-          ? contentText(live?.generation?.message?.content)
-          : "",
+        partial: options.partial ? partial : "",
         usage: view.value.docs["pi.usage"],
-        status: live?.run ? "running" : "idle",
+        status: live?.run || axon ? "running" : "idle",
+        ...(axon && { working: activityWorking(axon) }),
         updatedAt: Date.now(),
       };
     } finally {
       view.dispose();
     }
+  }
+
+  private async axonActivity(
+    harness: Harness,
+    agentId: string,
+    conversationId: ConversationId,
+  ) {
+    const activity = this.axon?.activity(agentId);
+
+    return activity &&
+      conversationId === (await harness.root(BACKGROUND_CONTEXT)).id
+      ? activity
+      : undefined;
   }
 
   async history(agent: Agent, options: HistoryOptions = {}) {
@@ -1010,23 +1053,53 @@ export class AgentRuntime {
     callback: RuntimeWatch,
     options: SnapshotOptions = {},
   ): Promise<() => Promise<void>> {
-    const stream = await watchEvents(
-      (await this.open(agent)).harness,
-      localConversationId(agent.id, conversationId),
-      BACKGROUND_CONTEXT,
-    );
+    const { harness } = await this.open(agent);
+    const localId = localConversationId(agent.id, conversationId);
+    const stream = await watchEvents(harness, localId, BACKGROUND_CONTEXT);
+    const send = async () =>
+      callback(await this.snapshot(agent, conversationId, options));
+    let stopped = false;
+    // Every snapshot, from the event stream or from Axon, goes through one
+    // queue: a snapshot is read only after the previous callback finished, so
+    // an older one can never arrive last. Requests made while one waits share
+    // it, since it reads the state after all of them.
+    let tail: Promise<void> = Promise.resolve();
+    let queued: Promise<void> | undefined;
+
+    const refresh = () => {
+      if (!queued) {
+        const next = tail.then(() => {
+          queued = undefined;
+          return stopped ? undefined : send();
+        });
+        queued = next;
+        tail = next.catch(() => {});
+      }
+
+      return queued;
+    };
+
+    const root = this.axon && (await harness.root(BACKGROUND_CONTEXT));
+    const unsubscribe =
+      this.axon && root?.id === localId
+        ? this.axon.subscribe(agent.id, () => {
+            void refresh().catch(() => {});
+          })
+        : () => {};
+    const stop = async () => {
+      stopped = true;
+      unsubscribe();
+      await stream.stop();
+    };
 
     try {
-      await callback(await this.snapshot(agent, conversationId, options));
-      stream.start(async () =>
-        callback(await this.snapshot(agent, conversationId, options)),
-      );
+      await refresh();
+      // The stream waits for each delivery, so its flow control still holds.
+      stream.start(refresh);
 
-      return async () => {
-        await stream.stop();
-      };
+      return stop;
     } catch (error) {
-      await stream.stop();
+      await stop();
       throw error;
     }
   }

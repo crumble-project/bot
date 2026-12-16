@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Experimental: run selected bots' chat turns on Axon with `CRUMBLE_AXON_BIN` and `CRUMBLE_AXON_AGENTS`. Pi stays the default and keeps the chat: Axon-era messages and replies are written to the bot's Pi store, so the transcript, history search, message gateways, and a later switch back to Pi keep them. On Axon, a bot has only its workspace tools. Non-Soma providers, an unresumable Axon session, and Axon messages found after Axon is turned off fail with an error instead of running on Pi.
+- Experimental: run selected bots' chat turns on Axon with `CRUMBLE_AXON_BIN` and `CRUMBLE_AXON_AGENTS`. Pi stays the default and keeps the chat: Axon-era messages and replies are written to the bot's Pi store, so the transcript, history search, message gateways, and a later switch back to Pi keep them. Axon bots stream replies, show activity, accept mid-turn text corrections, and use supported Crumble tools alongside their workspace tools. Non-Soma providers, an unresumable Axon session, and Axon messages found after Axon is turned off fail with an error instead of running on Pi.
 
 - Bots can declare the packages their workspace keeps with the `workspace_packages` tool: nixpkgs attribute names, resolved in the template's pinned nixpkgs. The workspace builds the set into a Nix profile and switches to it without a restart, so running work goes on; a set that doesn't build changes nothing. The server keeps each bot's set in `workspace-packages/` in the account's data directory and installs it again when a workspace starts with a fresh system, such as after a template update or a lost root disk. The workspace template's guest contract is now 2: a template built elsewhere must be rebuilt.
 
