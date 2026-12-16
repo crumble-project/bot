@@ -20,7 +20,7 @@ import { afterEach, expect, test } from "bun:test";
 import { agentInput } from "../contract/agents";
 import type { Agent } from "../contract/agents";
 import { defaultAvatarDefinition } from "../contract/avatar";
-import { agentRuntime } from "../../test/support/runtime";
+import { agentRuntime, closeAgentRuntimes } from "../../test/support/runtime";
 import type { AgentRuntime } from "../bots/runtime";
 import { formatEntryId } from "../shared/entry-ids";
 import { axonSessionKey } from "./engine";
@@ -36,7 +36,8 @@ const axonTest = available ? test : test.skip;
 
 const directories: Array<string> = [];
 
-afterEach(() => {
+afterEach(async () => {
+  await closeAgentRuntimes();
   for (const directory of directories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }

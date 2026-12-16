@@ -12,7 +12,12 @@ import { startScriptedSomaServer } from "./scripted-soma";
 const open = new Set<AgentRuntime>();
 const tempDirs: Array<string> = [];
 
-afterEach(async () => {
+// Bun evaluates this module once per process, so this hook is registered only
+// in the first test file that imports it. A file that deletes a runtime's data
+// directory itself must call closeAgentRuntimes() first.
+afterEach(closeAgentRuntimes);
+
+export async function closeAgentRuntimes() {
   for (const runtime of open) {
     await runtime.close().catch(() => {});
   }
@@ -20,7 +25,7 @@ afterEach(async () => {
   for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
   }
-});
+}
 
 export function agentRuntime(
   callbacks: Partial<RuntimeCallbacks> = {},

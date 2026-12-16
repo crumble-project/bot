@@ -26,7 +26,8 @@ const axonTest = existsSync(LOCAL_AXON_BIN) ? test : test.skip;
 const cleanups: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0)) {
+  // Last in, first out: the runtime closes before its data directory goes.
+  for (const cleanup of cleanups.splice(0).reverse()) {
     await cleanup();
   }
 });
