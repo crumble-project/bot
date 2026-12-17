@@ -161,9 +161,10 @@ Each turn runs in a short-lived `axon rpc` process. The chat shows its activity 
 A text message you send while the bot works can redirect the current turn. If Axon can’t accept the message,
 Crumble queues it for the next turn. Messages with images always queue while a turn is active.
 While the turn waits for a tool, a text message first goes to a separate, short-lived Axon process.
-It sees only that message, can't use builtins, and can use only reading tools: profile files, chat history, and web search and extraction.
-If the message is a question that stands on its own, that process answers it at once.
-Otherwise, for example for a correction or a new task, the message goes to the current turn as before.
+To decide, it sees that message, the request the turn is working on, and the last four chat messages before that request, each shortened.
+It doesn't see the turn's tool calls or their results, can't use builtins, and can use only reading tools: profile files, chat history, and web search and extraction.
+Only a message that's clearly a standalone question, unrelated to the current work, gets an answer from that process at once.
+Any other message goes to the current turn as before, for example a correction, an addition, a new task, or a message that process isn't sure about.
 
 ### Upgrade from Pi chat
 

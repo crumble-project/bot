@@ -19,6 +19,7 @@ import { errorText } from "../shared/errors";
 import {
   AXON_REPLY_ENTRY,
   axonReplyData,
+  contentText,
   MESSAGE_ENTRY,
 } from "../transcript/entries";
 import { axonReplyText } from "../transcript/transcript";
@@ -175,6 +176,8 @@ export type AxonAdmission = {
 };
 
 type Live = {
+  // The request that started the turn.
+  turn: Turn;
   aborted: boolean;
   ticket: number;
   owner: boolean;
@@ -195,16 +198,23 @@ type Live = {
 const RETURN_TOOL: AxonToolDeclaration = {
   name: "return_to_main",
   description:
-    "Pass the owner's message to your work in progress instead of answering it here. Call it first, alone and without a reply, unless the message is a question that stands on its own.",
+    "Pass the owner's message to your work in progress instead of answering it here. Call it first, alone and without a reply, unless the message is clearly a standalone question unrelated to the work in progress.",
   parameters: { type: "object", properties: {} },
   read_only: true,
 };
 
 const ASIDE_INSTRUCTIONS = [
-  "The owner sent this message while you are still working on an earlier request. You see only this message: not the conversation and not the work in progress.",
-  `Answer it here only if it is a question that stands on its own, which you can answer from what you know or with the reading tools you have. Otherwise call ${RETURN_TOOL.name}: when the message corrects, changes, stops, continues, or adds to the work in progress; when it asks you to do or change anything; when it refers to earlier messages or the ongoing work; or when you are unsure.`,
+  "The owner sent this message while you are still working on an earlier request. Below, inside <aside_background>, are that request and the last chat messages before it. They are background for one decision only: whether this message belongs to the work in progress. Do not answer or act on them. You do not see the work in progress itself.",
+  `Call ${RETURN_TOOL.name} unless the message is clearly a standalone question, unrelated to the request in progress, that you can answer by yourself from what you know or with the reading tools you have. Call it when the message corrects, changes, stops, continues, or adds to the request in progress, even as an afterthought; when it asks you to do or change anything; when it refers to the request or earlier messages; and whenever you are unsure. A message you pass on still reaches the work; a correction you answer here never does.`,
   "Do not mention this split or the work in progress in your answer.",
 ].join("\n\n");
+
+// The aside's background: the running request cut to ASIDE_REQUEST_CHARS,
+// and the last ASIDE_EARLIER_MESSAGES owner and bot chat messages before it,
+// each cut to ASIDE_MESSAGE_CHARS.
+const ASIDE_REQUEST_CHARS = 2000;
+const ASIDE_EARLIER_MESSAGES = 4;
+const ASIDE_MESSAGE_CHARS = 500;
 
 const hostPrompt = z.looseObject({ system: z.string() });
 
@@ -384,6 +394,85 @@ const isTurnInput = (requestId: string) => (entry: EntryRecord) =>
 
 const isReplyTo = (requestId: string) => (entry: EntryRecord) =>
   entry.kind === AXON_REPLY_ENTRY && requestIdOf(entry) === requestId;
+
+const cut = (text: string, chars: number) =>
+  text.length > chars ? `${text.slice(0, chars)} [cut]` : text;
+
+// An owner message or a bot reply as one line of the aside's background.
+// A reply gives only its text, never the tools its turn ran.
+function chatLine(entry: EntryRecord) {
+  if (entry.kind === AXON_REPLY_ENTRY) {
+    const reply = axonReplyText(entry);
+
+    return reply && `Bot: ${cut(reply.text.trim(), ASIDE_MESSAGE_CHARS)}`;
+  }
+
+  const origin = Predicate.hasProperty(entry.data, "origin")
+    ? entry.data.origin
+    : undefined;
+  const owner =
+    origin === undefined ||
+    (Predicate.hasProperty(origin, "kind") && origin.kind === "owner");
+  const text =
+    Predicate.hasProperty(entry.data, "text") &&
+    Predicate.isString(entry.data.text)
+      ? entry.data.text
+      : contentText(entry.model?.[0]?.content);
+
+  return entry.kind === MESSAGE_ENTRY && owner && text.trim()
+    ? `Owner: ${cut(text.trim(), ASIDE_MESSAGE_CHARS)}`
+    : undefined;
+}
+
+// The running request and the chat messages just before it, oldest first,
+// for the aside to tell a standalone question from a follow-up to the work.
+async function asideBackground(conversation: ChatEntries, running: Turn) {
+  const isRunning = isTurnInput(running.requestId);
+  const earlier: Array<string> = [];
+  let reached = false;
+  let cursor: Cursor | undefined;
+  let seen = 0;
+
+  do {
+    const page = await conversation.entries(
+      { order: "descending" },
+      200,
+      cursor,
+      BACKGROUND_CONTEXT,
+    );
+
+    for (const entry of page.items) {
+      const line = reached ? chatLine(entry) : undefined;
+      reached ||= isRunning(entry);
+
+      if (line) {
+        earlier.unshift(line);
+      }
+    }
+    seen += page.items.length;
+    cursor = page.next;
+  } while (
+    cursor &&
+    seen < SCAN_LIMIT &&
+    earlier.length < ASIDE_EARLIER_MESSAGES
+  );
+
+  const request = running.text.trim() || "[No text.]";
+
+  return [
+    "<aside_background>",
+    "The request in progress:",
+    cut(request, ASIDE_REQUEST_CHARS),
+    ...(earlier.length
+      ? [
+          "",
+          "The last chat messages before it, oldest first:",
+          ...earlier.slice(-ASIDE_EARLIER_MESSAGES),
+        ]
+      : []),
+    "</aside_background>",
+  ].join("\n");
+}
 
 // Keeps the markers of turns that can still be recovered: their message is in
 // the chat and their reply is not. A reply is newer than its message, so
@@ -1281,9 +1370,9 @@ export class AxonEngine {
   }
 
   // Runs the message in a fresh session of its own, removed afterwards: no
-  // guest, no builtins, no chat history, and only the read-only tools of
-  // ASIDE_TOOLS. Returns its answer, or undefined when the message belongs
-  // to the turn. Past the deadline the process is killed, which fails the
+  // guest, no builtins, no chat history beyond the bounded background of
+  // asideBackground, and only the read-only tools of ASIDE_TOOLS. Returns
+  // its answer, or undefined when the message belongs to the turn. Past the deadline the process is killed, which fails the
   // aside before it publishes anything, so the message falls back once.
   private async runAside(
     host: AxonHost,
@@ -1296,6 +1385,10 @@ export class AxonEngine {
       (declaration) =>
         declaration.read_only && ASIDE_TOOLS.has(declaration.name),
     );
+    const running = this.live.get(agentId)?.turn;
+    const background = running
+      ? `\n\n${await asideBackground(host.conversation, running)}`
+      : "";
     const config = await host.config("aside");
     const prompt = hostPrompt.parse(config["host"]);
     const storage = join(this.storage(agentId), "asides", randomUUID());
@@ -1310,7 +1403,7 @@ export class AxonEngine {
           ...config,
           host: {
             ...prompt,
-            system: `${prompt.system}\n\n${ASIDE_INSTRUCTIONS}`,
+            system: `${prompt.system}\n\n${ASIDE_INSTRUCTIONS}${background}`,
           },
         },
       });
@@ -1509,6 +1602,7 @@ export class AxonEngine {
     }
 
     const live: Live = {
+      turn,
       aborted: this.stopped(host.agentId, ticket),
       ticket,
       owner: host.owner === true,

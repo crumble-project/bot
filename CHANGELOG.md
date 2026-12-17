@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A text message sent while a turn waits for a tool now goes to the turn unless it's clearly a standalone question. The separate process that answers such questions now sees the request in progress and the last few chat messages before it, so a follow-up such as "also check X" reaches the work instead of being answered on the side.
+
 - Web chat shows **Sending…** immediately when you message an idle bot.
 
 - Stop now covers chat messages still being prepared. Recovery checks for uncertain dispatches before repeating an interrupted request. Chat synchronization reads incremental history when possible, preserves complete UTF-8 characters, and rejects late legacy compactions that would hide newer messages.

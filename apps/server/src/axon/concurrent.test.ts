@@ -332,8 +332,14 @@ const READ_TOOL: AxonToolDeclaration = {
 
 type Launched = {
   storage: string;
+  // The host system prompt the process was started with.
+  system: string;
   requests: Array<{ method: string; params: JsonObject }>;
 };
+
+const launchSystem = z.object({
+  host: z.looseObject({ system: z.string() }),
+});
 
 // What an aside asked of Axon: its tools and its prompt, and any history or
 // steer, which it must never send.
@@ -416,7 +422,11 @@ function asideRuntime(script: {
     },
     start: async (launch) => {
       const process = await startAxon(launch);
-      const launched: Launched = { storage: launch.storageDir, requests: [] };
+      const launched: Launched = {
+        storage: launch.storageDir,
+        system: launchSystem.parse(launch.config).host.system,
+        requests: [],
+      };
       const execution = launch.storageDir.includes("asides") ? "aside" : "turn";
       launches.push(launched);
       if (execution === "turn") {
@@ -581,11 +591,23 @@ axonTest(
     expect(await runtime.response(agent, conversation, correction)).toEqual([
       "Deployed to staging.",
     ]);
+    // The handed-back correction published no aside answer of its own.
+    const replies = (await runtime.history(agent)).messages
+      .filter((message) => message.role === "assistant")
+      .map((message) => message.content);
+    expect(replies).toEqual([
+      "You have a 10:00 standup with Sam.",
+      "Deployed to staging.",
+    ]);
 
-    // Each aside got the original message alone, no builtins and only the
-    // read-only tools; it sent no history and no steer, and its storage is
-    // gone.
+    // Each aside got the original message as its prompt, with the running
+    // request as background, no builtins and only the read-only tools; it
+    // sent no history and no steer, and its storage is gone.
     const asides = asidesOf(launches);
+    expect(asides.map(({ system }) => system.includes(DEPLOY))).toEqual([
+      true,
+      true,
+    ]);
     expect(asides.map(asked)).toEqual([
       [
         ["set_tools", [], [READ_TOOL.name, "return_to_main"]],
@@ -600,6 +622,148 @@ axonTest(
       false,
       false,
     ]);
+  },
+);
+
+axonTest(
+  "an aside decides with the running request and the last few chat messages before it, each cut short, as background",
+  async () => {
+    const LONG_REPLY = `Long notes: ${"lorem ipsum ".repeat(1000)}END-OF-REPLY`;
+    const RUNNING = `Deploy the site. ${"Also check every link. ".repeat(200)}END-OF-REQUEST`;
+    const { agent, runtime, gate, held, steered, launches } = asideRuntime({
+      turns: [
+        [text("Reply one.")],
+        [text("Reply two.")],
+        [text(LONG_REPLY)],
+        [
+          call("w1", WORKSPACE_TOOL.name, { command: "deploy" }),
+          text("Deployed to staging."),
+        ],
+      ],
+      asides: [[call("r1", "return_to_main", {}), text("Never sent.")]],
+      readFile: async () => CALENDAR_RESULT,
+    });
+    const conversation = await runtime.openChat(agent);
+
+    for (const [index, message] of [
+      "First request.",
+      "Second request.",
+      "Third request.",
+    ].entries()) {
+      const earlier = await runtime.submit(
+        agent,
+        conversation,
+        message,
+        `request-earlier-${index}`,
+      );
+      expect((await runtime.wait(earlier, agent)).status).toBe("done");
+    }
+
+    const deploy = await runtime.submit(
+      agent,
+      conversation,
+      RUNNING,
+      "request-deploy",
+    );
+    await held.fired;
+    const correction = await runtime.submit(
+      agent,
+      conversation,
+      CORRECTION,
+      "request-correction",
+    );
+    await steered.fired;
+    gate.fire(WORKSPACE_RESULT);
+    expect((await runtime.wait(deploy, agent)).status).toBe("done");
+    expect((await runtime.wait(correction, agent)).status).toBe("done");
+
+    const [turn] = launches;
+    const [aside] = asidesOf(launches);
+    if (!turn || !aside) {
+      return expect.unreachable("no turn or no aside was started");
+    }
+    expect(aside.system.startsWith(turn.system)).toBe(true);
+    const background = aside.system.slice(turn.system.length);
+
+    expect(background).toContain("Deploy the site. Also check every link.");
+    expect(background).not.toContain("END-OF-REQUEST");
+    expect(background).toContain("Second request.");
+    expect(background).toContain("Reply two.");
+    expect(background).toContain("Third request.");
+    expect(background).toContain("Long notes: lorem ipsum");
+    expect(background).not.toContain("END-OF-REPLY");
+    expect(background).not.toContain("First request.");
+    expect(background).not.toContain("Reply one.");
+    expect(background.length).toBeLessThan(6000);
+  },
+);
+
+axonTest(
+  "an aside's background carries no tool call or tool result, of the running turn or of earlier ones",
+  async () => {
+    const FILE_CONTENTS = "FILE-CONTENTS-MARKER";
+    const { agent, runtime, gate, held, steered, launches } = asideRuntime({
+      turns: [
+        [
+          call("e1", READ_TOOL.name, { path: "earlier-marker.md" }),
+          text("Earlier reply."),
+        ],
+        [
+          call("r1", READ_TOOL.name, { path: "running-marker.md" }),
+          call("w1", WORKSPACE_TOOL.name, { command: "deploy-marker" }),
+          text("Deployed to staging."),
+        ],
+      ],
+      asides: [[call("a1", "return_to_main", {}), text("Never sent.")]],
+      readFile: async () => FILE_CONTENTS,
+    });
+    const conversation = await runtime.openChat(agent);
+
+    const earlier = await runtime.submit(
+      agent,
+      conversation,
+      "Read my notes.",
+      "request-earlier",
+    );
+    expect((await runtime.wait(earlier, agent)).status).toBe("done");
+    const deploy = await runtime.submit(
+      agent,
+      conversation,
+      DEPLOY,
+      "request-deploy",
+    );
+    await held.fired;
+    const correction = await runtime.submit(
+      agent,
+      conversation,
+      CORRECTION,
+      "request-correction",
+    );
+    await steered.fired;
+    gate.fire(WORKSPACE_RESULT);
+    expect((await runtime.wait(deploy, agent)).status).toBe("done");
+    expect((await runtime.wait(correction, agent)).status).toBe("done");
+
+    const [turn] = launches;
+    const [aside] = asidesOf(launches);
+    if (!turn || !aside) {
+      return expect.unreachable("no turn or no aside was started");
+    }
+    const background = aside.system.slice(turn.system.length);
+
+    expect(background).toContain(DEPLOY);
+    expect(background).toContain("Read my notes.");
+    expect(background).toContain("Earlier reply.");
+    for (const leak of [
+      FILE_CONTENTS,
+      "earlier-marker",
+      "running-marker",
+      "deploy-marker",
+      READ_TOOL.name,
+      WORKSPACE_TOOL.name,
+    ]) {
+      expect(background).not.toContain(leak);
+    }
   },
 );
 
