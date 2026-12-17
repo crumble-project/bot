@@ -64,7 +64,7 @@ import {
   rootDiskPath,
 } from "./workspace-template";
 
-const DISK_MIB = 8192;
+const DISK_MIB = 64 * 1024;
 
 const MACHINE_SUFFIX = ".nixos";
 
