@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Web chat shows **Sending…** immediately when you message an idle bot.
+
 - Stop now covers chat messages still being prepared. Recovery checks for uncertain dispatches before repeating an interrupted request. Chat synchronization reads incremental history when possible, preserves complete UTF-8 characters, and rejects late legacy compactions that would hide newer messages.
 - The Usage page reports Axon measurements and flags missing totals. The API now marks manual compaction, legacy snapshot fields and unsupported chat inference settings as deprecated.
 

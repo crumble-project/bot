@@ -169,6 +169,9 @@ function ChatTranscript({
   running: boolean;
   error: ChatSnapshot["error"];
 }) {
+  const sending = conversation.outgoing.some(
+    (message) => message.state === "sending",
+  );
   const chat: CardChat = {
     botId: bot.id,
     botName: bot.name,
@@ -194,9 +197,15 @@ function ChatTranscript({
           />
         )}
       />
-      {running && (
+      {(running || sending) && (
         <MessageScrollerItem messageId="typing" className={ARRIVAL}>
-          <WorkingStatus bot={bot} />
+          {running ? (
+            <WorkingStatus bot={bot} />
+          ) : (
+            <span role="status" className="text-sm text-muted-foreground">
+              Sending…
+            </span>
+          )}
         </MessageScrollerItem>
       )}
       {error && !running && <ChatFailure error={error} />}
