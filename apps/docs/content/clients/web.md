@@ -43,6 +43,11 @@ page, or settings section, creates a bot, and switches the theme. To search
 inside conversations, ask a bot. It
 [searches its transcripts](/concepts/chats#searching-the-transcript) for you.
 
+## Chat feedback
+
+When you send a message to an idle bot, **Sending…** appears below your message.
+Once the bot starts, the chat shows its activity, such as **Thinking…** or **Writing…**.
+
 ## Bot desktop
 
 On a server with a bot desktop, the bot's details panel has a **Desktop**

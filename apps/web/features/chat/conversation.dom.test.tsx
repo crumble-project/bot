@@ -224,12 +224,13 @@ const loadChat = async () => {
   return ChatView;
 };
 
-test("a bot reply being sent shows what it answers", async () => {
+test("a bot reply shows its context and progress before the first status update", async () => {
   await render(
     "/bots/bot",
     new Map<string, Answer>([
       ["/v1/agents", Response.json([bot])],
       ["/v1/agents/bot/chat", Response.json(chatSnapshot("idle"))],
+      ["/v1/agents/bot/messages", Response.json({})],
     ]),
     loadChat,
     async (container) => {
@@ -246,6 +247,7 @@ test("a bot reply being sent shows what it answers", async () => {
       });
 
       expect(container.textContent).toContain("My answer");
+      expect(container.textContent).toContain("Sending…");
 
       expect(container.textContent?.split("The original")).toHaveLength(3);
 
@@ -318,6 +320,7 @@ test("a message that may have arrived can be retried without restoring the compo
       await sendInChat(container, "Maybe arrived");
 
       await waitFor(shows(container, "Maybe arrivedNot sent"));
+      expect(container.textContent).not.toContain("Sending…");
       expect(container.querySelector("textarea")!.value).toBe("");
       const retry = [...container.querySelectorAll("button")].find(
         (button) => button.textContent === "Retry",
