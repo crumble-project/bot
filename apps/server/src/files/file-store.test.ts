@@ -23,6 +23,8 @@ function setup() {
       add: () => Effect.die("unused"),
       get: () => Effect.succeed(undefined),
       getMany: () => Effect.succeed([]),
+      list: () => Effect.die("unused"),
+      remove: () => Effect.die("unused"),
       hashes: () => Effect.succeed([]),
       removeAll: () => Effect.void,
       referenced: () => Effect.succeed(false),

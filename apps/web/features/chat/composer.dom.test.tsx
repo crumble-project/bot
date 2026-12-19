@@ -8,7 +8,7 @@ const isFile = (body: BodyInit | null | undefined): body is File =>
   typeof body === "object" && body !== null && "lastModified" in body;
 
 async function withComposer(
-  onSend: () => Promise<boolean>,
+  onSend: Parameters<typeof Composer>[0]["onSend"],
   run: (
     container: HTMLElement,
     window: Window,
@@ -129,17 +129,17 @@ function attach(container: HTMLElement, names: Array<string>) {
   picker.dispatchEvent(event("change"));
 }
 
-test("failed send preserves pending and new text and attachments, and blocks over-limit retry", async () => {
+test("failed send preserves text and retries all attachments, including more than eight", async () => {
   let finish!: (value: boolean) => void;
-  let calls = 0;
+  const batches: Array<number> = [];
 
   const pending = new Promise<boolean>((resolve) => {
     finish = resolve;
   });
 
   await withComposer(
-    () => {
-      calls++;
+    (_, uploads) => {
+      batches.push(uploads.length);
 
       return pending;
     },
@@ -148,10 +148,10 @@ test("failed send preserves pending and new text and attachments, and blocks ove
       await act(async () =>
         attach(
           container,
-          Array.from({ length: 8 }, (_, i) => `old${i}.txt`),
+          Array.from({ length: 10 }, (_, i) => `old${i}.txt`),
         ),
       );
-      await waitFor(shows(container, "old7.txt"));
+      await waitFor(shows(container, "old9.txt"));
       await act(async () =>
         container.querySelector("form")!.dispatchEvent(event("submit")),
       );
@@ -159,30 +159,20 @@ test("failed send preserves pending and new text and attachments, and blocks ove
       await act(async () => attach(container, ["new.txt"]));
       await waitFor(shows(container, "new.txt"));
       await act(async () => finish(false));
-      await waitFor(shows(container, "old7.txt"));
+      await waitFor(shows(container, "old9.txt"));
       expect(container.querySelector("textarea")!.value).toBe("first\nsecond");
 
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < 10; i++) {
         expect(container.textContent).toContain(`old${i}.txt`);
       }
       expect(container.textContent).toContain("new.txt");
-      expect(container.textContent).toContain("Attach at most 8 files.");
-      expect(
-        container.querySelector<HTMLButtonElement>('[title="Send"]')!.disabled,
-      ).toBe(true);
-      await act(async () =>
-        container.querySelector("form")!.dispatchEvent(event("submit")),
-      );
-      expect(calls).toBe(1);
-      await act(async () =>
-        container
-          .querySelector<HTMLButtonElement>('[title="Remove new.txt"]')!
-          .click(),
-      );
-      expect(container.textContent).not.toContain("Remove 1 to send");
       expect(
         container.querySelector<HTMLButtonElement>('[title="Send"]')!.disabled,
       ).toBe(false);
+      await act(async () =>
+        container.querySelector("form")!.dispatchEvent(event("submit")),
+      );
+      expect(batches).toEqual([10, 11]);
     },
   );
 });
@@ -249,10 +239,9 @@ test("attachment processing finishing after recovery preserves the new file", as
       pendingFetch.mockRestore();
       await waitFor(shows(container, "new.txt"));
       expect(container.textContent).toContain("old0.txt");
-      expect(container.textContent).toContain("Remove 1 to send");
       expect(
         container.querySelector<HTMLButtonElement>('[title="Send"]')!.disabled,
-      ).toBe(true);
+      ).toBe(false);
     },
   );
 });

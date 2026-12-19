@@ -237,8 +237,8 @@ unsent and retryable.
 
 Original uploads remain in server storage for transcript downloads, separate
 from workspace copies. Existing uploads aren't migrated or copied into
-workspaces. The library browser, upload-only pages, file descriptions, and library
-tools are removed. Attach an old file to a new message to put it in a workspace.
+workspaces. Open **Library** in bot details to download an old upload.
+Attach it to a new message to put it in a workspace.
 
 ## Upgrade from group chats
 

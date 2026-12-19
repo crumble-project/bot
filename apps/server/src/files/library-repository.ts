@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { required } from "../shared/required";
 import { Context, Effect, Layer } from "effect";
 import { ProductDatabase } from "../shared/product-database";
@@ -45,6 +45,8 @@ export class LibraryRepository extends Context.Service<
       library: LibraryRef,
       ids: ReadonlyArray<string>,
     ): Effect.Effect<Array<LibraryEntry>>;
+    list(library: LibraryRef): Effect.Effect<Array<LibraryEntry>>;
+    remove(library: LibraryRef, id: string): Effect.Effect<string | undefined>;
     hashes(library: LibraryRef): Effect.Effect<Array<string>>;
     removeAll(library: LibraryRef): Effect.Effect<void>;
     referenced(hash: string): Effect.Effect<boolean>;
@@ -124,6 +126,30 @@ export class LibraryRepository extends Context.Service<
         );
       }, Effect.orDie);
 
+      const list = Effect.fn("LibraryRepository.list")(function* (
+        library: LibraryRef,
+      ) {
+        return (yield* db
+          .select()
+          .from(libraryFiles)
+          .where(owner(library))
+          .orderBy(desc(libraryFiles.createdAt), desc(sql`rowid`))).map(
+          entryOf,
+        );
+      }, Effect.orDie);
+
+      const remove = Effect.fn("LibraryRepository.remove")(function* (
+        library: LibraryRef,
+        id: string,
+      ) {
+        const [row] = yield* db
+          .delete(libraryFiles)
+          .where(and(owner(library), eq(libraryFiles.id, id)))
+          .returning({ hash: libraryFiles.hash });
+
+        return row?.hash;
+      }, Effect.orDie);
+
       const hashes = Effect.fn("LibraryRepository.hashes")(function* (
         library: LibraryRef,
       ) {
@@ -155,6 +181,8 @@ export class LibraryRepository extends Context.Service<
         add,
         get,
         getMany,
+        list,
+        remove,
         hashes,
         removeAll,
         referenced,

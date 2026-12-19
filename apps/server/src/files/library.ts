@@ -59,6 +59,8 @@ export class Library extends Context.Service<
       { file: LibraryFile; hash: string; body: ReadableStream<Uint8Array> },
       NotFound
     >;
+    list(library: LibraryRef): Effect.Effect<Array<LibraryFile>, NotFound>;
+    remove(library: LibraryRef, id: string): Effect.Effect<void, NotFound>;
     entries(
       library: LibraryRef,
       ids: ReadonlyArray<string>,
@@ -136,6 +138,31 @@ export class Library extends Context.Service<
           };
         });
 
+        const list = Effect.fn("Library.list")(function* (library: LibraryRef) {
+          yield* exists(library);
+          return (yield* repository.list(library)).map(publicFile);
+        });
+
+        const remove = Effect.fn("Library.remove")(function* (
+          library: LibraryRef,
+          id: string,
+        ) {
+          yield* files.withLock(
+            Effect.uninterruptible(
+              Effect.gen(function* () {
+                yield* exists(library);
+                const hash = yield* repository.remove(library, id);
+
+                if (!hash) {
+                  return yield* new NotFound({ message: "File not found" });
+                }
+
+                yield* files.removeUnreferenced(hash);
+              }),
+            ),
+          );
+        });
+
         const entries = Effect.fn("Library.entries")(function* (
           library: LibraryRef,
           ids: ReadonlyArray<string>,
@@ -188,6 +215,8 @@ export class Library extends Context.Service<
         return Library.of({
           upload,
           download,
+          list,
+          remove,
           entries,
           validate,
           removeLibrary,

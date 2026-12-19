@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { messageInput } from "./api-contract";
+import { attachmentIndex, messageInput } from "./api-contract";
 
 test("bot messages accept file IDs and reject base64 attachments", () => {
   const requestId = crypto.randomUUID();
@@ -18,4 +18,14 @@ test("bot messages accept file IDs and reject base64 attachments", () => {
       attachments: [{ name: "a.txt", mimeType: "text/plain", data: "YQ==" }],
     }).success,
   ).toBe(false);
+});
+
+test("messages accept more than eight files and expose later attachment indexes", () => {
+  const files = Array.from({ length: 25 }, () => crypto.randomUUID());
+  expect(
+    messageInput.parse({ requestId: crypto.randomUUID(), content: "", files })
+      .files,
+  ).toEqual(files);
+  expect(attachmentIndex.parse("24")).toBe(24);
+  expect(attachmentIndex.safeParse("-1").success).toBe(false);
 });

@@ -1,6 +1,5 @@
 export {
   attachmentKind,
-  MAX_ATTACHMENTS,
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
 } from "../shared/attachment-rules";

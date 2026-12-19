@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { IconPencil, IconX } from "@tabler/icons-react";
+import { IconFolder, IconPencil, IconX } from "@tabler/icons-react";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -95,6 +95,19 @@ function DetailsBody({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   return (
     <div className="flex flex-col gap-4 p-4">
       <ProfileSummary bot={bot} onClose={onClose} />
+      <Button
+        variant="outline"
+        nativeButton={false}
+        render={
+          <Link
+            to="/bots/$botId/library"
+            params={{ botId: bot.id }}
+            onClick={onClose}
+          />
+        }
+      >
+        <IconFolder data-icon="inline-start" /> Library
+      </Button>
       {capabilities.data?.desktop && (
         <section className="flex flex-col gap-3">
           <h2 className="text-sm font-medium text-muted-foreground">Desktop</h2>

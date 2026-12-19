@@ -64,10 +64,83 @@ function setup() {
 
   return {
     app,
+    dir,
+    agentId: agent.id,
+    library: store.run(Library),
     bot: `/v1/agents/${agent.id}/files`,
     other: `/v1/agents/${other.id}/files`,
   };
 }
+
+const uploadText = async (
+  app: ReturnType<typeof contractApp>,
+  path: string,
+  name: string,
+  body: string,
+) => {
+  const response = await app.request(path, {
+    method: "POST",
+    headers: { "X-File-Name": name, "Content-Type": "text/plain" },
+    body,
+  });
+  expect(response.status).toBe(201);
+  return (await response.json()).file;
+};
+
+test("lists all of a bot's uploads newest first", async () => {
+  const { app, bot, other, agentId, library } = setup();
+  const empty = await app.request(bot);
+  expect(empty.status).toBe(200);
+  expect(await empty.json()).toEqual({ files: [] });
+
+  const first = await uploadText(app, bot, "first.txt", "same bytes");
+  await uploadText(app, other, "private.txt", "other bytes");
+  const { file: sent } = await Effect.runPromise(
+    library.upload(
+      { kind: "bot", agentId },
+      {
+        name: "sent.txt",
+        mimeType: "text/plain",
+        body: new Blob(["same bytes"]).stream(),
+        sent: true,
+      },
+    ),
+  );
+  const newest = await uploadText(app, bot, "newest.txt", "new bytes");
+
+  const response = await app.request(bot);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ files: [newest, sent, first] });
+  expect((await app.request("/v1/agents/missing/files")).status).toBe(404);
+});
+
+test("deletes only the selected entry and reclaims bytes after the last reference", async () => {
+  const { app, bot, other, dir } = setup();
+  const body = "shared bytes";
+  const first = await uploadText(app, bot, "first.txt", body);
+  const retained = await uploadText(app, other, "retained.txt", body);
+  const firstPath = `${bot}/${first.id}`;
+  const retainedPath = `${other}/${retained.id}`;
+  const remove = (path: string) => app.request(path, { method: "DELETE" });
+  const original = await app.request(firstPath);
+  expect(await original.text()).toBe(body);
+  const hash = JSON.parse(original.headers.get("etag")!);
+  const blob = Bun.file(join(dir, "files", hash));
+
+  expect((await remove(`${other}/${first.id}`)).status).toBe(404);
+  const deleted = await remove(firstPath);
+  expect(deleted.status).toBe(200);
+  expect(await deleted.json()).toEqual({ ok: true });
+  expect((await app.request(firstPath)).status).toBe(404);
+  expect((await remove(firstPath)).status).toBe(404);
+  expect(await (await app.request(bot)).json()).toEqual({ files: [] });
+
+  const download = await app.request(retainedPath);
+  expect(download.status).toBe(200);
+  expect(await download.text()).toBe(body);
+  expect((await remove(retainedPath)).status).toBe(200);
+  expect(await blob.exists()).toBe(false);
+});
 
 for (const kind of ["bot"] as const) {
   test(`${kind} file routes stream, deduplicate and isolate`, async () => {

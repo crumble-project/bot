@@ -12,7 +12,6 @@ import {
   secretInput,
 } from "./secrets";
 import { reasoningPreviewInput, reasoningPreviewResponse } from "./reasoning";
-import { MAX_ATTACHMENTS } from "../shared/attachment-rules";
 import { MAX_MESSAGE_CHARS, MAX_SECRET_CHARS } from "../shared/limits";
 import { MAX_MCP_SERVER_NAME_CHARS } from "./limits";
 import {
@@ -35,6 +34,7 @@ import {
   healthResponse,
   historyResponse,
   learnedChangeResponse,
+  libraryFileResponse,
   loginResponse,
   loginUseResponse,
   loginsResponse,
@@ -133,7 +133,7 @@ const messageFields = z.object({
   content: z.string().trim().max(MAX_MESSAGE_CHARS),
   requestId: z.uuid(),
   replyTo: z.string().min(1).max(200).optional(),
-  files: z.array(z.uuid()).max(MAX_ATTACHMENTS).default([]),
+  files: z.array(z.uuid()).default([]),
 });
 
 export const messageInput = messageFields
@@ -208,11 +208,7 @@ export const mcpCreateInput = mcpInput.extend({
   agentId: z.uuid().nullable().default(null),
 });
 
-export const attachmentIndex = z.coerce
-  .number()
-  .int()
-  .min(0)
-  .max(MAX_ATTACHMENTS - 1);
+export const attachmentIndex = z.coerce.number().int().min(0);
 
 const id = z.object({ id: z.string() });
 
@@ -648,6 +644,14 @@ export const routes = {
     request: { params: id, body: body(messageInput) },
     responses: { 202: json(executionResponse) },
   }),
+  listFiles: define({
+    method: "get",
+    path: "/v1/agents/{id}/files",
+    operationId: "listFiles",
+    description: "List all uploads for this bot, newest first.",
+    request: { params: id },
+    responses: { 200: json(z.object({ files: z.array(libraryFileResponse) })) },
+  }),
   uploadFile: define({
     method: "post",
     path: "/v1/agents/{id}/files",
@@ -661,6 +665,15 @@ export const routes = {
     operationId: "getFile",
     request: { params: id.extend({ fileId: z.uuid() }) },
     responses: { 200: fileBytes },
+  }),
+  deleteFile: define({
+    method: "delete",
+    path: "/v1/agents/{id}/files/{fileId}",
+    operationId: "deleteFile",
+    description:
+      "Delete an upload from this bot’s library without deleting workspace copies or other uploads that share its content.",
+    request: { params: id.extend({ fileId: z.uuid() }) },
+    responses: { 200: json(z.object({ ok: z.literal(true) })) },
   }),
   attachment: define({
     method: "get",

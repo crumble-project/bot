@@ -28,10 +28,7 @@ import { readDraft, saveDraft } from "./drafts";
 import { useFileDrop } from "@/lib/use-file-drop";
 import { cn, randomId } from "@/lib/utils";
 import type { Bot } from "@/features/bots/api";
-import {
-  MAX_ATTACHMENTS,
-  MAX_FILE_BYTES,
-} from "@crumble/server/contract/limits";
+import { MAX_FILE_BYTES } from "@crumble/server/contract/limits";
 import { uploadFile } from "./attachments";
 
 export type Upload = {
@@ -49,93 +46,62 @@ const uploadKeys = new WeakMap<Upload, string>();
 export type Mentionable = Pick<Bot, "id" | "name">;
 
 function useAttachments(path: string) {
-  const [state, setState] = useState<{
-    uploads: Array<Upload>;
-    errors: Array<string>;
-  }>({
-    uploads: [],
-    errors: [],
-  });
-
-  const uploadsRef = useRef(state.uploads);
-
-  useEffect(() => {
-    uploadsRef.current = state.uploads;
-  }, [state.uploads]);
-
-  const setUploads = (update: (uploads: Array<Upload>) => Array<Upload>) =>
-    setState((current) => ({ ...current, uploads: update(current.uploads) }));
-
-  const setErrors = (errors: Array<string>) =>
-    setState((current) => ({ ...current, errors }));
+  const [uploads, setUploads] = useState<Array<Upload>>([]);
 
   const restore = (pending: Array<Upload>) => {
     setUploads((current) => [...pending, ...current]);
   };
 
   const add = (files: Array<File>) => {
-    {
-      const room = Math.max(0, MAX_ATTACHMENTS - uploadsRef.current.length);
-      const selected = files.slice(0, room);
+    const added: Array<Upload> = files.map((file) => {
+      const upload: Upload = {
+        name: file.name,
+        mimeType: file.type,
+        size: file.size,
+        status: file.size > MAX_FILE_BYTES ? "error" : "pending",
+        ...(file.size > MAX_FILE_BYTES && { error: "Larger than 100 MB" }),
+      };
 
-      const added: Array<Upload> = selected.map((file) => {
-        const upload: Upload = {
-          name: file.name,
-          mimeType: file.type,
-          size: file.size,
-          status: file.size > MAX_FILE_BYTES ? "error" : "pending",
-          ...(file.size > MAX_FILE_BYTES && { error: "Larger than 100 MB" }),
-        };
+      uploadKeys.set(upload, randomId());
 
-        uploadKeys.set(upload, randomId());
+      return upload;
+    });
 
-        return upload;
-      });
+    for (const [index, file] of files.entries()) {
+      const upload = added.at(index);
+      const key = upload ? uploadKeys.get(upload) : undefined;
 
-      for (const [index, file] of selected.entries()) {
-        const upload = added.at(index);
-        const key = upload ? uploadKeys.get(upload) : undefined;
-
-        if (!upload || key === undefined) {
-          continue;
-        }
-
-        const finish = (update: Partial<Upload>) =>
-          setState((state) => ({
-            ...state,
-            uploads: state.uploads.map((item) => {
-              if (uploadKeys.get(item) !== key) {
-                return item;
-              }
-
-              const next = { ...item, ...update };
-
-              uploadKeys.set(next, key);
-
-              return next;
-            }),
-          }));
-
-        if (file.size <= 100 * 1024 * 1024) {
-          void uploadFile(path, file).then(
-            ({ file: entry }) => finish({ ...entry, status: "ready" }),
-            () => finish({ status: "error", error: "Upload failed" }),
-          );
-        }
+      if (!upload || key === undefined) {
+        continue;
       }
 
-      uploadsRef.current = [...uploadsRef.current, ...added];
-      setState((current) => ({
-        uploads: [...current.uploads, ...added],
-        errors:
-          files.length > room
-            ? [`Attach at most ${MAX_ATTACHMENTS} files.`]
-            : [],
-      }));
+      const finish = (update: Partial<Upload>) =>
+        setUploads((current) =>
+          current.map((item) => {
+            if (uploadKeys.get(item) !== key) {
+              return item;
+            }
+
+            const next = { ...item, ...update };
+
+            uploadKeys.set(next, key);
+
+            return next;
+          }),
+        );
+
+      if (file.size <= MAX_FILE_BYTES) {
+        void uploadFile(path, file).then(
+          ({ file: entry }) => finish({ ...entry, status: "ready" }),
+          () => finish({ status: "error", error: "Upload failed" }),
+        );
+      }
     }
+
+    setUploads((current) => [...current, ...added]);
   };
 
-  return { ...state, setUploads, setErrors, add, restore };
+  return { uploads, setUploads, add, restore };
 }
 
 function useMentions(
@@ -321,11 +287,9 @@ function MentionSuggestions({
 
 function AttachControl({
   disabled,
-  full,
   onFiles,
 }: {
   disabled: boolean | undefined;
-  full: boolean;
   onFiles: (files: Array<File>) => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
@@ -364,12 +328,11 @@ function AttachControl({
           className="w-auto min-w-48 rounded-[20px] p-1.5"
         >
           <DropdownMenuItem
-            disabled={full}
             className="gap-2.5 rounded-[14px] px-3 py-2 text-[0.9375rem]"
             onClick={() => picker.current?.click()}
           >
             <IconPaperclip className="text-muted-foreground" />
-            {full ? `At most ${MAX_ATTACHMENTS} files` : "Attach files"}
+            Attach files
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -433,33 +396,8 @@ function canSendDraft(
   return (
     !disabled &&
     !sending &&
-    uploads.length <= MAX_ATTACHMENTS &&
     uploads.every((upload) => upload.status === "ready" && upload.id) &&
     (draft.trim() !== "" || uploads.length > 0)
-  );
-}
-
-function ComposerErrors({
-  uploads,
-  errors,
-}: {
-  uploads: number;
-  errors: Array<string>;
-}) {
-  return (
-    <>
-      {uploads > MAX_ATTACHMENTS && (
-        <p className="text-xs text-destructive">
-          Attach at most {MAX_ATTACHMENTS} files. Remove{" "}
-          {uploads - MAX_ATTACHMENTS} to send.
-        </p>
-      )}
-      {errors.map((error) => (
-        <p key={error} className="text-xs text-destructive">
-          {error}
-        </p>
-      ))}
-    </>
   );
 }
 
@@ -601,8 +539,7 @@ function useComposer(
   const { draft, setDraft, field, expanded, measure } =
     useMessageField(draftKey);
 
-  const { uploads, setUploads, errors, setErrors, add, restore } =
-    useAttachments(uploadPath);
+  const { uploads, setUploads, add, restore } = useAttachments(uploadPath);
 
   const [sending, setSending] = useState(false);
   const mentions = useMentions(draft, setDraft, mentionable);
@@ -621,7 +558,6 @@ function useComposer(
 
     setDraft("");
     setUploads(() => []);
-    setErrors([]);
 
     const sent = await sendDraft(onSend, content, pending);
 
@@ -646,7 +582,6 @@ function useComposer(
     measure,
     uploads,
     removeUpload,
-    errors,
     add,
     mentions,
     drop,
@@ -694,11 +629,7 @@ function ComposerCard({
           onKeyDown={submitOnEnter(mentions.navigate, submit)}
         />
         <div className="[grid-area:attach]">
-          <AttachControl
-            disabled={disabled}
-            full={uploads.length >= MAX_ATTACHMENTS}
-            onFiles={(files) => add(files)}
-          />
+          <AttachControl disabled={disabled} onFiles={(files) => add(files)} />
         </div>
         <div className="flex items-center gap-1.5 [grid-area:send]">
           {actions}
@@ -735,7 +666,7 @@ export function Composer({
     onSend,
   );
 
-  const { uploads, errors, mentions, drop, submit } = state;
+  const { uploads, mentions, drop, submit } = state;
 
   return (
     <form
@@ -750,7 +681,6 @@ export function Composer({
       {...drop.handlers}
     >
       <ReplyBanner replyingTo={replyingTo} onCancel={onCancelReply} />
-      <ComposerErrors uploads={uploads.length} errors={errors} />
       {notice?.(uploads)}
       <MentionSuggestions
         suggestions={mentions.suggestions}

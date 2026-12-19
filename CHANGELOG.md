@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Chat messages can include more than eight files. The 100 MB per-file limit still applies.
+
+- Open **Library** from bot details to search, upload, download, and delete files. Deleting an original removes its chat download but keeps workspace copies.
+
 - A text message sent while a turn waits for a tool now goes to the turn unless it's clearly a standalone question. The separate process that answers such questions now sees the request in progress and the last few chat messages before it, so a follow-up such as "also check X" reaches the work instead of being answered on the side.
 
 - Web chat shows **Sending…** immediately when you message an idle bot.

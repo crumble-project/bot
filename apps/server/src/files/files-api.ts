@@ -96,6 +96,12 @@ export function registerFileRoutes({
 }: {
   register: Register<Env, Library>;
 }) {
+  register(routes.listFiles, function* (c) {
+    const service = yield* Library;
+    const { id } = c.req.valid("param");
+    const files = yield* service.list({ kind: "bot", agentId: id });
+    return c.json({ files }, 200);
+  });
   register(
     routes.uploadFile,
     function* (c) {
@@ -111,5 +117,11 @@ export function registerFileRoutes({
       { kind: "bot", agentId: c.req.param("id") },
       c.req.param("fileId"),
     );
+  });
+  register(routes.deleteFile, function* (c) {
+    const service = yield* Library;
+    const { id, fileId } = c.req.valid("param");
+    yield* service.remove({ kind: "bot", agentId: id }, fileId);
+    return c.json({ ok: true as const }, 200);
   });
 }

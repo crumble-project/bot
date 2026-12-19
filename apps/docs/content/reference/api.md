@@ -77,14 +77,16 @@ object and an `existed` boolean. Uploads of identical bytes reuse the existing I
 for that bot.
 
 Send `POST /v1/agents/{id}/messages` with `content`, `requestId`, and `files`,
-an array of up to eight uploaded file IDs. Content can be empty when files are
+an array of uploaded file IDs with no file-count limit. Content can be empty when files are
 present. The web client uploads when files are selected, before the owner sends.
 Retries reuse the same request ID, content, and file IDs.
 
-Download originals through `GET /v1/agents/{id}/files/{fileId}`. Uploads and
-downloads require the same account session as messages. The old library list,
-search, description, and delete interfaces are removed. Bots use
-ordinary workspace tools to read and edit attachment copies.
+`GET /v1/agents/{id}/files` lists the bot's files newest first in `files`.
+Download an original with `GET /v1/agents/{id}/files/{fileId}`. Use
+`DELETE /v1/agents/{id}/files/{fileId}` to remove the original, including its
+chat download, without deleting workspace copies. These endpoints require the
+same account session as messages. Bots use ordinary workspace tools to read
+and edit attachment copies.
 
 Original uploads remain separate from workspace copies and serve transcript
 downloads. Editing or deleting a workspace copy doesn't alter the original.
