@@ -138,7 +138,7 @@ test("closed sign-up needs an open invite, which works once", async () => {
     const admin = await signUp(accounts, "admin@example.com");
 
     await accounts.settings.update({ signUpOpen: false });
-    expect(signUp(accounts, "nobody@example.com")).rejects.toThrow(
+    await expect(signUp(accounts, "nobody@example.com")).rejects.toThrow(
       "Sign-up is closed",
     );
 
@@ -146,14 +146,14 @@ test("closed sign-up needs an open invite, which works once", async () => {
     const invited = await signUp(accounts, "invited@example.com", token);
 
     expect(await roleOf(accounts, invited.user.id)).toBe("user");
-    expect(signUp(accounts, "again@example.com", token)).rejects.toThrow(
+    await expect(signUp(accounts, "again@example.com", token)).rejects.toThrow(
       "Sign-up is closed",
     );
 
     const revoked = await accounts.invites.create(admin.user.id);
 
     await accounts.invites.revoke(revoked.id);
-    expect(
+    await expect(
       signUp(accounts, "revoked@example.com", revoked.token),
     ).rejects.toThrow("Sign-up is closed");
     expect(await accounts.invites.pending()).toEqual([]);
