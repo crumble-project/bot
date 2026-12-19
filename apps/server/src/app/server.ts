@@ -3,7 +3,7 @@ import { Predicate } from "effect";
 import { join, resolve } from "node:path";
 import { websocket } from "@hono/bun";
 import type { BunWebSocketData } from "@hono/bun";
-import { createAuth, trustedOriginsFor } from "./auth";
+import { accessUnavailable, createAuth, trustedOriginsFor } from "./auth";
 import { authentikConfig } from "./authentik";
 import type { AuthentikConfig } from "./authentik";
 import { accountDir, accountsDir } from "./data-dir";
@@ -323,12 +323,15 @@ async function accountResponse(
     return forward(pool, request, bunServer, owner);
   }
 
-  if (
-    !session ||
-    !(await connectedAccounts(state).checkAccess(session.user.id))
-  ) {
+  const status = session
+    ? await connectedAccounts(state).accessStatus(session.user.id)
+    : "denied";
+  if (!session || status !== "allowed") {
     if (session) {
       await pool.suspend(session.user.id);
+    }
+    if (status === "unavailable") {
+      return accessUnavailable();
     }
     return Response.json({ error: "Sign in required" }, { status: 401 });
   }

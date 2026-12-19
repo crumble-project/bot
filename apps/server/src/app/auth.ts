@@ -392,6 +392,18 @@ function authOptions(
   } satisfies BetterAuthOptions;
 }
 
+type AccessStatus = "allowed" | "denied" | "unavailable";
+
+export function accessUnavailable() {
+  return Response.json(
+    { error: "Unable to verify access. Try again shortly." },
+    {
+      status: 503,
+      headers: { "Retry-After": "1", "Cache-Control": "no-store" },
+    },
+  );
+}
+
 export async function createAuth(
   dataDir: string,
   baseURL: string,
@@ -410,7 +422,10 @@ export async function createAuth(
   const database = new Database(join(dataDir, "auth.sqlite"));
   database.run("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
   const gate = signUpGate();
-  const accessCache = new Map<string, { allowed: boolean; expires: number }>();
+  const accessCache = new Map<
+    string,
+    { status: AccessStatus; expires: number }
+  >();
   const options = authOptions(
     database,
     baseURL,
@@ -472,23 +487,23 @@ export async function createAuth(
       (await context.internalAdapter.findAccounts(id)).find(
         (account) => account.providerId === "authentik",
       );
-    const inFlight = new Map<string, Promise<boolean>>();
-    const verifyAccess = async (userId: string): Promise<boolean> => {
+    const inFlight = new Map<string, Promise<AccessStatus>>();
+    const verifyAccess = async (userId: string): Promise<AccessStatus> => {
       if (!exists(userId)) {
-        return false;
+        return "denied";
       }
       if (!identity) {
-        return true;
+        return "allowed";
       }
       try {
         const account = await linkedAccount(userId);
         if (!account) {
           if (identity.migration) {
-            return true;
+            return "allowed";
           }
           suspended.add(userId);
           await context.internalAdapter.deleteUserSessions(userId);
-          return false;
+          return "denied";
         }
         const tokens = await auth.api.getAccessToken({
           body: { accountId: account.id, userId },
@@ -501,7 +516,7 @@ export async function createAuth(
         if (role === null) {
           suspended.add(userId);
           await context.internalAdapter.deleteUserSessions(userId);
-          return false;
+          return "denied";
         }
         await adapter.update({
           model: "user",
@@ -509,25 +524,29 @@ export async function createAuth(
           update: { role },
         });
         suspended.delete(userId);
-        return true;
+        return "allowed";
       } catch {
         suspended.add(userId);
-        return false;
+        return "unavailable";
       }
     };
-    const checkAccess = (userId: string, force = false): Promise<boolean> => {
+    const accessStatus = (
+      userId: string,
+      force = false,
+    ): Promise<AccessStatus> => {
       const cached = accessCache.get(userId);
       if (!force && cached && cached.expires > Date.now()) {
-        return Promise.resolve(cached.allowed);
+        return Promise.resolve(cached.status);
       }
       const pending = inFlight.get(userId);
       if (pending) {
         return pending;
       }
       const checking = verifyAccess(userId)
-        .then((allowed) => {
-          accessCache.set(userId, { allowed, expires: Date.now() + 30_000 });
-          return allowed;
+        .then((status) => {
+          const ttl = status === "unavailable" ? 1000 : 30_000;
+          accessCache.set(userId, { status, expires: Date.now() + ttl });
+          return status;
         })
         .finally(() => inFlight.delete(userId));
       inFlight.set(userId, checking);
@@ -555,7 +574,9 @@ export async function createAuth(
 
     return {
       identity,
-      checkAccess,
+      accessStatus,
+      checkAccess: async (userId: string, force = false) =>
+        (await accessStatus(userId, force)) === "allowed",
       activeUsers: async (): Promise<Array<string>> => {
         const all = await adapter.findMany<{ id: string }>({
           model: "user",

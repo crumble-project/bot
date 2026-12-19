@@ -1,7 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { HTTPException } from "hono/http-exception";
 import type { createAuth } from "./auth";
-import { ADMIN_ROLE, adminCount } from "./auth";
+import { ADMIN_ROLE, accessUnavailable, adminCount } from "./auth";
 import { handleApiError } from "./api-errors";
 import { limitBodies, pathRegister } from "./api-requests";
 import { routes } from "../contract/api-contract";
@@ -165,7 +165,13 @@ export function adminAPI(options: AdminOptions) {
       headers: c.req.raw.headers,
     });
 
-    if (!session || !(await accounts.checkAccess(session.user.id))) {
+    const status = session
+      ? await accounts.accessStatus(session.user.id)
+      : "denied";
+    if (status === "unavailable") {
+      return accessUnavailable();
+    }
+    if (!session || status !== "allowed") {
       return c.json({ error: "Sign in required" }, 401);
     }
 

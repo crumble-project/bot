@@ -10,7 +10,7 @@ function provider() {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
     modulusLength: 2048,
   });
-  const state = { active: true, nonce: "" };
+  const state = { active: true, outage: false, nonce: "" };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -64,6 +64,8 @@ function provider() {
           name: "Owner",
           groups: ["crumble-admins"],
         });
+      if (path === "/introspect" && state.outage)
+        return new Response(null, { status: 503 });
       if (path === "/introspect")
         return Response.json({ active: state.active, sub: "owner" });
       return new Response("Not found", { status: 404 });
@@ -90,13 +92,13 @@ const cookies = (response: Response) =>
     .join("; ");
 
 test.serial(
-  "Authentik callback reaches the server, suspension closes the tenant, and reauthentication keeps its data",
+  "Authentik outages preserve sessions but revoked access requires a new login",
   async () => {
     const fixture = provider();
     const dataDir = mkdtempSync(join(tmpdir(), "crumble-identity-server-"));
     let starts = 0;
     let stops = 0;
-    const stopped = Promise.withResolvers<void>();
+    let stopped = Promise.withResolvers<void>();
     const setInterval = globalThis.setInterval;
     let sweep: (() => void) | undefined;
     const timerSpy = spyOn(globalThis, "setInterval").mockImplementation(((
@@ -201,21 +203,47 @@ test.serial(
           })
         ).status,
       ).toBe(400);
-      fixture.state.active = false;
+      fixture.state.outage = true;
       expect(sweep).toBeDefined();
+      sweep!();
+      await stopped.promise;
+      const unavailable = await fetch(`${origin}/v1/agents`, {
+        headers: first,
+      });
+      expect(unavailable.status).toBe(503);
+      expect(stops).toBe(1);
+      expect(
+        (await fetch(`${origin}/v1/admin/settings`, { headers: first })).status,
+      ).toBe(503);
+      fixture.state.outage = false;
+      const clock = spyOn(Date, "now").mockReturnValue(Date.now() + 1001);
+      try {
+        const resumed = await fetch(`${origin}/v1/agents`, { headers: first });
+        expect(resumed.status).toBe(200);
+        expect(await resumed.json()).toMatchObject([
+          { id: bot.id, name: "Retained bot" },
+        ]);
+      } finally {
+        clock.mockRestore();
+      }
+      expect(starts).toBe(2);
+      stopped = Promise.withResolvers<void>();
+      fixture.state.active = false;
       sweep!();
       await stopped.promise;
       const denied = await fetch(`${origin}/v1/agents`, { headers: first });
       expect(denied.status).toBe(401);
-      expect(stops).toBe(1);
+      expect(stops).toBe(2);
       fixture.state.active = true;
       const second = await login();
-      const restored = await fetch(`${origin}/v1/agents`, { headers: second });
+      const restored = await fetch(`${origin}/v1/agents`, {
+        headers: second,
+      });
       expect(restored.status).toBe(200);
       expect(await restored.json()).toMatchObject([
         { id: bot.id, name: "Retained bot" },
       ]);
-      expect(starts).toBe(2);
+      expect(starts).toBe(3);
       expect(
         (await fetch(`${origin}/v1/agents`, { headers: first })).status,
       ).toBe(401);
@@ -223,7 +251,10 @@ test.serial(
         (
           await fetch(
             `${origin}/api/auth/callback/authentik?code=forged&state=forged`,
-            { redirect: "manual", headers: { "sec-fetch-site": "cross-site" } },
+            {
+              redirect: "manual",
+              headers: { "sec-fetch-site": "cross-site" },
+            },
           )
         ).status,
       ).not.toBe(200);

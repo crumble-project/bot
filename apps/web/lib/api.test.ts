@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { apiBlob, bodyOf, follow } from "./api";
+import { apiBlob, bodyOf, follow, queryClient } from "./api";
 
 const hadWindow = "window" in globalThis;
 const hadDocument = "document" in globalThis;
@@ -157,5 +157,29 @@ test("a dropped connection reconnects", async () => {
     expect(statuses).toEqual(["connected", "reconnecting"]);
   } finally {
     events.fetch.mockRestore();
+  }
+});
+
+test("queries retry temporary access failures without signing out", async () => {
+  const original = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = Object.assign(
+    async () =>
+      ++calls === 1
+        ? Response.json({ error: "Unable to verify access" }, { status: 503 })
+        : new Response("restored"),
+    original,
+  );
+  try {
+    const blob = await queryClient.fetchQuery({
+      queryKey: ["outage-test"],
+      queryFn: () => apiBlob("/attachment"),
+      retryDelay: 0,
+    });
+    expect(await blob.text()).toBe("restored");
+    expect(calls).toBe(2);
+  } finally {
+    globalThis.fetch = original;
+    queryClient.removeQueries({ queryKey: ["outage-test"] });
   }
 });

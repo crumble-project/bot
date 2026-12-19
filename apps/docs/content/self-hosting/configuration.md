@@ -52,7 +52,7 @@ Manage identities and application access in Authentik. Admins still manage share
 
 Crumble introspects OAuth tokens approximately every 60 seconds. Disabled users and revoked tokens lose session access on a subsequent check, not instantly.
 A denied check closes the account runtime: bots, automations, workspaces, and gateways stop. Data stays intact.
-Authentik outages also deny access and stop runtimes; later checks allow recovery when access is valid again.
+During an Authentik outage, Crumble blocks access and stops runtimes but keeps your session. Protected API requests return `503` instead of asking you to sign in again. The web client retries queries automatically. Once access is verified again, retry any failed sends or uploads.
 **Verify real Authentik disablement, revocation, group claims, and outage recovery before deployment.**
 
 Signing out of Crumble ends only the Crumble session. It does not sign you out of Authentik globally.

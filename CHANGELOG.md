@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Temporary Authentik outages no longer redirect signed-in users to the login page. Access stays blocked until verification succeeds.
+
 - Chat messages can include more than eight files. The 100 MB per-file limit still applies.
 
 - Open **Library** from bot details to search, upload, download, and delete files. Deleting an original removes its chat download but keeps workspace copies.
